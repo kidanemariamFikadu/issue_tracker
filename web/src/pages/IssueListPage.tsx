@@ -1,10 +1,12 @@
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow } from 'date-fns';
 import clsx from 'clsx';
 import { api, query } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
 import {
+  Alert,
   Button,
   Card,
   EmptyState,
@@ -16,12 +18,14 @@ import {
 } from '../components/ui';
 import type {
   Application,
+  BulkResult,
   Category,
   IssueListItem,
   NamedRef,
   Paginated,
 } from '../lib/types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
+import { BulkTriageBar } from '../components/BulkTriageBar';
 
 type SortKey = 'issueNumber' | 'issue' | 'status' | 'priority' | 'createdAt' | 'updatedAt';
 
@@ -44,6 +48,12 @@ const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
 export function IssueListPage() {
   const [params, setParams] = useSearchParams();
   const { can } = useAuth();
+  const queryClient = useQueryClient();
+
+  /** FR-2.9 - the current bulk selection, cleared whenever the view changes. */
+  const [selected, setSelected] = useState<string[]>([]);
+  /** Held here so a fully successful change still reports itself after the bar goes. */
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
 
   const get = (key: string) => params.get(key) ?? '';
   const sort = (params.get('sort') ?? 'createdAt') as SortKey;
@@ -71,11 +81,14 @@ export function IssueListPage() {
     assignedTo: get('assignedTo'),
     mine: get('mine'),
     assignedToMe: get('assignedToMe'),
+    deleted: get('deleted'),
     sort,
     direction,
     page,
     perPage,
   });
+
+  const showingDeleted = get('deleted') === 'true';
 
   const issues = useQuery({
     queryKey: ['issues', requestQuery],
@@ -100,6 +113,35 @@ export function IssueListPage() {
     staleTime: 300_000,
   });
 
+  // A change of filter, page or sort invalidates whatever was ticked.
+  useEffect(() => setSelected([]), [requestQuery]);
+
+  /** FR-8.5 - restore a deleted issue. */
+  const restore = useMutation({
+    mutationFn: (id: string) => api.post<unknown>(`/issues/${id}/restore`),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['issues'] });
+      await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+
+  const rows = issues.data?.data ?? [];
+  const allOnPageSelected = rows.length > 0 && rows.every((row) => selected.includes(row.id));
+
+  const toggleRow = (id: string) =>
+    setSelected((current) =>
+      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
+    );
+
+  const toggleAllOnPage = () =>
+    setSelected((current) =>
+      allOnPageSelected
+        ? current.filter((id) => !rows.some((row) => row.id === id))
+        : [...new Set([...current, ...rows.map((row) => row.id)])],
+    );
+
+  const canBulk = can('issue.bulk') && !showingDeleted;
+
   const toggleSort = (key: SortKey) => {
     if (sort === key) {
       update({ direction: direction === 'asc' ? 'desc' : 'asc' });
@@ -116,9 +158,12 @@ export function IssueListPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Issues</h1>
+          <h1 className="text-xl font-semibold text-slate-900">
+            {showingDeleted ? 'Deleted issues' : 'Issues'}
+          </h1>
           <p className="mt-0.5 text-sm text-slate-500">
             {issues.data ? `${issues.data.meta.total} matching` : 'Loading…'}
+            {showingDeleted && ' · hidden from every other view, and from reports'}
           </p>
         </div>
 
@@ -165,6 +210,15 @@ export function IssueListPage() {
         >
           Open only
         </Toggle>
+        {/* FR-8.5 - admins can look at what has been deleted, and put it back. */}
+        {can('issue.delete') && (
+          <Toggle
+            active={showingDeleted}
+            onClick={() => update({ deleted: showingDeleted ? null : 'true' })}
+          >
+            Deleted
+          </Toggle>
+        )}
         {activeFilters > 0 && (
           <button
             type="button"
@@ -175,6 +229,38 @@ export function IssueListPage() {
           </button>
         )}
       </div>
+
+      {/* FR-2.9 - the outcome of the last bulk change, including what it skipped. */}
+      {bulkResult && (
+        <Alert
+          tone={bulkResult.skipped.length === 0 ? 'success' : 'warning'}
+          title={
+            bulkResult.skipped.length === 0
+              ? `Updated all ${bulkResult.summary.applied} issues`
+              : `Updated ${bulkResult.summary.applied} of ${bulkResult.summary.requested}`
+          }
+        >
+          {bulkResult.skipped.length > 0 && (
+            <ul className="mt-1 space-y-0.5">
+              {bulkResult.skipped.map((row) => (
+                <li key={row.id}>
+                  <span className="font-mono text-xs font-semibold">
+                    {row.issueNumber ?? 'Unknown issue'}
+                  </span>{' '}
+                  — {row.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            onClick={() => setBulkResult(null)}
+            className="mt-1 text-xs font-medium underline"
+          >
+            Dismiss
+          </button>
+        </Alert>
+      )}
 
       {/* FR-4.1 / FR-4.2 - search and filters. */}
       <Card>
@@ -247,6 +333,17 @@ export function IssueListPage() {
               <table className="w-full min-w-[56rem] text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                    {canBulk && (
+                      <th className="w-8 pb-2 pr-2">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-slate-300"
+                          checked={allOnPageSelected}
+                          onChange={toggleAllOnPage}
+                          aria-label="Select every issue on this page"
+                        />
+                      </th>
+                    )}
                     {COLUMNS.map((column) => (
                       <th key={column.label} className="pb-2 pr-3 font-medium">
                         {column.key ? (
@@ -270,11 +367,29 @@ export function IssueListPage() {
                         )}
                       </th>
                     ))}
+                    {showingDeleted && <th className="pb-2 font-medium">Restore</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {issues.data.data.map((issue) => (
-                    <tr key={issue.id} className="hover:bg-slate-50">
+                    <tr
+                      key={issue.id}
+                      className={clsx(
+                        'hover:bg-slate-50',
+                        selected.includes(issue.id) && 'bg-brand-50/50',
+                      )}
+                    >
+                      {canBulk && (
+                        <td className="py-2.5 pr-2 align-top">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                            checked={selected.includes(issue.id)}
+                            onChange={() => toggleRow(issue.id)}
+                            aria-label={`Select ${issue.issueNumber}`}
+                          />
+                        </td>
+                      )}
                       <td className="py-2.5 pr-3 align-top">
                         <IssueLink id={issue.id} issueNumber={issue.issueNumber} />
                       </td>
@@ -308,6 +423,17 @@ export function IssueListPage() {
                       <td className="py-2.5 align-top text-xs text-slate-500">
                         {formatDistanceToNow(new Date(issue.createdAt), { addSuffix: true })}
                       </td>
+                      {showingDeleted && (
+                        <td className="py-2.5 align-top">
+                          <Button
+                            size="sm"
+                            onClick={() => restore.mutate(issue.id)}
+                            disabled={restore.isPending}
+                          >
+                            Restore
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -355,6 +481,16 @@ export function IssueListPage() {
           </>
         )}
       </Card>
+
+      {/* FR-2.9 - appears only once something is ticked. */}
+      {canBulk && selected.length > 0 && (
+        <BulkTriageBar
+          selected={selected}
+          onClear={() => setSelected([])}
+          onKeep={setSelected}
+          onResult={setBulkResult}
+        />
+      )}
     </div>
   );
 }

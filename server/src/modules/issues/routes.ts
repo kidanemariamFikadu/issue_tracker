@@ -18,6 +18,7 @@ import {
 } from '../../domain/lifecycle.js';
 import {
   assignSchema,
+  bulkTriageSchema,
   createIssueSchema,
   duplicateSchema,
   listIssuesSchema,
@@ -48,6 +49,11 @@ issuesRouter.get(
     // FR-4.3 - "Assigned to me" is a developer toggle.
     if (query.assignedToMe && !can(user.role, 'issue.filter.assigned')) {
       throw forbidden('That filter is not available to your role.');
+    }
+
+    // FR-8.5 - only an admin may look at the deleted issues.
+    if (query.deleted && !can(user.role, 'issue.delete')) {
+      throw forbidden('Only an administrator can view deleted issues.');
     }
 
     const where = await buildIssueWhere(user, query);
@@ -252,8 +258,24 @@ issuesRouter.get(
       where: { AND: [{ id: req.params.id! }, filter] },
       select: issueDetailSelect,
     });
-    if (!issue) throw notFound('That issue does not exist, or you cannot see it.');
-    res.json(decorate(issue, user));
+
+    if (!issue) {
+      // FR-8.5 - an admin can still open a deleted issue, to read it or restore
+      // it. Everyone else is told it does not exist, as NFR-5 intends.
+      if (can(user.role, 'issue.delete')) {
+        const removed = await prisma.issueReport.findFirst({
+          where: { id: req.params.id!, deletedAt: { not: null } },
+          select: issueDetailSelect,
+        });
+        if (removed) {
+          res.json({ ...decorate(removed, user), isDeleted: true });
+          return;
+        }
+      }
+      throw notFound('That issue does not exist, or you cannot see it.');
+    }
+
+    res.json({ ...decorate(issue, user), isDeleted: false });
   }),
 );
 
@@ -262,9 +284,18 @@ issuesRouter.get(
   '/:id/events',
   handler(async (req, res) => {
     const user = currentUser(req);
-    if (!(await canViewIssue(user, req.params.id!))) {
-      throw notFound('That issue does not exist, or you cannot see it.');
-    }
+
+    // FR-8.5 - an admin reviewing a deleted issue still sees its history,
+    // which is where the deletion itself is recorded.
+    const visible =
+      (await canViewIssue(user, req.params.id!)) ||
+      (can(user.role, 'issue.delete') &&
+        (await prisma.issueReport.count({
+          where: { id: req.params.id!, deletedAt: { not: null } },
+        })) > 0);
+
+    if (!visible) throw notFound('That issue does not exist, or you cannot see it.');
+
     const events = await prisma.issueEvent.findMany({
       where: { issueReportId: req.params.id! },
       orderBy: { createdAt: 'desc' },
@@ -613,6 +644,247 @@ issuesRouter.post(
     });
 
     res.json(await detail(issue.id, user));
+  }),
+);
+
+/**
+ * POST /api/issues/bulk - FR-2.9, bulk triage.
+ *
+ * Every issue is checked on its own against the lifecycle (FR-2.5), the
+ * visibility rules and the per-field permissions. Whatever passes is applied;
+ * whatever does not is reported back with a reason, so a partial result is
+ * never silently partial. Each issue gets its own history entries and its own
+ * notifications, exactly as a single change would.
+ */
+issuesRouter.post(
+  '/bulk',
+  requirePermission('issue.bulk'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const body = bulkTriageSchema.parse(req.body);
+
+    // FR-2.2 - assignment stays an admin action, even inside a bulk change.
+    if (body.assignedTo !== undefined && !can(user.role, 'issue.assign')) {
+      throw forbidden('Only an administrator can assign issues.');
+    }
+
+    if (body.categoryId) await assertCategoryUsable(body.categoryId);
+
+    if (body.assignedTo) {
+      const assignee = await prisma.user.findFirst({
+        where: {
+          id: body.assignedTo,
+          status: 'active',
+          deletedAt: null,
+          role: { in: ASSIGNABLE_ROLES },
+        },
+        select: { id: true },
+      });
+      if (!assignee) {
+        throw unprocessable('Issues can only be assigned to an active developer or administrator.');
+      }
+    }
+
+    const visibility = await issueVisibilityFilter(user);
+    const issues = await prisma.issueReport.findMany({
+      where: { AND: [{ id: { in: body.issueIds } }, visibility] },
+    });
+    const found = new Map(issues.map((issue) => [issue.id, issue]));
+
+    const applied: { id: string; issueNumber: string }[] = [];
+    const skipped: { id: string; issueNumber: string | null; reason: string }[] = [];
+
+    for (const id of body.issueIds) {
+      const issue = found.get(id);
+      if (!issue) {
+        skipped.push({ id, issueNumber: null, reason: 'It no longer exists, or you cannot see it.' });
+        continue;
+      }
+
+      // FR-2.5 - the lifecycle decides, per issue, from its own current status.
+      if (body.status !== undefined && body.status !== issue.status) {
+        const check = canTransition({
+          from: issue.status,
+          to: body.status,
+          actor: { kind: 'user', role: user.role, userId: user.id },
+          issue: { createdById: issue.createdById, resolvedAt: issue.resolvedAt },
+        });
+        if (!check.ok) {
+          skipped.push({ id, issueNumber: issue.issueNumber, reason: check.reason });
+          continue;
+        }
+      }
+
+      // FR-2.2 - a resolved or closed issue cannot be reassigned.
+      if (
+        body.assignedTo !== undefined &&
+        body.assignedTo !== issue.assignedTo &&
+        issue.status !== 'open' &&
+        issue.status !== 'in_progress'
+      ) {
+        skipped.push({
+          id,
+          issueNumber: issue.issueNumber,
+          reason: `A ${STATUS_LABELS[issue.status].toLowerCase()} issue cannot be reassigned.`,
+        });
+        continue;
+      }
+
+      const now = new Date();
+      const movingStatus = body.status !== undefined && body.status !== issue.status;
+      const movingAssignee =
+        body.assignedTo !== undefined && body.assignedTo !== issue.assignedTo;
+
+      await prisma.$transaction(async (tx) => {
+        await tx.issueReport.update({
+          where: { id: issue.id },
+          data: {
+            ...(body.priority !== undefined ? { priority: body.priority } : {}),
+            ...(body.categoryId !== undefined ? { categoryId: body.categoryId } : {}),
+            ...(movingAssignee ? { assignedTo: body.assignedTo ?? null } : {}),
+            ...(movingStatus
+              ? {
+                  status: body.status!,
+                  // FR-2.4 / FR-2.8 - the same stamps a single move would set.
+                  ...(body.status === 'resolved' ? { resolvedAt: now, resolvedBy: user.id } : {}),
+                  ...(body.status === 'open'
+                    ? { resolvedAt: null, resolvedBy: null, closedAt: null, closeReason: null }
+                    : {}),
+                  ...(body.status === 'closed'
+                    ? { closedAt: now, closeReason: body.closeReason ?? 'other' }
+                    : {}),
+                  ...(body.status === 'in_progress' ? { closedAt: null } : {}),
+                }
+              : {}),
+            updatedById: user.id,
+          },
+        });
+
+        await recordEvents(tx, issue.id, user.id, [
+          ...(body.priority !== undefined
+            ? [{ field: 'priority', oldValue: issue.priority, newValue: body.priority }]
+            : []),
+          ...(body.categoryId !== undefined
+            ? [
+                {
+                  field: 'category',
+                  oldValue: issue.categoryId == null ? null : String(issue.categoryId),
+                  newValue: body.categoryId == null ? null : String(body.categoryId),
+                },
+              ]
+            : []),
+          ...(movingAssignee
+            ? [{ field: 'assignee', oldValue: issue.assignedTo, newValue: body.assignedTo ?? null }]
+            : []),
+          ...(movingStatus
+            ? [{ field: 'status', oldValue: issue.status, newValue: body.status! }]
+            : []),
+        ]);
+      });
+
+      // FR-5.1 - notify per issue, as a single change would.
+      if (movingAssignee) {
+        await notify('issue.assigned', {
+          issueId: issue.id,
+          actorId: user.id,
+          actorName: user.name,
+          previousAssigneeId: issue.assignedTo,
+        });
+      }
+      if (movingStatus) {
+        const type =
+          body.status === 'resolved'
+            ? 'issue.resolved'
+            : body.status === 'open' && issue.status === 'resolved'
+              ? 'issue.reopened'
+              : 'issue.updated';
+        await notify(type, { issueId: issue.id, actorId: user.id, actorName: user.name });
+      } else if (!movingAssignee) {
+        await notify('issue.updated', {
+          issueId: issue.id,
+          actorId: user.id,
+          actorName: user.name,
+        });
+      }
+
+      applied.push({ id: issue.id, issueNumber: issue.issueNumber });
+    }
+
+    res.json({
+      applied,
+      skipped,
+      summary: { requested: body.issueIds.length, applied: applied.length, skipped: skipped.length },
+    });
+  }),
+);
+
+/**
+ * DELETE /api/issues/:id - FR-8.5, an admin deletes an issue.
+ *
+ * NFR-5 - a soft delete: the row stays, carrying who removed it and when, and
+ * drops out of lists, counts, search and reports. The number is never reused
+ * (FR-1.3), because the counter never goes backwards.
+ */
+issuesRouter.delete(
+  '/:id',
+  requirePermission('issue.delete'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const issue = await prisma.issueReport.findFirst({
+      where: { id: req.params.id!, ...notDeleted },
+      select: { id: true, issueNumber: true },
+    });
+    if (!issue) throw notFound('That issue no longer exists.');
+
+    await prisma.$transaction(async (tx) => {
+      await tx.issueReport.update({
+        where: { id: issue.id },
+        data: { deletedAt: new Date(), deletedById: user.id },
+      });
+      await tx.issueEvent.create({
+        data: {
+          issueReportId: issue.id,
+          actorId: user.id,
+          field: 'deleted',
+          oldValue: null,
+          newValue: 'deleted',
+        },
+      });
+    });
+
+    res.json({ id: issue.id, issueNumber: issue.issueNumber, deleted: true });
+  }),
+);
+
+/** POST /api/issues/:id/restore - FR-8.5, back to every view, unchanged. */
+issuesRouter.post(
+  '/:id/restore',
+  requirePermission('issue.delete'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const issue = await prisma.issueReport.findFirst({
+      where: { id: req.params.id!, deletedAt: { not: null } },
+      select: { id: true, issueNumber: true },
+    });
+    if (!issue) throw notFound('That issue is not in the deleted list.');
+
+    await prisma.$transaction(async (tx) => {
+      await tx.issueReport.update({
+        where: { id: issue.id },
+        data: { deletedAt: null, deletedById: null, updatedById: user.id },
+      });
+      await tx.issueEvent.create({
+        data: {
+          issueReportId: issue.id,
+          actorId: user.id,
+          field: 'restored',
+          oldValue: 'deleted',
+          newValue: null,
+        },
+      });
+    });
+
+    res.json({ ...(await detail(issue.id, user)), isDeleted: false });
   }),
 );
 

@@ -3,6 +3,7 @@ import { env } from '../env.js';
 import { prisma } from '../prisma.js';
 import { syncLershaAgents } from './lersha.js';
 import { autoCloseResolvedIssues, purgeExpiredAttachments, pruneExpiredSessions } from './jobs.js';
+import { holidayWarnings, resetHolidayCache } from '../domain/holidays.js';
 
 /**
  * The scheduled work the PRD calls for. Run as its own process
@@ -35,6 +36,25 @@ cron.schedule('30 2 * * *', () => void run('attachment-retention', () => purgeEx
 
 // Housekeeping, 03:30.
 cron.schedule('30 3 * * *', () => void run('prune-sessions', () => pruneExpiredSessions()));
+
+/**
+ * FR-7.3 - the movable public holidays are maintained by hand, so the scheduler
+ * checks daily at 04:00 and warns while the coming year is missing or still
+ * unverified. Without this the triage SLA would quietly drift.
+ */
+function checkHolidayConfig() {
+  resetHolidayCache();
+  const warnings = holidayWarnings();
+  for (const warning of warnings) {
+    console.warn(`[${new Date().toISOString()}] holiday-config: ${warning}`);
+  }
+  if (warnings.length === 0) {
+    console.log(`[${new Date().toISOString()}] holiday-config: this year and next are configured.`);
+  }
+}
+
+cron.schedule('0 4 * * *', checkHolidayConfig);
+checkHolidayConfig();
 
 console.log('Scheduler started. Jobs: lersha-sync, auto-close, attachment-retention, prune-sessions.');
 

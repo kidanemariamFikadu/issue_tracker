@@ -43,6 +43,31 @@ export const duplicateSchema = z.object({
   originalIssueNumber: z.string().trim().min(1, 'Enter the original issue number.'),
 });
 
+/**
+ * FR-2.9 - bulk triage. At least one field must be set, or the call does
+ * nothing. Assignment inside a bulk change stays admin-only (FR-2.2).
+ */
+export const bulkTriageSchema = z
+  .object({
+    issueIds: z
+      .array(z.string().uuid())
+      .min(1, 'Select at least one issue.')
+      .max(200, 'Up to 200 issues can be changed at once.'),
+    priority: z.enum(['not_set', 'low', 'medium', 'high']).optional(),
+    categoryId: z.coerce.number().int().positive().nullable().optional(),
+    status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
+    closeReason: z.enum(['duplicate', 'not_a_bug', 'other']).optional(),
+    assignedTo: z.string().uuid().nullable().optional(),
+  })
+  .refine(
+    (v) =>
+      v.priority !== undefined ||
+      v.categoryId !== undefined ||
+      v.status !== undefined ||
+      v.assignedTo !== undefined,
+    { message: 'Choose at least one change to apply.' },
+  );
+
 /** FR-4.1 .. FR-4.4 - search, filter, sort, paginate. */
 export const listIssuesSchema = z.object({
   search: z.string().trim().max(255).optional(),
@@ -54,6 +79,8 @@ export const listIssuesSchema = z.object({
   /** FR-4.3 - quick toggles. */
   mine: z.coerce.boolean().optional(),
   assignedToMe: z.coerce.boolean().optional(),
+  /** FR-8.5 - admins can list deleted issues in order to restore one. */
+  deleted: z.coerce.boolean().optional(),
   sort: z
     .enum([
       'issueNumber',

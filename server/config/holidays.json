@@ -1,0 +1,25 @@
+{
+  "note": "FR-7.3 - movable Ethiopian public holidays, which cannot be derived from a Gregorian rule. Fixed-date holidays (Genna, Timket, Adwa, Labour Day, Patriots' Victory Day, Derg Downfall Day, Enkutatash, Meskel) are built into src/domain/holidays.ts and are NOT listed here. Engineering updates this file before each year starts. The dates below are provisional: Orthodox Easter is computable, but Eid al-Fitr, Eid al-Adha and Mawlid are set by local moon sighting and are only confirmed close to the day. Check each year against the official Ethiopian public holiday calendar, correct anything that moved, then set \"verified\": true for that year. While a year is unverified the scheduler logs a warning.",
+  "years": {
+    "2026": {
+      "verified": false,
+      "holidays": [
+        { "date": "2026-03-20", "name": "Eid al-Fitr (provisional, moon sighting)" },
+        { "date": "2026-04-10", "name": "Siklet (Good Friday)" },
+        { "date": "2026-04-12", "name": "Fasika (Easter)" },
+        { "date": "2026-05-27", "name": "Eid al-Adha (provisional, moon sighting)" },
+        { "date": "2026-08-25", "name": "Mawlid (provisional, moon sighting)" }
+      ]
+    },
+    "2027": {
+      "verified": false,
+      "holidays": [
+        { "date": "2027-03-10", "name": "Eid al-Fitr (provisional, moon sighting)" },
+        { "date": "2027-04-30", "name": "Siklet (Good Friday)" },
+        { "date": "2027-05-02", "name": "Fasika (Easter)" },
+        { "date": "2027-05-17", "name": "Eid al-Adha (provisional, moon sighting)" },
+        { "date": "2027-08-15", "name": "Mawlid (provisional, moon sighting)" }
+      ]
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNow } from 'date-fns';
 import { ApiError, api } from '../lib/api';
@@ -25,6 +25,7 @@ export function IssueDetailPage() {
   const { id = '' } = useParams();
   const { can, session } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [actionError, setActionError] = useState<string | null>(null);
 
   const issueQuery = useQuery({
@@ -45,6 +46,25 @@ export function IssueDetailPage() {
   const changeStatus = useMutation({
     mutationFn: (payload: { status: IssueStatus; closeReason?: string }) =>
       api.patch<Issue>(`/issues/${id}/status`, payload),
+    onSuccess: async () => {
+      setActionError(null);
+      await invalidate();
+    },
+    onError,
+  });
+
+  // FR-8.5 - an admin deletes an issue, or puts a deleted one back.
+  const remove = useMutation({
+    mutationFn: () => api.delete<unknown>(`/issues/${id}`),
+    onSuccess: async () => {
+      await invalidate();
+      navigate('/issues?deleted=true');
+    },
+    onError,
+  });
+
+  const restore = useMutation({
+    mutationFn: () => api.post<unknown>(`/issues/${id}/restore`),
     onSuccess: async () => {
       setActionError(null);
       await invalidate();
@@ -113,6 +133,24 @@ export function IssueDetailPage() {
       </div>
 
       {actionError && <Alert tone="error">{actionError}</Alert>}
+
+      {/* FR-8.5 - a deleted issue is still readable by an admin, clearly marked. */}
+      {issue.isDeleted && (
+        <Alert tone="warning" title="This issue is deleted">
+          It is hidden from every list, count, search and report. Its number is kept and will
+          never be reused.
+          <div className="mt-2">
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => restore.mutate()}
+              disabled={restore.isPending}
+            >
+              {restore.isPending ? 'Restoring…' : 'Restore this issue'}
+            </Button>
+          </div>
+        </Alert>
+      )}
 
       {/* FR-2.6 - a duplicate links to its original, and the original lists its duplicates. */}
       {issue.original && (
@@ -256,8 +294,36 @@ export function IssueDetailPage() {
           </Card>
 
           {/* FR-2.1, FR-2.2, FR-2.6 - developer and admin controls. */}
-          {(can('issue.triage') || can('issue.assign')) && (
+          {(can('issue.triage') || can('issue.assign')) && !issue.isDeleted && (
             <TriagePanel issue={issue} onError={setActionError} />
+          )}
+
+          {/* FR-8.5 - deletion is an admin action, and reversible. */}
+          {can('issue.delete') && !issue.isDeleted && (
+            <Card title="Delete this issue">
+              <p className="text-sm text-slate-600">
+                It disappears from lists, counts, search and reports, and the deletion is
+                recorded in the history. An administrator can restore it afterwards, and its
+                number is never reused.
+              </p>
+              <Button
+                variant="danger"
+                size="sm"
+                className="mt-3"
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Delete ${issue.issueNumber}? It can be restored from the Deleted view.`,
+                    )
+                  ) {
+                    remove.mutate();
+                  }
+                }}
+              >
+                {remove.isPending ? 'Deleting…' : 'Delete issue'}
+              </Button>
+            </Card>
           )}
 
           {/* FR-1.5 - the reporter can edit their own issue while it is open. */}

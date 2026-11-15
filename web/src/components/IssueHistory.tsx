@@ -59,6 +59,8 @@ export function IssueHistory({ issueId }: { issueId: string }) {
     category: 'Category',
     application: 'Application',
     duplicate_of: 'Duplicate of',
+    deleted: 'Deletion',
+    restored: 'Restoration',
   };
 
   if (events.isLoading) return <Spinner label="Loading history" />;
@@ -82,7 +84,12 @@ export function IssueHistory({ issueId }: { issueId: string }) {
                 {/* A null actor is the scheduled job (FR-2.5 auto-close). */}
                 {event.actor?.name ?? 'The system'}
               </span>{' '}
-              {event.oldValue === null ? (
+              {/* FR-8.5 - these two read as actions, not field changes. */}
+              {event.field === 'deleted' ? (
+                <>deleted this issue</>
+              ) : event.field === 'restored' ? (
+                <>restored this issue</>
+              ) : event.oldValue === null ? (
                 <>
                   set <span className="text-slate-500">{FIELD_NAMES[event.field] ?? event.field}</span>{' '}
                   to <strong className="font-medium">{label(event.field, event.newValue)}</strong>

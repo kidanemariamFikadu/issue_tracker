@@ -103,6 +103,7 @@ be unit-tested without a database:
 | `notifications.ts` | FR-5.1 — who hears about what, and who never does |
 | `uploads.ts` | FR-1.2, NFR-3 — allowed types, size limits, private storage |
 | `issue-number.ts` | FR-1.3 — the atomic `IR-00000` counter |
+| `holidays.ts` | FR-7.3 — Ethiopian public holidays for the triage SLA |
 
 ## Scripts
 
@@ -208,6 +209,8 @@ matching UI action (FR-11.2).
 `GET /issues/:id`, `PATCH /issues/:id`, `GET /issues/:id/events`,
 `PATCH /issues/:id/triage` (dev, admin), `PATCH /issues/:id/assign` (admin),
 `PATCH /issues/:id/status`, `POST /issues/:id/duplicate` (dev, admin),
+`POST /issues/bulk` (dev, admin; assignment within it admin-only),
+`DELETE /issues/:id` and `POST /issues/:id/restore` (admin),
 `PUT|DELETE /issues/:id/follow`
 
 **Comments** — `GET|POST /issues/:issueId/comments`,
@@ -219,7 +222,8 @@ matching UI action (FR-11.2).
 `PATCH /notifications/:id/read`, `POST /notifications/read-all`
 
 **Dashboard and reports** — `GET /dashboard`, `GET /reports/general` (admin),
-`GET /reports/users/:id` (admin), `GET /reports/triage` (admin)
+`GET /reports/users/:id` (admin), `GET /reports/triage` (admin),
+`GET /reports/holidays` (admin)
 
 **Reference data** — `GET /applications`, `GET /categories`, `GET /manuals`,
 `GET /agents`, `GET /users/lookup`, `GET /admin/assignees`
@@ -276,19 +280,27 @@ daily, keep 30 days, and test a restore quarterly (NFR-6).
 
 ## Still to do
 
-Tracked against the PRD rather than pretending it is all finished:
+Tracked against the PRD rather than pretending it is all finished. Every item
+below is due **2026-12-15, before go-live** (PRD Q9).
 
-- **Integration tests.** The 52 unit tests cover the rules in `src/domain`. The
-  HTTP layer was verified by hand against a real PostgreSQL database during
-  development, but those checks are not yet automated. A Supertest suite against
-  a throwaway database is the next piece of GAP-7.
-- **GAP-8 — bulk actions and a deletion UI.** The soft-delete columns and the
-  retention job exist; the admin screens for bulk triage and deletion do not.
-  `PATCH /issues/:id` already supports removing attachments after creation.
+- **GAP-7 — integration tests.** The 64 unit tests cover the rules in
+  `src/domain`. The HTTP layer was verified by hand against a real PostgreSQL
+  database during development, but those checks are not yet automated. A
+  Supertest suite against a throwaway database is the remaining half.
 - **GAP-13 — profile photos.** `users.profile_photo` is in the schema and the API
   returns it, but there is no upload route or UI for it yet.
-- **Reporter visibility on `GET /users/lookup`.** It returns every active user's
-  name so the assignee filter can label itself. That is a directory of staff
-  names, which is reasonable internally, but if you want reporters to see only
-  their own applications' staff, that endpoint is where to narrow it.
-- **Q9 — target dates for the remaining gaps** are still open in the PRD.
+- **Q10 — Lersha API contract.** Still open. Keep the nightly sync disabled in
+  production until the real API documentation confirms the paths and fields.
+
+One thing that needs a person, not a commit: the movable public holidays in
+`server/config/holidays.json` ship marked `"verified": false`. Orthodox Easter is
+computable, but Eid al-Fitr, Eid al-Adha and Mawlid are set by local moon
+sighting. Check each year against the official calendar, correct anything that
+moved, then set `"verified": true`. Until you do, the triage report and the
+scheduler both say so.
+
+### Closed since the last PRD revision
+
+- **GAP-8** — bulk triage (FR-2.9) and admin delete/restore (FR-8.5), below.
+- **GAP-14** — `GET /users/lookup` is narrowed for reporters (FR-4.2, Q11).
+- **GAP-15** — Ethiopian public holidays in the triage SLA (FR-7.3, Q12).

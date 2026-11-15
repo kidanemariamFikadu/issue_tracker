@@ -23,6 +23,10 @@ export const PERMISSIONS = {
   // Admin
   'issue.assign': ['admin'],
   'issue.export': ['admin'],
+  /** FR-8.5 - soft-delete an issue, see deleted issues, and restore one. */
+  'issue.delete': ['admin'],
+  /** FR-2.9 - bulk triage from the list; assignment within it stays admin-only. */
+  'issue.bulk': ['dev', 'admin'],
   'report.view': ['admin'],
   'settings.manage': ['admin'],
   'user.manage': ['admin'],

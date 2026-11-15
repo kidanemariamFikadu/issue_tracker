@@ -13,7 +13,13 @@ export async function buildIssueWhere(
   user: AuthUser,
   q: Partial<ListIssuesQuery>,
 ): Promise<Prisma.IssueReportWhereInput> {
-  const clauses: Prisma.IssueReportWhereInput[] = [await issueVisibilityFilter(user)];
+  const clauses: Prisma.IssueReportWhereInput[] = [
+    // FR-8.5 - an admin asking for the deleted list gets exactly that; every
+    // other caller and every other view stays on live issues only (NFR-5).
+    q.deleted && user.role === 'admin'
+      ? { deletedAt: { not: null } }
+      : await issueVisibilityFilter(user),
+  ];
 
   if (q.applicationId) clauses.push({ applicationId: q.applicationId });
   if (q.categoryId) clauses.push({ categoryId: q.categoryId });

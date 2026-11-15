@@ -83,15 +83,62 @@ catalogRouter.get(
   }),
 );
 
-/** GET /api/users/lookup - names for the assignee filter (FR-4.2). */
+/**
+ * GET /api/users/lookup - names for the assignee filter (FR-4.2).
+ *
+ * GAP-14 / Q11: a reporter is only offered staff who are assigned to issues on
+ * the applications they are attached to. Returning every active user leaked a
+ * staff directory far wider than the Q2 visibility rule. Developers and admins
+ * still see every active user, since they can see every issue anyway.
+ */
 catalogRouter.get(
   '/users/lookup',
-  handler(async (_req, res) => {
-    const users = await prisma.user.findMany({
-      where: { ...notDeleted, status: 'active' },
-      select: { id: true, name: true, role: true },
-      orderBy: { name: 'asc' },
+  handler(async (req, res) => {
+    const user = currentUser(req);
+
+    if (user.role === 'admin' || user.role === 'dev') {
+      const users = await prisma.user.findMany({
+        where: { ...notDeleted, status: 'active' },
+        select: { id: true, name: true, role: true },
+        orderBy: { name: 'asc' },
+      });
+      res.json({ data: users });
+      return;
+    }
+
+    const attached = await prisma.applicationUser.findMany({
+      where: { userId: user.id },
+      select: { applicationId: true },
     });
+    const applicationIds = attached.map((a) => a.applicationId);
+
+    // The assignees actually visible to this reporter: whoever is on an issue
+    // they can see. Names that never appear in their list are never offered.
+    const assignees = await prisma.issueReport.findMany({
+      where: {
+        ...notDeleted,
+        assignedTo: { not: null },
+        OR: [
+          { createdById: user.id },
+          ...(applicationIds.length ? [{ applicationId: { in: applicationIds } }] : []),
+        ],
+      },
+      select: { assignedTo: true },
+      distinct: ['assignedTo'],
+    });
+
+    const ids = assignees
+      .map((row) => row.assignedTo)
+      .filter((id): id is string => id !== null);
+
+    const users = ids.length
+      ? await prisma.user.findMany({
+          where: { ...notDeleted, status: 'active', id: { in: ids } },
+          select: { id: true, name: true, role: true },
+          orderBy: { name: 'asc' },
+        })
+      : [];
+
     res.json({ data: users });
   }),
 );

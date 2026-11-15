@@ -17,6 +17,8 @@ export type Permission =
   | 'issue.filter.assigned'
   | 'issue.assign'
   | 'issue.export'
+  | 'issue.delete'
+  | 'issue.bulk'
   | 'report.view'
   | 'settings.manage'
   | 'user.manage'
@@ -99,6 +101,15 @@ export type Issue = IssueListItem & {
   /** FR-2.5 - what this viewer may do next, from the server's lifecycle. */
   availableTransitions: IssueStatus[];
   reopenWindowDays: number;
+  /** FR-8.5 - set when an admin is looking at a deleted issue. */
+  isDeleted?: boolean;
+};
+
+/** FR-2.9 - the result of a bulk triage: what changed, and what did not. */
+export type BulkResult = {
+  applied: { id: string; issueNumber: string }[];
+  skipped: { id: string; issueNumber: string | null; reason: string }[];
+  summary: { requested: number; applied: number; skipped: number };
 };
 
 export type Comment = {

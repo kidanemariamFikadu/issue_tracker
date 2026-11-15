@@ -24,6 +24,7 @@ Business rules belong in `server/src/domain/`, not in route handlers:
 - `notifications.ts` — the only fan-out table
 - `uploads.ts` — the only allow-list and size table
 - `issue-number.ts` — the only issue-number format and counter
+- `holidays.ts` — the only definition of a working day (FR-7.3)
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
 has unit tests beside it; a rule change should start with the test.
@@ -45,6 +46,15 @@ has unit tests beside it; a rule change should start with the test.
   comments in lists, counts and reports. This was GAP-4.
 - **Notify through `notify()`**, never by writing notification rows directly, so
   the "never notified" column of FR-5.1 cannot drift. This was GAP-12.
+- **Check each issue individually in a bulk action.** FR-2.9 is not a shortcut
+  past FR-2.5: `POST /issues/bulk` runs the same lifecycle and visibility checks
+  per issue and reports what it skipped. Never apply a bulk change wholesale.
+- **Deleting an issue is a soft delete** that records who and when (FR-8.5,
+  NFR-5). The number is never reused. Only `issue.delete` holders may see or
+  restore deleted issues; everyone else gets a 404, not a 403.
+- **A working day is not just a weekday.** Anything measuring the G3 triage SLA
+  goes through `domain/holidays.ts`. The movable dates live in
+  `server/config/holidays.json` and are maintained by hand each year.
 
 ## Conventions
 

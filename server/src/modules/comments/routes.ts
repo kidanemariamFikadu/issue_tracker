@@ -8,6 +8,7 @@ import { uploadFiles } from '../../middleware/upload.js';
 import { canViewIssue } from '../../domain/visibility.js';
 import { notify } from '../../domain/notifications.js';
 import { deleteStoredFile, storeFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
+import { can } from '../../domain/permissions.js';
 
 export const commentsRouter = Router();
 
@@ -40,9 +41,17 @@ commentsRouter.get(
   '/:issueId/comments',
   handler(async (req, res) => {
     const user = currentUser(req);
-    if (!(await canViewIssue(user, req.params.issueId!))) {
-      throw notFound('That issue does not exist, or you cannot see it.');
-    }
+
+    // FR-8.5 - an admin reviewing a deleted issue can still read its thread.
+    // Posting to one is still refused: the POST below uses canViewIssue alone.
+    const visible =
+      (await canViewIssue(user, req.params.issueId!)) ||
+      (can(user.role, 'issue.delete') &&
+        (await prisma.issueReport.count({
+          where: { id: req.params.issueId!, deletedAt: { not: null } },
+        })) > 0);
+
+    if (!visible) throw notFound('That issue does not exist, or you cannot see it.');
 
     const comments = await prisma.issueComment.findMany({
       where: { issueReportId: req.params.issueId! },

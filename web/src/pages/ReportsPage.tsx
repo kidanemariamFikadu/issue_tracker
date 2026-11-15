@@ -86,6 +86,12 @@ type TriageReport = {
     triagedWithinOneDayPct: number;
     target: number;
   };
+  /** FR-7.3 - what the working-day arithmetic actually excluded. */
+  workingDays: {
+    excludesWeekends: boolean;
+    holidaysApplied: number;
+    warnings: string[];
+  };
 };
 
 type Tab = 'general' | 'user' | 'triage';
@@ -594,6 +600,24 @@ function TriageTab({ applicationId }: { applicationId: string }) {
         <Alert tone="warning" title="Below the triage target">
           G3 asks for a priority and an assignee on 95% of new issues within one working day. These
           are the ones still waiting.
+        </Alert>
+      )}
+
+      {/* FR-7.3 - say what counted as a working day, and flag a stale calendar. */}
+      <p className="text-xs text-slate-500">
+        A working day excludes Saturdays, Sundays and Ethiopian public holidays
+        {report.data.workingDays.holidaysApplied > 0 &&
+          ` (${report.data.workingDays.holidaysApplied} fell inside this backlog)`}
+        .
+      </p>
+
+      {report.data.workingDays.warnings.length > 0 && (
+        <Alert tone="warning" title="The public holiday calendar needs attention">
+          <ul className="mt-1 list-inside list-disc space-y-0.5">
+            {report.data.workingDays.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
         </Alert>
       )}
 

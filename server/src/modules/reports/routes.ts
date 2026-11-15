@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
+import { holidayDatesBetween, holidaysForYear, holidayWarnings } from '../../domain/holidays.js';
 
 export const reportsRouter = Router();
 
@@ -231,8 +232,9 @@ reportsRouter.get(
 
 /**
  * GET /api/reports/triage - FR-7.3 / G3: issues still at Not set priority or
- * unassigned more than 1 working day after creation. Saturday and Sunday do not
- * count towards the day, so a Friday report is not overdue on Saturday.
+ * unassigned more than 1 working day after creation. Saturdays, Sundays and
+ * Ethiopian public holidays do not count towards the day (Q12), so a Friday
+ * report is not overdue on Saturday, nor a report filed the day before Genna.
  */
 reportsRouter.get(
   '/triage',
@@ -243,6 +245,19 @@ reportsRouter.get(
     const appFilter = q.applicationId
       ? Prisma.sql`AND i.application_id = ${q.applicationId}`
       : Prisma.empty;
+
+    // The oldest issue in the queue bounds how far back holidays matter.
+    const oldest = await prisma.issueReport.findFirst({
+      where: {
+        ...notDeleted,
+        status: { in: ['open', 'in_progress'] },
+        ...(q.applicationId ? { applicationId: q.applicationId } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    });
+
+    const holidays = holidayDatesBetween(oldest?.createdAt ?? new Date(), new Date());
 
     const rows = await prisma.$queryRaw<
       {
@@ -258,9 +273,12 @@ reportsRouter.get(
         working_days_open: number;
       }[]
     >`
-      WITH aged AS (
+      WITH holidays AS (
+        SELECT d::date AS day FROM unnest(${holidays}::date[]) AS d
+      ),
+      aged AS (
         SELECT i.*,
-               -- Working days elapsed, counting Monday-Friday only.
+               -- Working days elapsed: Monday to Friday, minus public holidays.
                (
                  SELECT COUNT(*)
                  FROM generate_series(
@@ -269,6 +287,7 @@ reportsRouter.get(
                         interval '1 day'
                       ) AS d
                  WHERE EXTRACT(ISODOW FROM d) < 6
+                   AND NOT EXISTS (SELECT 1 FROM holidays h WHERE h.day = d::date)
                ) - 1 AS working_days_open
         FROM issue_reports i
         WHERE i.deleted_at IS NULL
@@ -323,6 +342,33 @@ reportsRouter.get(
           totalOpen === 0 ? 100 : Math.round(((totalOpen - rows.length) / totalOpen) * 100),
         target: 95,
       },
+      // FR-7.3 - so the report can explain why a given day did not count.
+      workingDays: {
+        excludesWeekends: true,
+        holidaysApplied: holidays.length,
+        warnings: holidayWarnings(),
+      },
+    });
+  }),
+);
+
+/**
+ * GET /api/reports/holidays - the public holidays behind the triage SLA, so an
+ * administrator can see what the calculation used rather than taking it on
+ * trust (FR-7.3).
+ */
+reportsRouter.get(
+  '/holidays',
+  handler(async (req, res) => {
+    const { year } = z
+      .object({ year: z.coerce.number().int().min(2000).max(2100).optional() })
+      .parse(req.query);
+    const target = year ?? new Date().getFullYear();
+
+    res.json({
+      year: target,
+      holidays: holidaysForYear(target),
+      warnings: holidayWarnings(),
     });
   }),
 );
