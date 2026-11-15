@@ -2,7 +2,14 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.2.docx`](docs/PRD-v1.2.docx).
+[`docs/PRD-v1.3.docx`](docs/PRD-v1.3.docx) (v1.1 and v1.2 are kept beside it).
+
+End users of Lersha's own apps report problems from inside those apps, through
+an embedded module that needs no tracker account (FR-12). The tracker-side half
+of that is built — app registration, identity verification, external reporters,
+the module API and reporter-visible comments. The hosted module page, outbound
+webhooks and the delivery log are the remaining half of GAP-16; see
+[Still to do](#still-to-do).
 
 - **Backend** — Node.js + TypeScript, Express, Prisma
 - **Frontend** — React + TypeScript, Vite, Tailwind CSS
@@ -104,6 +111,7 @@ be unit-tested without a database:
 | `uploads.ts` | FR-1.2, NFR-3 — allowed types, size limits, private storage |
 | `issue-number.ts` | FR-1.3 — the atomic `IR-00000` counter |
 | `holidays.ts` | FR-7.3 — Ethiopian public holidays for the triage SLA |
+| `integrations.ts` | FR-12.1/12.2 — module keys, secret encryption, identity tokens |
 
 ## Scripts
 
@@ -225,8 +233,18 @@ matching UI action (FR-11.2).
 `GET /reports/users/:id` (admin), `GET /reports/triage` (admin),
 `GET /reports/holidays` (admin)
 
+**Embedded module** (FR-12, no staff session — app key + identity token) —
+`GET|POST /embed/issues`, `GET /embed/issues/:number`,
+`POST /embed/issues/:number/comments`, `POST /embed/issues/:number/reopen`,
+`GET /embed/attachments/:id`, `GET /embed/unread`
+
+**App registration** (admin) — `GET|POST|PATCH|DELETE /admin/applications/:id/integration`,
+`POST /admin/applications/:id/integration/rotate-secret`,
+`GET /admin/applications/:id/webhook-deliveries`;
+`GET /external-reporters`, `GET /external-reporters/:id` (developer, admin)
+
 **Reference data** — `GET /applications`, `GET /categories`, `GET /manuals`,
-`GET /agents`, `GET /users/lookup`, `GET /admin/assignees`
+`GET /users/lookup`, `GET /admin/assignees`
 
 **Administration** (admin) — `GET|POST /admin/users`,
 `PATCH /admin/users/:id`, `POST /admin/users/:id/password-reset`,
@@ -259,6 +277,51 @@ not pin down the Lersha endpoint paths or response field names.
 `snake_case` or `camelCase` name fields. If the real API differs, that one file is
 where to adjust it.
 
+## Integrating a Lersha app (FR-12)
+
+An admin registers the app under **Settings → Applications → Embedded reporting
+module** and receives a public key (`pk_…`) and a secret (`sk_…`). The secret is
+shown once.
+
+**The secret belongs on the app's backend and nowhere else.** It signs identity
+tokens. Shipping it in a web page or a mobile binary would let anyone file and
+read issues as any user of that app.
+
+The app's backend signs a short-lived token for its signed-in user:
+
+```js
+jwt.sign(
+  { name: user.name, email: user.email },  // at least one of email/phone
+  APP_SECRET,                              // sk_… from registration
+  { algorithm: 'HS256', subject: user.id, audience: APP_PUBLIC_KEY, expiresIn: 900 },
+);
+```
+
+The app then calls the module API with both:
+
+```
+x-app-key:      pk_…
+authorization:  Bearer <identity token>
+```
+
+Tokens may not outlive their issue time by more than an hour, must name the
+app's public key as their audience, and must carry a user id, a name, and an
+email or a phone number. A request from a browser origin that is not on the
+app's allowed list is refused.
+
+The demo seed registers **Lersha Agent App** with fixed keys so you can try this
+without clicking through the admin screen:
+
+```
+pk_demo0000000000000000000000000000000000
+sk_demo00000000000000000000000000000000000000000000000000000000000000
+```
+
+Those two exist only in development. A real registration generates random keys.
+
+Rotation keeps the previous secret working for 24 hours, so a backend can roll
+over without signing its users out.
+
 ## Deployment
 
 ```bash
@@ -280,17 +343,26 @@ daily, keep 30 days, and test a restore quarterly (NFR-6).
 
 ## Still to do
 
-Tracked against the PRD rather than pretending it is all finished. Every item
-below is due **2026-12-15, before go-live** (PRD Q9).
+Tracked against the PRD rather than pretending it is all finished. GAP-7 and
+GAP-13 are due **2026-12-15, before go-live** (PRD Q9); the module's own date is
+still open (Q14).
 
-- **GAP-7 — integration tests.** The 64 unit tests cover the rules in
-  `src/domain`. The HTTP layer was verified by hand against a real PostgreSQL
-  database during development, but those checks are not yet automated. A
+- **GAP-16 — the rest of the embedded module.** Built: app registration with key
+  rotation, identity-token verification, external reporters, the `/embed` API,
+  reporter-visible comments (FR-3.6), source filtering and search, and removal
+  of the agent sync. Not built: the hosted module page and its
+  `postMessage`/WebView delivery (FR-12.4), outbound webhooks with retries and
+  the delivery log (FR-12.10). Apps can integrate against the API today; they
+  just have to poll `GET /embed/unread` instead of being pushed to.
+  **Blocked on others:** Q13 — each Lersha team must sign identity tokens on
+  their backend and, later, receive webhooks. Q15 — which languages the module
+  must speak is still open.
+- **GAP-7 — integration tests.** The 87 unit tests cover the rules in
+  `src/domain`. The HTTP layer, including every module endpoint, was verified by
+  hand against a real PostgreSQL database, but those checks are not automated. A
   Supertest suite against a throwaway database is the remaining half.
 - **GAP-13 — profile photos.** `users.profile_photo` is in the schema and the API
   returns it, but there is no upload route or UI for it yet.
-- **Q10 — Lersha API contract.** Still open. Keep the nightly sync disabled in
-  production until the real API documentation confirms the paths and fields.
 
 One thing that needs a person, not a commit: the movable public holidays in
 `server/config/holidays.json` ship marked `"verified": false`. Orthodox Easter is

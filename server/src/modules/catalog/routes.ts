@@ -50,38 +50,12 @@ catalogRouter.get(
   }),
 );
 
-/** GET /api/agents - FR-9.3: the agent a report can be tagged with. */
-catalogRouter.get(
-  '/agents',
-  handler(async (req, res) => {
-    const q = z
-      .object({
-        search: z.string().trim().max(120).optional(),
-        includeInactive: z.coerce.boolean().default(false),
-      })
-      .parse(req.query);
-
-    const agents = await prisma.lershaAgent.findMany({
-      where: {
-        ...(q.includeInactive ? {} : { active: true }),
-        ...(q.search
-          ? {
-              OR: [
-                { firstName: { contains: q.search, mode: 'insensitive' } },
-                { middleName: { contains: q.search, mode: 'insensitive' } },
-                { lastName: { contains: q.search, mode: 'insensitive' } },
-                { phone: { contains: q.search } },
-                { lershaId: { contains: q.search } },
-              ],
-            }
-          : {}),
-      },
-      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
-      take: 50,
-    });
-    res.json({ data: agents });
-  }),
-);
+/**
+ * GET /api/agents was removed in PRD v1.3 (3.9) along with the nightly roster
+ * import: the embedded module identifies the reporter directly, so the tracker
+ * no longer keeps a copy of Lersha's agent list. Agent tags already on issues
+ * stay visible and read-only, served as part of the issue record.
+ */
 
 /**
  * GET /api/users/lookup - names for the assignee filter (FR-4.2).

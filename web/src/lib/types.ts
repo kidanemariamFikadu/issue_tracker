@@ -1,6 +1,8 @@
 export type Role = 'user' | 'dev' | 'admin';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export type Priority = 'not_set' | 'low' | 'medium' | 'high';
+/** FR-12.5 - where an issue came from. */
+export type IssueSource = 'staff' | 'embed';
 
 /** Mirrors the server's permission keys (Chapter 2). */
 export type Permission =
@@ -58,6 +60,29 @@ export type Agent = {
   active?: boolean;
 };
 
+/**
+ * FR-12.3 - an end user of a registered Lersha app. Contact details are present
+ * only for developers and admins; the server strips them otherwise (FR-12.11).
+ */
+export type ExternalReporter = {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  externalUserId?: string;
+  application?: { id: number; name: string };
+};
+
+/** FR-12.6 - what the host app sent along with the report. */
+export type ClientContext = {
+  appVersion?: string;
+  platform?: 'web' | 'android' | 'ios';
+  osVersion?: string;
+  deviceModel?: string;
+  screen?: string;
+  language?: string;
+};
+
 export type Attachment = {
   id: string;
   originalName: string;
@@ -80,7 +105,10 @@ export type IssueListItem = {
   closeReason: string | null;
   application: { id: number; name: string };
   category: { id: number; name: string } | null;
-  creator: NamedRef;
+  /** Null on a module-filed issue: an external reporter filed it (FR-12.5). */
+  creator: NamedRef | null;
+  source: IssueSource;
+  externalReporter: ExternalReporter | null;
   assignee: NamedRef | null;
   resolver: NamedRef | null;
   _count: { comments: number; attachments: number };
@@ -93,6 +121,8 @@ export type Issue = IssueListItem & {
   closedAt: string | null;
   attachmentsPurgedAt: string | null;
   agent: Agent | null;
+  /** FR-12.6 - present on module-filed issues. */
+  clientContext: ClientContext | null;
   original: { id: string; issueNumber: string; issue: string; status: IssueStatus } | null;
   duplicates: { id: string; issueNumber: string; issue: string }[];
   attachments: Attachment[];
@@ -118,7 +148,11 @@ export type Comment = {
   removed: boolean;
   createdAt: string;
   editedAt: string | null;
-  author: { id: string; name: string; profilePhoto?: string | null };
+  author: { id: string; name: string; profilePhoto?: string | null } | null;
+  /** FR-3.6 - whether the external reporter can read this comment. */
+  visibleToReporter?: boolean;
+  externalReporter?: { id: string; name: string } | null;
+  fromExternalReporter?: boolean;
   attachments: Attachment[];
   canEdit: boolean;
 };

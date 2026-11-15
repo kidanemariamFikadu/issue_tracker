@@ -11,7 +11,6 @@ export const createIssueSchema = z.object({
   description: z.string().trim().min(3, 'The description needs at least 3 characters.'),
   stepsToReproduce: z.string().trim().min(3, 'Describe the steps to reproduce.'),
   expectedActual: z.string().trim().min(3, 'Describe the expected and actual result.'),
-  agentId: z.coerce.number().int().positive().optional().nullable(),
   categoryId: z.coerce.number().int().positive().optional().nullable(),
 });
 
@@ -81,6 +80,10 @@ export const listIssuesSchema = z.object({
   assignedToMe: z.coerce.boolean().optional(),
   /** FR-8.5 - admins can list deleted issues in order to restore one. */
   deleted: z.coerce.boolean().optional(),
+  /** FR-4.2 - staff-filed, or from a registered app. */
+  source: z.enum(['staff', 'embed']).optional(),
+  /** FR-4.2 - every issue one external reporter has filed. */
+  externalReporterId: z.string().uuid().optional(),
   sort: z
     .enum([
       'issueNumber',

@@ -121,7 +121,13 @@ export function DashboardPage() {
                     <td className="py-2.5 pr-3 align-top text-slate-600">
                       {issue.category?.name ?? <span className="text-slate-400">—</span>}
                     </td>
-                    <td className="py-2.5 pr-3 align-top text-slate-600">{issue.creator.name}</td>
+                    <td className="py-2.5 pr-3 align-top text-slate-600">
+                      {/* FR-12.5 - a module-filed issue has an external reporter, not staff. */}
+                      {issue.creator?.name ?? issue.externalReporter?.name ?? 'Unknown'}
+                      {issue.source === 'embed' && (
+                        <span className="block text-xs text-violet-700">in-app</span>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-3 align-top text-slate-600">
                       {issue.assignee?.name ?? (
                         <span className="text-amber-700">Unassigned</span>

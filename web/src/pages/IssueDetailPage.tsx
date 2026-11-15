@@ -110,7 +110,9 @@ export function IssueDetailPage() {
           </div>
           <h1 className="mt-1 text-xl font-semibold text-slate-900">{issue.issue}</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {issue.application.name} · reported by {issue.creator.name}{' '}
+            {issue.application.name} · reported by{' '}
+            {issue.creator?.name ?? issue.externalReporter?.name ?? 'Unknown'}
+            {issue.source === 'embed' && ' from inside the app'}{' '}
             <time dateTime={issue.createdAt} title={format(new Date(issue.createdAt), 'PPpp')}>
               {formatDistanceToNow(new Date(issue.createdAt), { addSuffix: true })}
             </time>
@@ -219,6 +221,58 @@ export function IssueDetailPage() {
             </dl>
           </Card>
 
+          {/* FR-12.6 / FR-12.11 - what the app sent, and who reported it. */}
+          {issue.source === 'embed' && (
+            <Card title="Reported from the app">
+              <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                <Detail label="Reporter" value={issue.externalReporter?.name ?? 'Unknown'} />
+                {issue.externalReporter?.externalUserId && (
+                  <Detail
+                    label="User ID in the app"
+                    value={
+                      <code className="font-mono text-xs">
+                        {issue.externalReporter.externalUserId}
+                      </code>
+                    }
+                  />
+                )}
+                {/* Only developers and admins receive these fields at all. */}
+                {issue.externalReporter?.email && (
+                  <Detail label="Email" value={issue.externalReporter.email} />
+                )}
+                {issue.externalReporter?.phone && (
+                  <Detail label="Phone" value={issue.externalReporter.phone} />
+                )}
+                {issue.clientContext?.appVersion && (
+                  <Detail label="App version" value={issue.clientContext.appVersion} />
+                )}
+                {issue.clientContext?.platform && (
+                  <Detail
+                    label="Platform"
+                    value={`${issue.clientContext.platform}${
+                      issue.clientContext.osVersion ? ` · ${issue.clientContext.osVersion}` : ''
+                    }`}
+                  />
+                )}
+                {issue.clientContext?.deviceModel && (
+                  <Detail label="Device" value={issue.clientContext.deviceModel} />
+                )}
+                {issue.clientContext?.screen && (
+                  <Detail
+                    label="Screen"
+                    value={<code className="font-mono text-xs">{issue.clientContext.screen}</code>}
+                  />
+                )}
+                {issue.clientContext?.language && (
+                  <Detail label="Language" value={issue.clientContext.language} />
+                )}
+              </dl>
+              <p className="mt-3 text-xs text-slate-500">
+                The app sent this automatically. The reporter cannot edit it.
+              </p>
+            </Card>
+          )}
+
           {issue.attachments.length > 0 && (
             <Card title={`Attachments (${issue.attachments.length})`}>
               <AttachmentList attachments={issue.attachments} />
@@ -226,7 +280,7 @@ export function IssueDetailPage() {
           )}
 
           <Card title="Comments">
-            <CommentThread issueId={issue.id} />
+            <CommentThread issueId={issue.id} isModuleFiled={issue.source === 'embed'} />
           </Card>
 
           {/* NFR-5 - the change history. */}
@@ -345,6 +399,15 @@ export function IssueDetailPage() {
             )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-0.5 text-slate-800">{value}</dd>
     </div>
   );
 }

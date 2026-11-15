@@ -15,7 +15,32 @@ export const REOPEN_WINDOW_DAYS = 14;
 /** Who is permitted to drive a given transition. */
 export type Actor =
   | { kind: 'user'; role: Role; userId: string }
+  /** FR-12.9 - an end user acting through the embedded module. */
+  | { kind: 'external'; externalReporterId: string }
   | { kind: 'system' }; // the scheduled auto-close job
+
+/**
+ * Who filed the issue. A staff-filed issue has `createdById`; one filed through
+ * the module has `externalReporterId`. Exactly one is set (PRD Chapter 4).
+ */
+export type IssueOwnership = {
+  createdById?: string | null;
+  externalReporterId?: string | null;
+  resolvedAt: Date | null;
+};
+
+/** True when this actor is the issue's own reporter, staff or external. */
+function isReporter(actor: Actor, issue: IssueOwnership): boolean {
+  if (actor.kind === 'user') {
+    return issue.createdById != null && actor.userId === issue.createdById;
+  }
+  if (actor.kind === 'external') {
+    return (
+      issue.externalReporterId != null && actor.externalReporterId === issue.externalReporterId
+    );
+  }
+  return false;
+}
 
 type Transition = {
   from: IssueStatus;
@@ -61,7 +86,7 @@ export function canTransition(params: {
   from: IssueStatus;
   to: IssueStatus;
   actor: Actor;
-  issue: { createdById: string; resolvedAt: Date | null };
+  issue: IssueOwnership;
   now?: Date;
 }): TransitionCheck {
   const { from, to, actor, issue } = params;
@@ -80,9 +105,9 @@ export function canTransition(params: {
       : { ok: false, reason: 'That transition cannot be made automatically.' };
   }
 
-  if (transition.roles.includes(actor.role)) return { ok: true };
+  if (actor.kind === 'user' && transition.roles.includes(actor.role)) return { ok: true };
 
-  if (transition.reporter && actor.userId === issue.createdById) {
+  if (transition.reporter && isReporter(actor, issue)) {
     if (transition.windowDays != null) {
       if (!issue.resolvedAt) {
         return { ok: false, reason: 'The issue has no resolution date to reopen against.' };
@@ -104,7 +129,7 @@ export function canTransition(params: {
 export function availableTransitions(params: {
   from: IssueStatus;
   actor: Actor;
-  issue: { createdById: string; resolvedAt: Date | null };
+  issue: IssueOwnership;
   now?: Date;
 }): IssueStatus[] {
   return TRANSITIONS.filter((t) => t.from === params.from)

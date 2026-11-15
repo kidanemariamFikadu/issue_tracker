@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, query } from '../lib/api';
 import { Alert, Button, Card, Field, StatusBadge, inputClass } from '../components/ui';
 import { AttachmentPicker } from '../components/AttachmentPicker';
-import type { Agent, Application, Category, Issue, IssueStatus } from '../lib/types';
+import type { Application, Category, Issue, IssueStatus } from '../lib/types';
 
 type Similar = {
   id: string;
@@ -27,8 +27,6 @@ export function IssueCreatePage() {
   const [steps, setSteps] = useState('');
   const [expectedActual, setExpectedActual] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [agentId, setAgentId] = useState('');
-  const [agentSearch, setAgentSearch] = useState('');
   const [files, setFiles] = useState<File[]>([]);
 
   const [error, setError] = useState<string | null>(null);
@@ -45,12 +43,6 @@ export function IssueCreatePage() {
     queryKey: ['categories'],
     queryFn: () => api.get<{ data: Category[] }>('/categories'),
     staleTime: 300_000,
-  });
-
-  const agents = useQuery({
-    queryKey: ['agents', agentSearch],
-    queryFn: () => api.get<{ data: Agent[] }>(`/agents${query({ search: agentSearch })}`),
-    staleTime: 60_000,
   });
 
   // FR-1.6 - up to 5 open issues with a similar title for the same application,
@@ -84,7 +76,6 @@ export function IssueCreatePage() {
       form.set('stepsToReproduce', steps.trim());
       form.set('expectedActual', expectedActual.trim());
       if (categoryId) form.set('categoryId', categoryId);
-      if (agentId) form.set('agentId', agentId);
       files.forEach((file) => form.append('attachments', file));
 
       const issue = await api.upload<Issue>('/issues', form);
@@ -245,36 +236,12 @@ export function IssueCreatePage() {
               </select>
             </Field>
 
-            {/* FR-9.3 - the agent the report came from, optional. */}
-            <Field
-              label="Lersha agent (optional)"
-              hint="If a field agent hit this, tag them so the report can be traced back."
-            >
-              <div className="space-y-2">
-                <input
-                  type="search"
-                  className={inputClass}
-                  placeholder="Search agents by name, phone or ID"
-                  value={agentSearch}
-                  onChange={(event) => setAgentSearch(event.target.value)}
-                />
-                <select
-                  className={inputClass}
-                  value={agentId}
-                  onChange={(event) => setAgentId(event.target.value)}
-                >
-                  <option value="">No agent</option>
-                  {(agents.data?.data ?? []).map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {[agent.firstName, agent.middleName, agent.lastName]
-                        .filter(Boolean)
-                        .join(' ')}
-                      {agent.phone ? ` · ${agent.phone}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </Field>
+            {/*
+              The Lersha agent picker (FR-9.3) was removed in PRD v1.3: end
+              users now report from inside their own app through the embedded
+              module, which identifies them directly. Agent tags already on
+              older issues stay visible on the issue page, read-only.
+            */}
           </div>
         </Card>
 

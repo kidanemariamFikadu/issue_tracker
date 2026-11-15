@@ -5,8 +5,10 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.2.docx` is the specification (`PRD-v1.1.docx` is kept as the
-previous version). Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced
+`docs/PRD-v1.3.docx` is the specification (`PRD-v1.1.docx` and `PRD-v1.2.docx`
+are kept as previous versions). v1.3 adds the embedded reporting module (3.12,
+FR-12) and removes the Lersha agent sync (3.9); that module is not built yet
+(GAP-16). Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced
 in comments throughout the code. When you change behaviour that a requirement
 covers, update the comment too, and if the code and the PRD disagree, say so
 rather than quietly picking one.
@@ -25,6 +27,7 @@ Business rules belong in `server/src/domain/`, not in route handlers:
 - `uploads.ts` — the only allow-list and size table
 - `issue-number.ts` — the only issue-number format and counter
 - `holidays.ts` — the only definition of a working day (FR-7.3)
+- `integrations.ts` — the only key handling and identity-token verification (FR-12)
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
 has unit tests beside it; a rule change should start with the test.
@@ -55,6 +58,25 @@ has unit tests beside it; a rule change should start with the test.
 - **A working day is not just a weekday.** Anything measuring the G3 triage SLA
   goes through `domain/holidays.ts`. The movable dates live in
   `server/config/holidays.json` and are maintained by hand each year.
+- **The `/embed` API is the only surface open to people without an account.**
+  It authenticates on an app key plus a backend-signed identity token, never a
+  staff session. Every query inside it is scoped to the calling reporter, and
+  anything outside that scope returns **404, not 403** — a 403 would confirm the
+  record exists (NFR-9). Never add an endpoint there that can reach another
+  reporter's data.
+- **App secrets are encrypted, not hashed**, because the tracker verifies
+  signatures with them. They are returned exactly once, at registration and at
+  rotation; nothing may re-read one. `INTEGRATION_SECRET_KEY` is as sensitive as
+  the database.
+- **Staff comments on a module-filed issue are internal by default** (FR-3.6).
+  Only `visibleToReporter` comments, plus the reporter's own replies, leave
+  through the module. Getting this wrong sends an internal note to a customer.
+- **Exactly one author column is set** on an issue and on a comment:
+  `createdById` for staff, `externalReporterId` for an external reporter. Both
+  are nullable, so handle a null creator rather than asserting it.
+- **An external reporter's email and phone are for developers and admins only**
+  (FR-12.11). Issues leave the API through `shapeIssue`, which strips them;
+  route them through it rather than selecting the fields by hand.
 
 ## Conventions
 

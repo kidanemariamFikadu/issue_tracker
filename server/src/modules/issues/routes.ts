@@ -32,6 +32,7 @@ import {
   issueListSelect,
   issueOrderBy,
   recordEvents,
+  shapeIssue,
   similarIssues,
 } from './service.js';
 
@@ -68,7 +69,8 @@ issuesRouter.get(
       }),
     ]);
 
-    res.json(paginated(data, total, query.page, query.perPage));
+    // FR-12.11 - strip reporter contact details for anyone who may not see them.
+    res.json(paginated(data.map((issue) => shapeIssue(issue, user.role)), total, query.page, query.perPage));
   }),
 );
 
@@ -96,9 +98,11 @@ issuesRouter.get(
         createdAt: true,
         updatedAt: true,
         resolvedAt: true,
+        source: true,
         application: { select: { name: true } },
         category: { select: { name: true } },
         creator: { select: { name: true } },
+        externalReporter: { select: { name: true, externalUserId: true } },
         assignee: { select: { name: true } },
         resolver: { select: { name: true } },
       },
@@ -117,6 +121,8 @@ issuesRouter.get(
       'Created at',
       'Updated at',
       'Resolved at',
+      // FR-4.5 (v1.3) - where it came from, and who filed it.
+      'Source',
       'Created by',
       'Assigned to',
       'Resolved by',
@@ -134,7 +140,12 @@ issuesRouter.get(
         i.createdAt.toISOString(),
         i.updatedAt.toISOString(),
         i.resolvedAt?.toISOString() ?? '',
-        i.creator.name,
+        i.source === 'embed' ? `App: ${i.application.name}` : 'Staff',
+        // FR-4.5 - a module-filed issue carries the reporter's name and the id
+        // their app knows them by, so support can trace it back.
+        i.source === 'embed'
+          ? `${i.externalReporter?.name ?? 'Unknown'} (${i.externalReporter?.externalUserId ?? '?'})`
+          : (i.creator?.name ?? ''),
         i.assignee?.name ?? '',
         i.resolver?.name ?? '',
       ]),
@@ -179,7 +190,6 @@ issuesRouter.post(
     }
 
     await assertApplicationUsable(body.applicationId);
-    if (body.agentId) await assertAgentExists(body.agentId);
 
     // Reporters can only file against applications they are attached to (Q2).
     if (user.role === 'user') {
@@ -213,7 +223,6 @@ issuesRouter.post(
             description: body.description,
             stepsToReproduce: body.stepsToReproduce,
             expectedActual: body.expectedActual,
-            agentId: body.agentId ?? null,
             status: 'open',
             priority: 'not_set',
             createdById: user.id,
@@ -342,7 +351,6 @@ issuesRouter.patch(
     if (body.applicationId && body.applicationId !== issue.applicationId) {
       await assertApplicationUsable(body.applicationId);
     }
-    if (body.agentId) await assertAgentExists(body.agentId);
 
     const removeIds = body.removeAttachmentIds ?? [];
     const toRemove = issue.attachments.filter((a) => removeIds.includes(a.id));
@@ -369,7 +377,6 @@ issuesRouter.patch(
             ...(body.description ? { description: body.description } : {}),
             ...(body.stepsToReproduce ? { stepsToReproduce: body.stepsToReproduce } : {}),
             ...(body.expectedActual ? { expectedActual: body.expectedActual } : {}),
-            ...(body.agentId !== undefined ? { agentId: body.agentId ?? null } : {}),
             updatedById: user.id,
             ...(stored.length ? { attachments: { createMany: { data: stored } } } : {}),
           },
@@ -624,12 +631,22 @@ issuesRouter.post(
           updatedById: user.id,
         },
       });
-      // FR-2.6 / FR-3.5 - the duplicate's reporter follows the original.
-      await tx.issueFollower.upsert({
-        where: { issueReportId_userId: { issueReportId: original.id, userId: issue.createdById } },
-        create: { issueReportId: original.id, userId: issue.createdById },
-        update: {},
-      });
+      /**
+       * FR-2.6 / FR-3.5 - the duplicate's reporter follows the original.
+       * Followers are tracker accounts, so this applies to a staff-filed
+       * duplicate. An external reporter cannot follow another issue: they only
+       * ever see their own (FR-12.7), and their app hears about their own
+       * issue through a webhook instead (FR-12.10).
+       */
+      if (issue.createdById) {
+        await tx.issueFollower.upsert({
+          where: {
+            issueReportId_userId: { issueReportId: original.id, userId: issue.createdById },
+          },
+          create: { issueReportId: original.id, userId: issue.createdById },
+          update: {},
+        });
+      }
       await recordEvents(tx, issue.id, user.id, [
         { field: 'status', oldValue: issue.status, newValue: 'closed' },
         { field: 'duplicate_of', oldValue: null, newValue: original.issueNumber },
@@ -938,20 +955,27 @@ function decorate(
     status: 'open' | 'in_progress' | 'resolved' | 'closed';
     createdAt?: Date;
     resolvedAt: Date | null;
-    creator: { id: string; name: string };
+    /** Null on a module-filed issue, where an external reporter filed it. */
+    creator: { id: string; name: string } | null;
+    externalReporterId?: string | null;
     followers?: { userId: string }[];
   },
   user: ReturnType<typeof currentUser>,
 ) {
   const { followers, ...rest } = issue as typeof issue & Record<string, unknown>;
   return {
-    ...rest,
+    // FR-12.11 - contact details only for those allowed to see them.
+    ...shapeIssue(rest as Record<string, unknown>, user.role),
     isFollowing: (followers ?? []).some((f) => f.userId === user.id),
-    isCreator: issue.creator.id === user.id,
+    isCreator: issue.creator?.id === user.id,
     availableTransitions: availableTransitions({
       from: issue.status,
       actor: { kind: 'user', role: user.role, userId: user.id },
-      issue: { createdById: issue.creator.id, resolvedAt: issue.resolvedAt },
+      issue: {
+        createdById: issue.creator?.id ?? null,
+        externalReporterId: issue.externalReporterId ?? null,
+        resolvedAt: issue.resolvedAt,
+      },
     }),
     reopenWindowDays: REOPEN_WINDOW_DAYS,
   };
@@ -968,7 +992,3 @@ async function assertCategoryUsable(id: number) {
   if (!category?.active) throw unprocessable('That category is not available.');
 }
 
-async function assertAgentExists(id: number) {
-  const agent = await prisma.lershaAgent.findUnique({ where: { id }, select: { id: true } });
-  if (!agent) throw unprocessable('That Lersha agent does not exist.');
-}

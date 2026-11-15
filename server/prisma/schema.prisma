@@ -42,6 +42,12 @@ enum CloseReason {
   other
 }
 
+/// FR-12.5 - where an issue came from: a staff account, or a registered app.
+enum IssueSource {
+  staff
+  embed
+}
+
 /// Chapter 2 - roles assigned per user by an administrator.
 model User {
   id           String     @id @default(uuid()) @db.Uuid
@@ -88,10 +94,96 @@ model Application {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users  ApplicationUser[]
-  issues IssueReport[]
+  users       ApplicationUser[]
+  issues      IssueReport[]
+  integration AppIntegration?
+  reporters   ExternalReporter[]
+  deliveries  WebhookDelivery[]
 
   @@map("applications")
+}
+
+/**
+ * FR-12.1 - an application registered for the embedded reporting module.
+ *
+ * The secret is encrypted at rest rather than hashed: the tracker has to use it
+ * to verify the signature on an identity token, so it must be recoverable.
+ * `previousSecret` keeps a rotated key working for 24 hours.
+ */
+model AppIntegration {
+  id            Int    @id @default(autoincrement())
+  applicationId Int    @unique @map("application_id")
+
+  publicKey           String    @unique @map("public_key")
+  secretEncrypted     String    @map("secret_encrypted")
+  previousSecretEncrypted String? @map("previous_secret_encrypted")
+  previousSecretExpiresAt DateTime? @map("previous_secret_expires_at")
+
+  /// The sites allowed to embed the module page (FR-12.4).
+  allowedOrigins String[] @map("allowed_origins")
+  /// FR-12.10. Stored at registration; delivery is the next stage of GAP-16.
+  webhookUrl     String?  @map("webhook_url")
+
+  enabled     Boolean  @default(true)
+  createdById String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@map("app_integrations")
+}
+
+/**
+ * FR-12.3 - an end user of a registered app. Identified by the pair
+ * (application, external user id). Not a tracker account: they cannot sign in,
+ * and they only ever reach their own issues through the module.
+ */
+model ExternalReporter {
+  id            String @id @default(uuid()) @db.Uuid
+  applicationId Int    @map("application_id")
+  externalUserId String @map("external_user_id")
+
+  name  String
+  /// FR-12.11 - contact details are shown only to developers and admins.
+  email String?
+  phone String?
+
+  firstSeenAt DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
+
+  application Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  issues      IssueReport[]
+  comments    IssueComment[]
+
+  @@unique([applicationId, externalUserId])
+  @@index([applicationId])
+  @@map("external_reporters")
+}
+
+/**
+ * FR-12.10 - the webhook outbox. The rows are written and read by the delivery
+ * job, which is the next stage of GAP-16; the table is here so registration and
+ * the schema match the PRD's data model.
+ */
+model WebhookDelivery {
+  id            BigInt @id @default(autoincrement())
+  applicationId Int    @map("application_id")
+  event         String
+  issueReportId String @map("issue_report_id") @db.Uuid
+
+  payload       Json
+  attempts      Int       @default(0)
+  lastStatus    String?   @map("last_status")
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  deliveredAt   DateTime? @map("delivered_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([nextAttemptAt])
+  @@index([applicationId, createdAt])
+  @@map("webhook_deliveries")
 }
 
 /// Q2 / Chapter 2 - which applications a reporter can see.
@@ -148,7 +240,13 @@ model IssueReport {
   // NFR-7 - attachments purged 2 years after closing.
   attachmentsPurgedAt DateTime? @map("attachments_purged_at")
 
-  createdById String  @map("created_by") @db.Uuid
+  /// FR-12.5 - exactly one of createdById and externalReporterId is set.
+  source             IssueSource @default(staff)
+  externalReporterId String?     @map("external_reporter_id") @db.Uuid
+  /// FR-12.6 - the app context the host app sends; never editable by the reporter.
+  clientContext      Json?       @map("client_context")
+
+  createdById String? @map("created_by") @db.Uuid
   updatedById String? @map("updated_by") @db.Uuid
   deletedById String? @map("deleted_by") @db.Uuid
 
@@ -160,7 +258,8 @@ model IssueReport {
   category    Category?    @relation(fields: [categoryId], references: [id])
   assignee    User?        @relation("issue_assignee", fields: [assignedTo], references: [id])
   resolver    User?        @relation("issue_resolver", fields: [resolvedBy], references: [id])
-  creator     User         @relation("issue_creator", fields: [createdById], references: [id])
+  creator          User?            @relation("issue_creator", fields: [createdById], references: [id])
+  externalReporter ExternalReporter? @relation(fields: [externalReporterId], references: [id])
   agent       LershaAgent? @relation(fields: [agentId], references: [id])
 
   // FR-2.6 - a duplicate links to its original.
@@ -176,6 +275,8 @@ model IssueReport {
   @@index([applicationId])
   @@index([assignedTo])
   @@index([createdById])
+  @@index([source])
+  @@index([externalReporterId])
   @@index([createdAt])
   @@index([deletedAt])
   @@map("issue_reports")
@@ -224,15 +325,26 @@ model IssueComment {
   id            String    @id @default(uuid()) @db.Uuid
   issueReportId String    @map("issue_report_id") @db.Uuid
   comment       String
-  createdById   String    @map("created_by") @db.Uuid
+  /// Exactly one author column is set: staff, or an external reporter.
+  createdById        String? @map("created_by") @db.Uuid
+  externalReporterId String? @map("external_reporter_id") @db.Uuid
+
+  /**
+   * FR-3.6 - on a module-filed issue a staff comment is internal by default.
+   * Only comments flagged here, plus the external reporter's own replies,
+   * reach the module.
+   */
+  visibleToReporter Boolean @default(false) @map("visible_to_reporter")
+
   editedAt      DateTime? @map("edited_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
   deletedAt     DateTime? @map("deleted_at")
 
-  issue       IssueReport         @relation(fields: [issueReportId], references: [id], onDelete: Cascade)
-  author      User                @relation(fields: [createdById], references: [id])
-  attachments CommentAttachment[]
+  issue            IssueReport         @relation(fields: [issueReportId], references: [id], onDelete: Cascade)
+  author           User?               @relation(fields: [createdById], references: [id])
+  externalReporter ExternalReporter?   @relation(fields: [externalReporterId], references: [id])
+  attachments      CommentAttachment[]
 
   @@index([issueReportId, createdAt])
   @@map("issue_comments")

@@ -1,0 +1,444 @@
+import { Router } from 'express';
+import fs from 'node:fs';
+import { z } from 'zod';
+import { prisma, notDeleted } from '../../prisma.js';
+import { handler, paginated } from '../../lib/http.js';
+import { notFound, unprocessable } from '../../lib/errors.js';
+import { uploadFiles } from '../../middleware/upload.js';
+import { nextIssueNumber } from '../../domain/issue-number.js';
+import { notify } from '../../domain/notifications.js';
+import { deleteStoredFile, isInline, resolveStoredPath, storeFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
+import { canTransition } from '../../domain/lifecycle.js';
+import { parseIssueNumber } from '../../domain/issue-number.js';
+import {
+  authenticateEmbed,
+  clientContextSchema,
+  embedAppLimiter,
+  embedContext,
+  embedCreateLimiter,
+} from './context.js';
+
+/**
+ * FR-12.5 .. FR-12.9 - the module API.
+ *
+ * Every query is scoped to the calling reporter's own issues on the calling
+ * app, and anything outside that returns 404 rather than 403 (NFR-9), so the
+ * API never confirms that another user's issue exists.
+ */
+export const embedRouter = Router();
+
+embedRouter.use(embedAppLimiter, authenticateEmbed);
+
+/** What an external reporter is allowed to see of an issue (FR-12.7). */
+const issueView = {
+  id: true,
+  issueNumber: true,
+  issue: true,
+  description: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+  resolvedAt: true,
+  closedAt: true,
+} as const;
+
+/** FR-12.5 - the module form: title and description; the rest is optional. */
+const createSchema = z.object({
+  issue: z
+    .string()
+    .trim()
+    .min(3, 'Please give it a short title, at least 3 characters.')
+    .max(255, 'Please keep the title under 255 characters.'),
+  description: z.string().trim().min(3, 'Please describe what happened.'),
+  stepsToReproduce: z.string().trim().optional(),
+  expectedActual: z.string().trim().optional(),
+  clientContext: z.union([clientContextSchema, z.string()]).optional(),
+});
+
+/** Multipart sends the context as a JSON string; JSON bodies send an object. */
+function parseContext(value: unknown) {
+  if (value == null || value === '') return undefined;
+  const raw = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
+  return clientContextSchema.parse(raw);
+}
+
+/** GET /api/embed/issues - FR-12.7, this reporter's own issues only. */
+embedRouter.get(
+  '/issues',
+  handler(async (req, res) => {
+    const ctx = embedContext(req);
+    const query = z
+      .object({
+        status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
+        page: z.coerce.number().int().positive().default(1),
+        perPage: z.coerce.number().int().min(1).max(50).default(10),
+      })
+      .parse(req.query);
+
+    const where = {
+      ...notDeleted,
+      externalReporterId: ctx.reporter.id,
+      applicationId: ctx.integration.applicationId,
+      ...(query.status ? { status: query.status } : {}),
+    };
+
+    const [total, data] = await Promise.all([
+      prisma.issueReport.count({ where }),
+      prisma.issueReport.findMany({
+        where,
+        select: issueView,
+        orderBy: { createdAt: 'desc' },
+        skip: (query.page - 1) * query.perPage,
+        take: query.perPage,
+      }),
+    ]);
+
+    res.json(paginated(data, total, query.page, query.perPage));
+  }),
+);
+
+/**
+ * GET /api/embed/unread - FR-12.10, the badge. Counts issues with activity the
+ * reporter has not opened since: a visible staff comment, or a status change.
+ */
+embedRouter.get(
+  '/unread',
+  handler(async (req, res) => {
+    const ctx = embedContext(req);
+    const { since } = z.object({ since: z.coerce.date().optional() }).parse(req.query);
+    const cutoff = since ?? new Date(0);
+
+    const [commented, moved] = await Promise.all([
+      prisma.issueReport.count({
+        where: {
+          ...notDeleted,
+          externalReporterId: ctx.reporter.id,
+          comments: {
+            some: {
+              ...notDeleted,
+              visibleToReporter: true,
+              externalReporterId: null,
+              createdAt: { gt: cutoff },
+            },
+          },
+        },
+      }),
+      prisma.issueReport.count({
+        where: {
+          ...notDeleted,
+          externalReporterId: ctx.reporter.id,
+          events: { some: { field: 'status', createdAt: { gt: cutoff } } },
+        },
+      }),
+    ]);
+
+    res.json({ since: cutoff, issuesWithNewComments: commented, issuesWithStatusChanges: moved });
+  }),
+);
+
+/** POST /api/embed/issues - FR-12.5 / FR-12.6 */
+embedRouter.post(
+  '/issues',
+  (req, res, next) => {
+    // The create limiter keys on the reporter, so it runs after authentication.
+    void embedCreateLimiter(req, res, next);
+  },
+  uploadFiles,
+  handler(async (req, res) => {
+    const ctx = embedContext(req);
+    const body = createSchema.parse(req.body);
+    const clientContext = parseContext(body.clientContext);
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+
+    if (files.length > MAX_FILES) {
+      throw unprocessable(`You can attach at most ${MAX_FILES} files.`);
+    }
+
+    // FR-1.3 - if any attachment is rejected, no issue is created.
+    const stored: StoredFile[] = [];
+    try {
+      for (const file of files) stored.push(await storeFile(file, 'issues'));
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    let created: { id: string; issueNumber: string };
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        const issueNumber = await nextIssueNumber(tx);
+        const issue = await tx.issueReport.create({
+          data: {
+            issueNumber,
+            applicationId: ctx.integration.applicationId,
+            issue: body.issue,
+            description: body.description,
+            // FR-12.5 - optional in the module, so they are stored empty rather
+            // than forced on an end user who has no idea what they mean.
+            stepsToReproduce: body.stepsToReproduce ?? '',
+            expectedActual: body.expectedActual ?? '',
+            status: 'open',
+            priority: 'not_set',
+            source: 'embed',
+            externalReporterId: ctx.reporter.id,
+            clientContext: clientContext ?? undefined,
+            attachments: { createMany: { data: stored } },
+          },
+          select: { id: true, issueNumber: true },
+        });
+        await tx.issueEvent.createMany({
+          data: [{ issueReportId: issue.id, actorId: null, field: 'status', oldValue: null, newValue: 'open' }],
+        });
+        return issue;
+      });
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    // FR-12.5 - all admins are notified, as with any new issue (FR-1.4).
+    await notify('issue.created', {
+      issueId: created.id,
+      // No tracker account performed this, so nobody is excluded as the actor.
+      actorId: null,
+      actorName: `${ctx.reporter.name} (${ctx.application.name})`,
+    });
+
+    const issue = await prisma.issueReport.findUniqueOrThrow({
+      where: { id: created.id },
+      select: issueView,
+    });
+    res.status(201).json(issue);
+  }),
+);
+
+/** GET /api/embed/issues/:number - FR-12.7 / FR-12.8 */
+embedRouter.get(
+  '/issues/:number',
+  handler(async (req, res) => {
+    const ctx = embedContext(req);
+    const issue = await findOwnIssue(ctx.reporter.id, req.params.number!);
+
+    // FR-12.8 - only comments marked visible, plus the reporter's own replies.
+    const comments = await prisma.issueComment.findMany({
+      where: {
+        issueReportId: issue.id,
+        ...notDeleted,
+        OR: [{ visibleToReporter: true }, { externalReporterId: ctx.reporter.id }],
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        comment: true,
+        createdAt: true,
+        editedAt: true,
+        externalReporterId: true,
+        author: { select: { name: true } },
+        attachments: {
+          select: { id: true, originalName: true, mimeType: true, sizeBytes: true, purgedAt: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    const attachments = await prisma.attachment.findMany({
+      where: { issueReportId: issue.id },
+      select: { id: true, originalName: true, mimeType: true, sizeBytes: true, purgedAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    res.json({
+      ...issue,
+      attachments,
+      comments: comments.map((c) => ({
+        id: c.id,
+        comment: c.comment,
+        createdAt: c.createdAt,
+        editedAt: c.editedAt,
+        mine: c.externalReporterId === ctx.reporter.id,
+        // Staff are shown by name; FR-12.11 keeps everything else internal.
+        authorName: c.externalReporterId ? ctx.reporter.name : (c.author?.name ?? 'Support'),
+        attachments: c.attachments,
+      })),
+      // FR-12.9 - whether the reopen window is still open to them.
+      canReopen: canTransition({
+        from: issue.status,
+        to: 'open',
+        actor: { kind: 'external', externalReporterId: ctx.reporter.id },
+        issue: { externalReporterId: ctx.reporter.id, resolvedAt: issue.resolvedAt },
+      }).ok,
+    });
+  }),
+);
+
+/** POST /api/embed/issues/:number/comments - FR-12.8 */
+embedRouter.post(
+  '/issues/:number/comments',
+  uploadFiles,
+  handler(async (req, res) => {
+    const ctx = embedContext(req);
+    const { comment } = z
+      .object({ comment: z.string().trim().min(3, 'Please write at least 3 characters.').max(10_000) })
+      .parse(req.body);
+
+    const issue = await findOwnIssue(ctx.reporter.id, req.params.number!);
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (files.length > MAX_FILES) throw unprocessable(`You can attach at most ${MAX_FILES} files.`);
+
+    const stored: StoredFile[] = [];
+    try {
+      for (const file of files) stored.push(await storeFile(file, 'comments'));
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    let row;
+    try {
+      row = await prisma.issueComment.create({
+        data: {
+          issueReportId: issue.id,
+          comment,
+          externalReporterId: ctx.reporter.id,
+          // FR-3.6 - a reporter's own reply is always visible to them.
+          visibleToReporter: true,
+          attachments: { createMany: { data: stored } },
+        },
+        select: { id: true, comment: true, createdAt: true },
+      });
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    // FR-12.8 - their reply notifies staff exactly as FR-3.2 describes.
+    await notify('comment.added', {
+      issueId: issue.id,
+      actorId: null,
+      actorName: `${ctx.reporter.name} (${ctx.application.name})`,
+      extra: { commentId: row.id, excerpt: comment.slice(0, 140), fromExternalReporter: true },
+    });
+
+    res.status(201).json({ ...row, mine: true, authorName: ctx.reporter.name });
+  }),
+);
+
+/** POST /api/embed/issues/:number/reopen - FR-12.9 */
+embedRouter.post(
+  '/issues/:number/reopen',
+  handler(async (req, res) => {
+    const ctx = embedContext(req);
+    const issue = await findOwnIssue(ctx.reporter.id, req.params.number!);
+
+    // FR-12.9 - the same 14-day rule as any other reporter (FR-2.5).
+    const check = canTransition({
+      from: issue.status,
+      to: 'open',
+      actor: { kind: 'external', externalReporterId: ctx.reporter.id },
+      issue: { externalReporterId: ctx.reporter.id, resolvedAt: issue.resolvedAt },
+    });
+    if (!check.ok) throw unprocessable(check.reason);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.issueReport.update({
+        where: { id: issue.id },
+        data: { status: 'open', resolvedAt: null, resolvedBy: null, closedAt: null, closeReason: null },
+      });
+      await tx.issueEvent.create({
+        data: {
+          issueReportId: issue.id,
+          actorId: null,
+          field: 'status',
+          oldValue: issue.status,
+          newValue: 'open',
+        },
+      });
+    });
+
+    await notify('issue.reopened', {
+      issueId: issue.id,
+      actorId: null,
+      actorName: `${ctx.reporter.name} (${ctx.application.name})`,
+    });
+
+    const updated = await prisma.issueReport.findUniqueOrThrow({
+      where: { id: issue.id },
+      select: issueView,
+    });
+    res.json(updated);
+  }),
+);
+
+/** GET /api/embed/attachments/:id - NFR-3, scoped to the reporter's own issues. */
+embedRouter.get(
+  '/attachments/:id',
+  handler(async (req, res) => {
+    const ctx = embedContext(req);
+
+    const attachment = await prisma.attachment.findFirst({
+      where: {
+        id: req.params.id!,
+        issue: { externalReporterId: ctx.reporter.id, ...notDeleted },
+      },
+      select: { path: true, originalName: true, mimeType: true, purgedAt: true },
+    });
+
+    const commentAttachment = attachment
+      ? null
+      : await prisma.commentAttachment.findFirst({
+          where: {
+            id: req.params.id!,
+            comment: {
+              ...notDeleted,
+              // Only on their own issue, and only on a comment they may read.
+              issue: { externalReporterId: ctx.reporter.id, ...notDeleted },
+              OR: [{ visibleToReporter: true }, { externalReporterId: ctx.reporter.id }],
+            },
+          },
+          select: { path: true, originalName: true, mimeType: true, purgedAt: true },
+        });
+
+    const file = attachment ?? commentAttachment;
+    if (!file) throw notFound('That file does not exist.');
+
+    if (file.purgedAt) {
+      res.status(410).json({
+        error: { code: 'file_purged', message: 'File removed after retention period' },
+      });
+      return;
+    }
+
+    const absolute = resolveStoredPath(file.path);
+    if (!fs.existsSync(absolute)) throw notFound('That file is missing.');
+
+    const safeName = file.originalName.replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `${isInline(file.mimeType) ? 'inline' : 'attachment'}; filename="${safeName}"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+    fs.createReadStream(absolute).pipe(res);
+  }),
+);
+
+/* ------------------------------------------------------------------------- */
+
+/**
+ * NFR-9 - anything that is not this reporter's own issue is a 404, so the API
+ * never reveals that someone else's issue number exists.
+ */
+async function findOwnIssue(externalReporterId: string, rawNumber: string) {
+  const parsed = parseIssueNumber(rawNumber);
+  const issueNumber =
+    parsed != null ? `IR-${String(parsed).padStart(5, '0')}` : rawNumber.trim().toUpperCase();
+
+  const issue = await prisma.issueReport.findFirst({
+    where: { issueNumber, externalReporterId, ...notDeleted },
+    select: { ...issueView, status: true, resolvedAt: true },
+  });
+  if (!issue) throw notFound('We cannot find that report.');
+  return issue;
+}

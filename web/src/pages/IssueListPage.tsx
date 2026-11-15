@@ -33,6 +33,7 @@ const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
   { key: 'issueNumber', label: 'Issue' },
   { key: 'issue', label: 'Title' },
   { key: null, label: 'Application' },
+  { key: null, label: 'Source' },
   { key: null, label: 'Category' },
   { key: 'priority', label: 'Priority' },
   { key: 'status', label: 'Status' },
@@ -79,6 +80,8 @@ export function IssueListPage() {
     priority: get('priority'),
     status: get('status'),
     assignedTo: get('assignedTo'),
+    source: get('source'),
+    externalReporterId: get('externalReporterId'),
     mine: get('mine'),
     assignedToMe: get('assignedToMe'),
     deleted: get('deleted'),
@@ -316,6 +319,16 @@ export function IssueListPage() {
             onChange={(value) => update({ assignedTo: value })}
             options={(people.data?.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
           />
+          {/* FR-4.2 - filter by where the issue came from. */}
+          <Select
+            label="Source"
+            value={get('source')}
+            onChange={(value) => update({ source: value })}
+            options={[
+              { value: 'staff', label: 'Filed by staff' },
+              { value: 'embed', label: 'From an app' },
+            ]}
+          />
         </div>
       </Card>
 
@@ -407,6 +420,16 @@ export function IssueListPage() {
                       </td>
                       <td className="py-2.5 pr-3 align-top text-slate-600">
                         {issue.application.name}
+                      </td>
+                      {/* FR-4.2 - staff-filed, or from inside a registered app. */}
+                      <td className="py-2.5 pr-3 align-top">
+                        {issue.source === 'embed' ? (
+                          <span className="inline-flex items-center rounded bg-violet-50 px-1.5 py-0.5 text-xs font-medium text-violet-700 ring-1 ring-inset ring-violet-200">
+                            In-app
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">Staff</span>
+                        )}
                       </td>
                       <td className="py-2.5 pr-3 align-top text-slate-600">
                         {issue.category?.name ?? <span className="text-slate-400">—</span>}

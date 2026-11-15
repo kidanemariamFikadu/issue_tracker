@@ -13,6 +13,7 @@ import {
   Spinner,
   inputClass,
 } from '../components/ui';
+import { AppIntegrationPanel } from '../components/AppIntegrationPanel';
 import type {
   AdminUser,
   Application,
@@ -523,14 +524,55 @@ function ApplicationPicker({
  * ------------------------------------------------------------------------- */
 
 function ApplicationsSection() {
+  const [registering, setRegistering] = useState<Application | null>(null);
+
+  const applications = useQuery({
+    queryKey: ['applications'],
+    queryFn: () => api.get<{ data: Application[] }>('/applications'),
+    staleTime: 300_000,
+  });
+
   return (
-    <NamedListSection<Application>
-      title="Applications"
-      description="The products issues can be filed against."
-      listKey={['applications']}
-      listPath="/applications"
-      writePath="/admin/applications"
-    />
+    <div className="space-y-4">
+      <NamedListSection<Application>
+        title="Applications"
+        description="The products issues can be filed against."
+        listKey={['applications']}
+        listPath="/applications"
+        writePath="/admin/applications"
+      />
+
+      {/* FR-12.1 - registering an app for the embedded reporting module. */}
+      <Card title="Embedded reporting module">
+        <p className="mb-3 text-sm text-slate-500">
+          Register an application so its own users can report problems from inside it, without a
+          tracker account. Choose one to set up or review.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {(applications.data?.data ?? []).map((application) => (
+            <button
+              key={application.id}
+              type="button"
+              onClick={() =>
+                setRegistering((current) =>
+                  current?.id === application.id ? null : application,
+                )
+              }
+              className={clsx(
+                'rounded-full px-3 py-1.5 text-sm font-medium transition',
+                registering?.id === application.id
+                  ? 'bg-brand-600 text-white'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+              )}
+            >
+              {application.name}
+            </button>
+          ))}
+        </div>
+      </Card>
+
+      {registering && <AppIntegrationPanel application={registering} />}
+    </div>
   );
 }
 

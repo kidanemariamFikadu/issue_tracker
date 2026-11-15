@@ -14,6 +14,14 @@ export const commentsRouter = Router();
 
 const commentSchema = z.object({
   comment: z.string().trim().min(3, 'A comment needs at least 3 characters.').max(10_000),
+  /**
+   * FR-3.6 - on a module-filed issue a staff comment is internal unless this is
+   * set. Multipart sends it as a string, so it is coerced rather than strict.
+   */
+  visibleToReporter: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((v) => v === true || v === 'true')
+    .optional(),
 });
 
 const commentSelect = {
@@ -24,6 +32,9 @@ const commentSelect = {
   editedAt: true,
   deletedAt: true,
   author: { select: { id: true, name: true, profilePhoto: true } },
+  // FR-3.6 - a module-filed issue's thread mixes staff and reporter comments.
+  visibleToReporter: true,
+  externalReporter: { select: { id: true, name: true } },
   attachments: {
     select: {
       id: true,
@@ -76,7 +87,12 @@ commentsRouter.get(
           : {
               ...c,
               removed: false,
-              canEdit: c.author.id === user.id,
+              /**
+               * FR-3.6 - an external reporter's reply is read-only to staff;
+               * only its own author can edit a comment (FR-3.4).
+               */
+              fromExternalReporter: c.externalReporter !== null,
+              canEdit: c.author?.id === user.id,
             },
       ),
     });
@@ -113,6 +129,8 @@ commentsRouter.post(
           issueReportId: req.params.issueId!,
           comment: body.comment,
           createdById: user.id,
+          // FR-3.6 - internal by default; only an explicit flag reaches the module.
+          visibleToReporter: body.visibleToReporter ?? false,
           attachments: { createMany: { data: stored } },
         },
         select: commentSelect,
@@ -153,13 +171,17 @@ commentsRouter.patch(
       where: { id: existing.id },
       data: {
         comment: body.comment,
+        // FR-3.6 - the author can also change who the comment is visible to.
+        ...(body.visibleToReporter !== undefined
+          ? { visibleToReporter: body.visibleToReporter }
+          : {}),
         // FR-3.4 - an edited comment shows an "edited" label.
         ...(body.comment !== existing.comment ? { editedAt: new Date() } : {}),
       },
       select: commentSelect,
     });
 
-    res.json({ ...comment, removed: false, canEdit: true });
+    res.json({ ...comment, removed: false, fromExternalReporter: false, canEdit: true });
   }),
 );
 

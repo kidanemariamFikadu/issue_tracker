@@ -1,6 +1,7 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import { prisma, notDeleted } from '../../prisma.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { can } from '../../domain/permissions.js';
 import { issueVisibilityFilter } from '../../domain/visibility.js';
 import { parseIssueNumber } from '../../domain/issue-number.js';
 import type { ListIssuesQuery } from './schemas.js';
@@ -27,6 +28,10 @@ export async function buildIssueWhere(
   if (q.status) clauses.push({ status: q.status });
   if (q.assignedTo) clauses.push({ assignedTo: q.assignedTo });
 
+  // FR-4.2 - filter by source, and open one external reporter's whole history.
+  if (q.source) clauses.push({ source: q.source });
+  if (q.externalReporterId) clauses.push({ externalReporterId: q.externalReporterId });
+
   // FR-4.3 - quick toggles.
   if (q.mine) clauses.push({ createdById: user.id });
   if (q.assignedToMe) clauses.push({ assignedTo: user.id });
@@ -46,6 +51,21 @@ export async function buildIssueWhere(
         { stepsToReproduce: { contains: term, mode: 'insensitive' } },
         { expectedActual: { contains: term, mode: 'insensitive' } },
         { comments: { some: { comment: { contains: term, mode: 'insensitive' }, ...notDeleted } } },
+        /**
+         * FR-4.1 - on a module-filed issue, the external reporter's own details
+         * are searchable too, so support can find "every report from this
+         * phone number" without knowing the issue number.
+         */
+        {
+          externalReporter: {
+            OR: [
+              { name: { contains: term, mode: 'insensitive' } },
+              { email: { contains: term, mode: 'insensitive' } },
+              { phone: { contains: term } },
+              { externalUserId: { contains: term } },
+            ],
+          },
+        },
       ],
     });
   }
@@ -88,6 +108,19 @@ export const issueListSelect = {
   creator: { select: { id: true, name: true } },
   assignee: { select: { id: true, name: true } },
   resolver: { select: { id: true, name: true } },
+  // FR-4.2 / FR-12.11 - contact details are stripped for staff reporters by
+  // `shapeIssue` below; the query fetches them once for whoever may see them.
+  source: true,
+  externalReporter: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      externalUserId: true,
+      application: { select: { id: true, name: true } },
+    },
+  },
   _count: { select: { comments: true, attachments: true } },
 } satisfies Prisma.IssueReportSelect;
 
@@ -157,6 +190,33 @@ export async function similarIssues(params: {
     take: 5,
   });
 }
+
+/**
+ * FR-12.11 - an external reporter's email and phone are shown only to
+ * developers and admins. A staff reporter who can see a module-filed issue
+ * under Q2 sees the name and source app, and nothing else.
+ *
+ * Applied to every issue leaving the API, so a new endpoint cannot forget it.
+ */
+export function shapeIssue<T extends { externalReporter?: ExternalReporterShape | null }>(
+  issue: T,
+  role: Role,
+): T {
+  if (!issue.externalReporter) return issue;
+  if (can(role, 'issue.view.all')) return issue;
+
+  const { email: _email, phone: _phone, externalUserId: _id, ...rest } = issue.externalReporter;
+  return { ...issue, externalReporter: rest as ExternalReporterShape };
+}
+
+type ExternalReporterShape = {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  externalUserId?: string;
+  application?: { id: number; name: string };
+};
 
 /** NFR-5 - record a change to status, priority, assignee, category or application. */
 export async function recordEvents(

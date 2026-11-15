@@ -21,8 +21,12 @@ export type NotificationType =
 
 export type NotifyContext = {
   issueId: string;
-  /** The user who performed the action; never notified of their own action. */
-  actorId: string;
+  /**
+   * The user who performed the action; never notified of their own action.
+   * Null when nobody with a tracker account did it — an external reporter
+   * acting through the module (FR-12), or the scheduler.
+   */
+  actorId: string | null;
   actorName: string;
   /** Required for issue.assigned when the issue was previously assigned to someone else. */
   previousAssigneeId?: string | null;
@@ -106,8 +110,10 @@ export async function notify(
     admins.forEach((a) => add(a.id));
   }
 
-  // "Never notified": whoever performed the action.
-  recipients.delete(ctx.actorId);
+  // "Never notified": whoever performed the action. An external reporter has no
+  // tracker account, so there is nobody to exclude and nobody to notify in-app
+  // (FR-5.1); their app is told through a webhook instead (FR-12.10).
+  if (ctx.actorId) recipients.delete(ctx.actorId);
   if (recipients.size === 0) return 0;
 
   // Inactive accounts do not accumulate notifications.

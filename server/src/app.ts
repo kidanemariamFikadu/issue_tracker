@@ -13,7 +13,12 @@ import { notificationsRouter } from './modules/notifications/routes.js';
 import { dashboardRouter } from './modules/dashboard/routes.js';
 import { reportsRouter } from './modules/reports/routes.js';
 import { adminRouter } from './modules/admin/routes.js';
+import {
+  externalReportersRouter,
+  integrationsRouter,
+} from './modules/admin/integrations.js';
 import { catalogRouter } from './modules/catalog/routes.js';
+import { embedRouter } from './modules/embed/routes.js';
 
 export function createApp() {
   const app = express();
@@ -33,6 +38,14 @@ export function createApp() {
   app.use('/api/auth', authRouter);
 
   /**
+   * FR-12 / NFR-9 - the embedded reporting module. Reachable by people with no
+   * tracker account, so it authenticates on its own terms: an app's public key
+   * plus an identity token that app's backend signed. It never sees a staff
+   * session, and every query inside it is scoped to the calling reporter.
+   */
+  app.use('/api/embed', embedRouter);
+
+  /**
    * NFR-2 - everything past this point requires an authenticated, verified,
    * active session, and admins and developers must have 2FA enrolled. The
    * per-action role checks live on the routes themselves; this is the floor,
@@ -49,6 +62,8 @@ export function createApp() {
   guarded.use('/dashboard', dashboardRouter);
   guarded.use('/reports', reportsRouter);
   guarded.use('/admin', adminRouter);
+  guarded.use('/admin', integrationsRouter); // FR-12.1 app registration
+  guarded.use('/external-reporters', externalReportersRouter); // FR-4.2
   guarded.use('/', catalogRouter);
 
   app.use('/api', guarded);

@@ -14,8 +14,6 @@
     "seed": "tsx prisma/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lersha:sync": "tsx src/commands/lersha-sync.ts",
-    "lersha:clear": "tsx src/commands/lersha-clear.ts",
     "schedule": "tsx src/commands/scheduler.ts",
     "prisma:reset": "dotenv -e ../.env -- prisma migrate reset",
     "verify:jobs": "tsx src/commands/verify-jobs.ts",

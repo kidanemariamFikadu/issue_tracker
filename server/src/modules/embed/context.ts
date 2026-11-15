@@ -1,0 +1,185 @@
+import type { NextFunction, Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { prisma } from '../../prisma.js';
+import { env } from '../../env.js';
+import { forbidden, unauthorized } from '../../lib/errors.js';
+import { verifyIdentityToken } from '../../domain/integrations.js';
+
+/**
+ * FR-12.2 / FR-12.3 / NFR-9 - the module's front door.
+ *
+ * This is the only part of the tracker reachable by someone without an account,
+ * so nothing here trusts the caller: the app is identified by its public key,
+ * the user by a token its backend signed, and every later query is scoped to
+ * that reporter's own issues.
+ */
+
+export type EmbedContext = {
+  integration: {
+    id: number;
+    applicationId: number;
+    publicKey: string;
+    allowedOrigins: string[];
+    webhookUrl: string | null;
+  };
+  application: { id: number; name: string };
+  reporter: { id: string; externalUserId: string; name: string };
+};
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      embed?: EmbedContext;
+    }
+  }
+}
+
+/**
+ * NFR-9 - rate limits. The module is public-facing, so the limits are applied
+ * before any database work. 600 requests per app per minute; new issues are
+ * limited separately, per reporter, in the route.
+ */
+export const embedAppLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: env.isTest ? 100_000 : 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => appKeyOf(req) ?? req.ip ?? 'unknown',
+  message: {
+    error: { code: 'rate_limited', message: 'Too many requests from this app. Try again shortly.' },
+  },
+});
+
+/** NFR-9 - 20 new issues per reporter per hour. */
+export const embedCreateLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: env.isTest ? 100_000 : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.embed?.reporter.id ?? req.ip ?? 'unknown',
+  message: {
+    error: {
+      code: 'rate_limited',
+      message: 'You have reported a lot of issues in the last hour. Please try again later.',
+    },
+  },
+});
+
+function appKeyOf(req: Request): string | undefined {
+  const header = req.header('x-app-key');
+  return header?.trim() || undefined;
+}
+
+function identityTokenOf(req: Request): string | undefined {
+  const auth = req.header('authorization');
+  if (auth?.startsWith('Bearer ')) return auth.slice(7).trim();
+  const header = req.header('x-identity-token');
+  return header?.trim() || undefined;
+}
+
+/**
+ * FR-12.3 - resolves the app and the end user, creating or refreshing the
+ * external reporter record. Attaches the result to the request.
+ */
+export async function authenticateEmbed(req: Request, res: Response, next: NextFunction) {
+  try {
+    const publicKey = appKeyOf(req);
+    if (!publicKey) throw unauthorized('Missing app key.');
+
+    const integration = await prisma.appIntegration.findUnique({
+      where: { publicKey },
+      include: { application: { select: { id: true, name: true, active: true } } },
+    });
+
+    // One message for an unknown key and a disabled integration, so the
+    // endpoint does not confirm which apps exist.
+    if (!integration || !integration.enabled) {
+      throw unauthorized('That app key is not valid.');
+    }
+    if (!integration.application.active) {
+      throw forbidden('That application is no longer accepting issues.');
+    }
+
+    const token = identityTokenOf(req);
+    if (!token) throw unauthorized('Missing identity token.');
+
+    const identity = verifyIdentityToken(token, {
+      publicKey: integration.publicKey,
+      secretEncrypted: integration.secretEncrypted,
+      previousSecretEncrypted: integration.previousSecretEncrypted,
+      previousSecretExpiresAt: integration.previousSecretExpiresAt,
+    });
+
+    // FR-12.3 - the first valid token creates the reporter; later ones refresh
+    // the name and contact details to whatever the app now holds.
+    const reporter = await prisma.externalReporter.upsert({
+      where: {
+        applicationId_externalUserId: {
+          applicationId: integration.applicationId,
+          externalUserId: identity.externalUserId,
+        },
+      },
+      create: {
+        applicationId: integration.applicationId,
+        externalUserId: identity.externalUserId,
+        name: identity.name,
+        email: identity.email,
+        phone: identity.phone,
+      },
+      update: {
+        name: identity.name,
+        email: identity.email,
+        phone: identity.phone,
+        lastSeenAt: new Date(),
+      },
+      select: { id: true, externalUserId: true, name: true },
+    });
+
+    req.embed = {
+      integration: {
+        id: integration.id,
+        applicationId: integration.applicationId,
+        publicKey: integration.publicKey,
+        allowedOrigins: integration.allowedOrigins,
+        webhookUrl: integration.webhookUrl,
+      },
+      application: { id: integration.application.id, name: integration.application.name },
+      reporter,
+    };
+
+    // FR-12.4 - a browser calling from an origin we do not know gets no CORS
+    // grant, so the module cannot be embedded by an unlisted site.
+    const origin = req.header('origin');
+    if (origin && integration.allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'false');
+      res.setHeader('Vary', 'Origin');
+    } else if (origin) {
+      throw forbidden('This site is not allowed to use the reporting module for that app.');
+    }
+
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export function embedContext(req: Request): EmbedContext {
+  if (!req.embed) throw unauthorized();
+  return req.embed;
+}
+
+/** FR-12.6 - the context the host app sends with an issue. Never reporter-editable. */
+export const clientContextSchema = z
+  .object({
+    appVersion: z.string().max(60).optional(),
+    platform: z.enum(['web', 'android', 'ios']).optional(),
+    osVersion: z.string().max(60).optional(),
+    deviceModel: z.string().max(120).optional(),
+    screen: z.string().max(200).optional(),
+    language: z.string().max(35).optional(),
+  })
+  .strict()
+  .optional();

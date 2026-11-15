@@ -17,6 +17,7 @@ import { prisma } from '../src/prisma.js';
 import { env } from '../src/env.js';
 import { formatIssueNumber } from '../src/domain/issue-number.js';
 import { LOG_SAMPLES, makeLog, makePng } from './demo-files.js';
+import { encryptSecret } from '../src/domain/integrations.js';
 
 /**
  * Development seed.
@@ -38,6 +39,14 @@ const DEMO_PASSWORD = 'Password123!';
  * secrets and `npm --workspace server run totp` prints the current codes. The
  * check itself is real; only the secret is known in advance.
  */
+/**
+ * FR-12.1 - fixed module keys for the demo app, so the README can quote them
+ * and the module API can be tried without registering an app by hand. A real
+ * registration generates random keys and reveals the secret once.
+ */
+export const DEMO_APP_PUBLIC_KEY = 'pk_demo0000000000000000000000000000000000';
+export const DEMO_APP_SECRET = 'sk_demo00000000000000000000000000000000000000000000000000000000000000';
+
 const DEMO_2FA: Record<string, string> = {
   'admin@example.com': 'JBSWY3DPEHPK3PXPJBSWY3DPEH',
   'dev@example.com': 'KRSXG5CTMVRXEZLUKRSXG5CTMV',
@@ -67,6 +76,7 @@ const daysAgo = (days: number, hour = 9) => {
 
 async function wipe() {
   // Child rows first; the rest cascade from issues and users.
+  await prisma.webhookDelivery.deleteMany();
   await prisma.notification.deleteMany();
   await prisma.issueEvent.deleteMany();
   await prisma.issueFollower.deleteMany();
@@ -74,6 +84,8 @@ async function wipe() {
   await prisma.issueComment.deleteMany();
   await prisma.attachment.deleteMany();
   await prisma.issueReport.deleteMany();
+  await prisma.externalReporter.deleteMany();
+  await prisma.appIntegration.deleteMany();
   await prisma.issueCounter.deleteMany();
   await prisma.apiToken.deleteMany();
   await prisma.session.deleteMany();
@@ -236,6 +248,61 @@ async function main() {
     },
   ]) {
     agents.push(await prisma.lershaAgent.create({ data: agent }));
+  }
+
+  /**
+   * FR-12.1 - a registered app for the embedded reporting module.
+   *
+   * The keys are fixed so the demo and the docs can quote them. A real
+   * registration generates random ones and shows the secret only once; these
+   * exist purely so you can try the module API without clicking through the
+   * admin screen first.
+   */
+  const moduleApp = applications[0]!;
+  await prisma.appIntegration.create({
+    data: {
+      applicationId: moduleApp.id,
+      publicKey: DEMO_APP_PUBLIC_KEY,
+      secretEncrypted: encryptSecret(DEMO_APP_SECRET),
+      allowedOrigins: ['http://localhost:5173', 'https://app.example.com'],
+      webhookUrl: 'https://app.example.com/hooks/issue-tracker',
+      enabled: true,
+      createdById: admin.id,
+    },
+  });
+
+  // FR-12.3 - end users of that app, as their first valid token would create them.
+  const externalReporters = [];
+  for (const person of [
+    {
+      externalUserId: 'lersha-user-88412',
+      name: 'Almaz Worku',
+      email: 'almaz.worku@example.com',
+      phone: '+251911778801',
+    },
+    {
+      externalUserId: 'lersha-user-90233',
+      name: 'Getnet Assefa',
+      email: null,
+      phone: '+251911778802',
+    },
+    {
+      externalUserId: 'lersha-user-91077',
+      name: 'Birtukan Kassa',
+      email: 'birtukan.kassa@example.com',
+      phone: null,
+    },
+  ]) {
+    externalReporters.push(
+      await prisma.externalReporter.create({
+        data: {
+          applicationId: moduleApp.id,
+          ...person,
+          firstSeenAt: daysAgo(30),
+          lastSeenAt: daysAgo(1),
+        },
+      }),
+    );
   }
 
   // ---- FR-8.4 user manuals --------------------------------------------------
@@ -796,6 +863,187 @@ async function main() {
     counter += 1;
   }
 
+  /**
+   * FR-12.5 - issues filed from inside a Lersha app. These have no staff
+   * creator: an external reporter filed them, the app sent the context, and
+   * the thread mixes internal staff notes with replies the reporter can see
+   * (FR-3.6).
+   */
+  const moduleDrafts: {
+    issue: string;
+    description: string;
+    reporter: number;
+    status: IssueStatus;
+    priority: Priority;
+    assignee?: number;
+    createdDaysAgo: number;
+    resolveAfterHours?: number;
+    context: Record<string, string>;
+    comments?: { byStaff?: number; visible: boolean; text: string; afterHours: number }[];
+  }[] = [
+    {
+      issue: 'I cannot upload my harvest photo',
+      description:
+        'Every time I choose a photo of my harvest the screen spins and then nothing happens. I tried four times.',
+      reporter: 0,
+      status: 'in_progress',
+      priority: 'high',
+      assignee: A.dawit,
+      createdDaysAgo: 1,
+      context: {
+        appVersion: '4.2.1',
+        platform: 'android',
+        osVersion: 'Android 13',
+        deviceModel: 'Samsung A14',
+        screen: '/harvest/new',
+        language: 'am',
+      },
+      comments: [
+        {
+          byStaff: A.dawit,
+          visible: false,
+          text: 'Internal: same signature as IR-00001, the offline queue write. Not telling them that yet.',
+          afterHours: 3,
+        },
+        {
+          byStaff: A.dawit,
+          visible: true,
+          text: 'Thank you for reporting this. We have found the cause and a fix is on the way. In the meantime, please try again once you have a stronger signal.',
+          afterHours: 4,
+        },
+        {
+          visible: true,
+          text: 'Thank you. It worked when I moved closer to town.',
+          afterHours: 9,
+        },
+      ],
+    },
+    {
+      issue: 'Wrong price shown for teff',
+      description: 'The marketplace shows 4,200 birr but the buyer says it should be 4,800.',
+      reporter: 1,
+      status: 'open',
+      priority: 'medium',
+      createdDaysAgo: 2,
+      context: {
+        appVersion: '4.2.0',
+        platform: 'ios',
+        osVersion: 'iOS 17.4',
+        deviceModel: 'iPhone 12',
+        screen: '/market/listing/8841',
+        language: 'en',
+      },
+      comments: [
+        {
+          byStaff: A.admin,
+          visible: false,
+          text: 'Internal: likely the same rounding fault as the payout one. Checking with finance before replying.',
+          afterHours: 5,
+        },
+      ],
+    },
+    {
+      issue: 'App logs me out every morning',
+      description:
+        'I have to sign in again every day. It did not do this before the last update.',
+      reporter: 2,
+      status: 'resolved',
+      priority: 'medium',
+      assignee: A.sara,
+      createdDaysAgo: 9,
+      resolveAfterHours: 60,
+      context: {
+        appVersion: '4.1.9',
+        platform: 'android',
+        osVersion: 'Android 11',
+        deviceModel: 'Tecno Spark 8',
+        screen: '/home',
+        language: 'om',
+      },
+      comments: [
+        {
+          byStaff: A.sara,
+          visible: true,
+          text: 'This is fixed in version 4.2.1. Please update the app from the store and let us know if it happens again.',
+          afterHours: 58,
+        },
+      ],
+    },
+  ];
+
+  for (const draft of moduleDrafts) {
+    const createdAt = daysAgo(draft.createdDaysAgo);
+    const resolvedAt =
+      draft.resolveAfterHours != null
+        ? new Date(createdAt.getTime() + draft.resolveAfterHours * HOUR)
+        : null;
+    const reporter = externalReporters[draft.reporter]!;
+
+    const issue = await prisma.issueReport.create({
+      data: {
+        issueNumber: formatIssueNumber(counter),
+        applicationId: moduleApp.id,
+        issue: draft.issue,
+        description: draft.description,
+        // FR-12.5 - optional in the module, so they arrive empty.
+        stepsToReproduce: '',
+        expectedActual: '',
+        status: draft.status,
+        priority: draft.priority,
+        source: 'embed',
+        externalReporterId: reporter.id,
+        clientContext: draft.context,
+        assignedTo: draft.assignee != null ? users[draft.assignee]!.id : null,
+        resolvedAt,
+        resolvedBy: resolvedAt && draft.assignee != null ? users[draft.assignee]!.id : null,
+        createdAt,
+        updatedAt: resolvedAt ?? createdAt,
+      },
+    });
+    counter += 1;
+
+    await prisma.issueEvent.create({
+      data: {
+        issueReportId: issue.id,
+        // No tracker account filed it.
+        actorId: null,
+        field: 'status',
+        oldValue: null,
+        newValue: 'open',
+        createdAt,
+      },
+    });
+    if (resolvedAt && draft.assignee != null) {
+      await prisma.issueEvent.create({
+        data: {
+          issueReportId: issue.id,
+          actorId: users[draft.assignee]!.id,
+          field: 'status',
+          oldValue: 'in_progress',
+          newValue: 'resolved',
+          createdAt: resolvedAt,
+        },
+      });
+    }
+
+    for (const comment of draft.comments ?? []) {
+      const commentAt = new Date(createdAt.getTime() + comment.afterHours * HOUR);
+      await prisma.issueComment.create({
+        data: {
+          issueReportId: issue.id,
+          comment: comment.text,
+          // Exactly one author column is set (PRD Chapter 4).
+          ...(comment.byStaff != null
+            ? { createdById: users[comment.byStaff]!.id }
+            : { externalReporterId: reporter.id }),
+          visibleToReporter: comment.visible,
+          createdAt: commentAt,
+          updatedAt: commentAt,
+        },
+      });
+    }
+  }
+
   // ---- FR-2.6 a duplicate pair, so the link is visible in the UI ----
   const duplicateSource = created.find((c) => c.spec.issue.startsWith('Duplicate farmer records'))!;
   const duplicateTarget = created.find((c) => c.spec.issue.startsWith('Agent app crashes'))!;
@@ -974,6 +1222,14 @@ async function summary() {
     `  ${users} users · ${apps} applications · ${cats} categories · ${agents} agents`,
   );
   console.log(`  ${comments} comments · ${attachments} attachments · ${notifications} notifications`);
+
+  const [embedIssues, reporters] = await Promise.all([
+    prisma.issueReport.count({ where: { source: 'embed' } }),
+    prisma.externalReporter.count(),
+  ]);
+  console.log(
+    `  ${embedIssues} filed through the embedded module by ${reporters} external reporters`,
+  );
   console.log('');
   console.log(`  Password for every account:  ${DEMO_PASSWORD}`);
   console.log('');

@@ -26,9 +26,14 @@ const schema = z.object({
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
   JWT_TTL: z.string().default('12h'),
   STORAGE_ROOT: z.string().default('./storage/attachments'),
-  LERSHA_BASE_URL: z.string().optional(),
-  LERSHA_CLIENT_ID: z.string().optional(),
-  LERSHA_CLIENT_SECRET: z.string().optional(),
+  /**
+   * FR-12.1 - encrypts app integration secrets at rest. 32 bytes of hex.
+   * Losing it means every registered app has to rotate its secret.
+   */
+  INTEGRATION_SECRET_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'INTEGRATION_SECRET_KEY must be 64 hex characters (32 bytes)')
+    .default('0'.repeat(64)),
 });
 
 const parsed = schema.safeParse(process.env);

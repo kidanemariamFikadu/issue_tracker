@@ -9,13 +9,22 @@ import { AttachmentList } from './AttachmentList';
 import type { Comment } from '../lib/types';
 
 /** FR-3.1 .. FR-3.4 - the comment thread, in chronological order. */
-export function CommentThread({ issueId }: { issueId: string }) {
+export function CommentThread({
+  issueId,
+  /** FR-3.6 - only a module-filed issue has a reporter who could read a comment. */
+  isModuleFiled = false,
+}: {
+  issueId: string;
+  isModuleFiled?: boolean;
+}) {
   const { can, session } = useAuth();
   const queryClient = useQueryClient();
 
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [showFiles, setShowFiles] = useState(false);
+  // FR-3.6 - staff comments are internal unless this is ticked.
+  const [visibleToReporter, setVisibleToReporter] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
@@ -34,12 +43,14 @@ export function CommentThread({ issueId }: { issueId: string }) {
     mutationFn: async () => {
       const form = new FormData();
       form.set('comment', draft.trim());
+      if (isModuleFiled) form.set('visibleToReporter', String(visibleToReporter));
       files.forEach((file) => form.append('attachments', file));
       return api.upload<Comment>(`/issues/${issueId}/comments`, form);
     },
     onSuccess: async () => {
       setDraft('');
       setFiles([]);
+      setVisibleToReporter(false);
       setShowFiles(false);
       setError(null);
       await invalidate();
@@ -79,7 +90,7 @@ export function CommentThread({ issueId }: { issueId: string }) {
           {items.map((comment) => (
             <li key={comment.id} className="flex gap-3">
               <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-200 text-xs font-semibold text-slate-700">
-                {comment.author.name
+                {(comment.author?.name ?? comment.externalReporter?.name ?? '?')
                   .split(/\s+/)
                   .slice(0, 2)
                   .map((part) => part[0]?.toUpperCase() ?? '')
@@ -88,7 +99,7 @@ export function CommentThread({ issueId }: { issueId: string }) {
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="text-sm font-medium text-slate-900">{comment.author.name}</span>
+                  <span className="text-sm font-medium text-slate-900">{comment.author?.name ?? comment.externalReporter?.name ?? 'Unknown'}</span>
                   <time
                     className="text-xs text-slate-500"
                     dateTime={comment.createdAt}
@@ -100,6 +111,26 @@ export function CommentThread({ issueId }: { issueId: string }) {
                   {comment.editedAt && (
                     <span className="text-xs italic text-slate-400">edited</span>
                   )}
+                  {/*
+                    FR-3.6 - on a module-filed issue, say plainly whether the
+                    reporter can read this. Getting that wrong is the one
+                    mistake here that reaches a customer.
+                  */}
+                  {isModuleFiled &&
+                    !comment.removed &&
+                    (comment.fromExternalReporter ? (
+                      <span className="rounded bg-violet-50 px-1.5 py-0.5 text-xs font-medium text-violet-700">
+                        from the reporter
+                      </span>
+                    ) : comment.visibleToReporter ? (
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-700">
+                        reporter can see this
+                      </span>
+                    ) : (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
+                        internal
+                      </span>
+                    ))}
                 </div>
 
                 {comment.removed ? (
@@ -201,13 +232,28 @@ export function CommentThread({ issueId }: { issueId: string }) {
           {showFiles && <AttachmentPicker files={files} onChange={setFiles} label="Attach files" />}
 
           <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setShowFiles((v) => !v)}
-              className="text-xs font-medium text-slate-500 hover:text-slate-800 hover:underline"
-            >
-              {showFiles ? 'Hide attachments' : 'Attach files'}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setShowFiles((v) => !v)}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 hover:underline"
+              >
+                {showFiles ? 'Hide attachments' : 'Attach files'}
+              </button>
+
+              {/* FR-3.6 - internal by default; this is what reaches the reporter. */}
+              {isModuleFiled && (
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 rounded border-slate-300"
+                    checked={visibleToReporter}
+                    onChange={(event) => setVisibleToReporter(event.target.checked)}
+                  />
+                  Send to the reporter
+                </label>
+              )}
+            </div>
             <Button
               type="submit"
               variant="primary"

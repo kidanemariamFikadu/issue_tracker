@@ -1,7 +1,6 @@
 import cron from 'node-cron';
 import { env } from '../env.js';
 import { prisma } from '../prisma.js';
-import { syncLershaAgents } from './lersha.js';
 import { autoCloseResolvedIssues, purgeExpiredAttachments, pruneExpiredSessions } from './jobs.js';
 import { holidayWarnings, resetHolidayCache } from '../domain/holidays.js';
 
@@ -20,12 +19,14 @@ async function run(name: string, task: () => Promise<unknown>) {
   }
 }
 
-// FR-9.1 - nightly Lersha roster import, 01:15.
-if (env.LERSHA_BASE_URL) {
-  cron.schedule('15 1 * * *', () => void run('lersha-sync', syncLershaAgents));
-} else {
-  console.warn('LERSHA_BASE_URL is not set; the nightly agent sync is disabled.');
-}
+/**
+ * The nightly Lersha agent import (FR-9.1) was removed in PRD v1.3: the
+ * embedded module identifies the person reporting each issue directly, so the
+ * tracker no longer copies Lersha's roster. Existing agent tags stay read-only.
+ *
+ * Its slot is taken by webhook retries (FR-12.10) once delivery is built; that
+ * is the next stage of GAP-16.
+ */
 
 // FR-2.5 - close Resolved issues 14 days after resolution. Hourly, so the
 // 14-day window ends close to when it actually expires.
