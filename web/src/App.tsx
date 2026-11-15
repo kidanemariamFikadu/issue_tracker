@@ -1,0 +1,99 @@
+import { Suspense, lazy } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './auth/AuthContext';
+import { Spinner } from './components/ui';
+import { AppLayout } from './layout/AppLayout';
+import { RequirePermission, RequireSession } from './layout/guards';
+import { LoginPage } from './pages/LoginPage';
+import { InvitePage } from './pages/InvitePage';
+import { TwoFactorSetupPage } from './pages/TwoFactorSetupPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { IssueListPage } from './pages/IssueListPage';
+import { IssueCreatePage } from './pages/IssueCreatePage';
+import { IssueDetailPage } from './pages/IssueDetailPage';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { ManualsPage } from './pages/ManualsPage';
+import { ProfilePage } from './pages/ProfilePage';
+
+/**
+ * Reports and Settings are admin-only and Reports pulls in the charting
+ * library, so neither belongs in the bundle a reporter downloads to file an
+ * issue (NFR-4).
+ */
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+
+export function App() {
+  const { session, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Spinner label="Loading Issue Tracker" />
+      </div>
+    );
+  }
+
+  return (
+    <Routes>
+      {/* Chapter 2 - the only unauthenticated screens. */}
+      <Route path="/login" element={session ? <Navigate to="/" replace /> : <LoginPage />} />
+      <Route path="/invite/:token" element={<InvitePage />} />
+
+      {/* NFR-2 - admins and developers enrol in 2FA before reaching the app. */}
+      <Route
+        path="/two-factor/setup"
+        element={
+          <RequireSession>
+            <TwoFactorSetupPage />
+          </RequireSession>
+        }
+      />
+
+      <Route
+        element={
+          <RequireSession>
+            <AppLayout />
+          </RequireSession>
+        }
+      >
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/issues" element={<IssueListPage />} />
+        <Route path="/issues/new" element={<IssueCreatePage />} />
+        <Route path="/issues/:id" element={<IssueDetailPage />} />
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/manuals" element={<ManualsPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+
+        {/* FR-7 - admin only. */}
+        <Route
+          path="/reports"
+          element={
+            <RequirePermission permission="report.view">
+              <Suspense fallback={<Spinner label="Loading reports" />}>
+                <ReportsPage />
+              </Suspense>
+            </RequirePermission>
+          }
+        />
+        {/* FR-8 - admin only. */}
+        <Route
+          path="/settings/*"
+          element={
+            <RequirePermission permission="settings.manage">
+              <Suspense fallback={<Spinner label="Loading settings" />}>
+                <SettingsPage />
+              </Suspense>
+            </RequirePermission>
+          }
+        />
+      </Route>
+
+      <Route path="*" element={<Navigate to={session ? '/' : '/login'} replace />} />
+    </Routes>
+  );
+}

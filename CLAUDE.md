@@ -1,0 +1,73 @@
+# Issue Tracker — notes for Claude
+
+Read `README.md` first; it covers setup, scripts and the endpoint list. This file
+holds the conventions that are easy to break.
+
+## The source of truth is the PRD
+
+`docs/PRD-v1.2.docx` is the specification (`PRD-v1.1.docx` is kept as the
+previous version). Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced
+in comments throughout the code. When you change behaviour that a requirement
+covers, update the comment too, and if the code and the PRD disagree, say so
+rather than quietly picking one.
+
+Since v1.2 the PRD's NFR-1 names this stack (Node, React, Prisma, PostgreSQL),
+so the whole PRD applies as written.
+
+## Where the rules live
+
+Business rules belong in `server/src/domain/`, not in route handlers:
+
+- `lifecycle.ts` — the only place that decides whether a status change is allowed
+- `permissions.ts` — the only role capability matrix
+- `visibility.ts` — the only definition of which issues a user may see
+- `notifications.ts` — the only fan-out table
+- `uploads.ts` — the only allow-list and size table
+- `issue-number.ts` — the only issue-number format and counter
+
+If you find yourself re-deriving one of these in a route, import it instead. Each
+has unit tests beside it; a rule change should start with the test.
+
+## Non-negotiables
+
+- **Check permissions on the server.** Every write route carries
+  `requirePermission(...)`, and reads go through `issueVisibilityFilter`. The UI
+  hides what a role cannot do, but hiding is never the control. This was GAP-2.
+- **Never trust a client MIME type.** Uploads go through `validateUpload`, which
+  sniffs the bytes. This was GAP-10.
+- **Never serve the storage directory statically.** Attachments are reached only
+  via `/api/attachments/:id`, which checks the viewer can see the issue. This was
+  GAP-9.
+- **Escape every CSV cell** with `csvCell` from `lib/http.ts`. This was GAP-11.
+- **Reporting SQL is PostgreSQL-only** and always parameterised through
+  `Prisma.sql`. There is no SQLite path. This was GAP-3.
+- **Filter soft-deleted rows.** Use the `notDeleted` helper on issues and
+  comments in lists, counts and reports. This was GAP-4.
+- **Notify through `notify()`**, never by writing notification rows directly, so
+  the "never notified" column of FR-5.1 cannot drift. This was GAP-12.
+
+## Conventions
+
+- The API answers `{ data, meta }` for paginated lists and
+  `{ error: { code, message, details? } }` for failures. Throw the helpers in
+  `lib/errors.ts`; the error middleware turns them into responses.
+- Validate request input with a Zod schema at the top of the handler. Issue
+  schemas live in `modules/issues/schemas.ts`.
+- Prisma field names are camelCase in code and snake_case in the database via
+  `@map`. Keep that, so the schema matches the PRD's Chapter 4 table.
+- On the client, all list state (search, filters, sort, page) lives in the URL —
+  FR-4.4 requires a shareable view. Do not move it into component state.
+- Server state goes through TanStack Query; invalidate `['issues']`,
+  `['dashboard']` and `['notifications']` after a mutation that touches them.
+
+## Testing
+
+`npm test` runs the server unit tests, which need no database. Keep them that
+way: they cover the domain rules, so they must stay fast.
+
+Integration tests must run against PostgreSQL, never SQLite (NFR-1). Writing them
+is the open half of GAP-7 — see "Still to do" in the README.
+
+`npm --workspace server run verify:jobs` exercises the scheduled jobs against a
+real database. It ages records on purpose, so point it at a development database
+only.

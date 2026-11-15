@@ -1,0 +1,369 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { format, formatDistanceToNow } from 'date-fns';
+import { ApiError, api } from '../lib/api';
+import { useAuth } from '../auth/AuthContext';
+import {
+  Alert,
+  Button,
+  Card,
+  PriorityBadge,
+  Spinner,
+  StatusBadge,
+  inputClass,
+} from '../components/ui';
+import { AttachmentList } from '../components/AttachmentList';
+import { CommentThread } from '../components/CommentThread';
+import { IssueHistory } from '../components/IssueHistory';
+import { TriagePanel } from '../components/TriagePanel';
+import type { Issue, IssueStatus } from '../lib/types';
+import { STATUS_LABELS } from '../lib/types';
+
+/** FR-3.3 - the full record, its attachments, the comment thread and the history. */
+export function IssueDetailPage() {
+  const { id = '' } = useParams();
+  const { can, session } = useAuth();
+  const queryClient = useQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const issueQuery = useQuery({
+    queryKey: ['issues', id],
+    queryFn: () => api.get<Issue>(`/issues/${id}`),
+  });
+
+  const invalidate = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['issues'] });
+    await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  };
+
+  const onError = (caught: unknown) =>
+    setActionError(caught instanceof ApiError ? caught.message : 'That action did not go through.');
+
+  // FR-2.5 - every status move goes through the server's lifecycle check.
+  const changeStatus = useMutation({
+    mutationFn: (payload: { status: IssueStatus; closeReason?: string }) =>
+      api.patch<Issue>(`/issues/${id}/status`, payload),
+    onSuccess: async () => {
+      setActionError(null);
+      await invalidate();
+    },
+    onError,
+  });
+
+  // FR-3.5 - follow or unfollow.
+  const follow = useMutation({
+    mutationFn: (next: boolean) =>
+      next ? api.put<unknown>(`/issues/${id}/follow`) : api.delete<unknown>(`/issues/${id}/follow`),
+    onSuccess: invalidate,
+    onError,
+  });
+
+  if (issueQuery.isLoading) return <Spinner label="Loading issue" />;
+
+  if (issueQuery.isError) {
+    return (
+      <Alert tone="error" title="Cannot open this issue">
+        {issueQuery.error instanceof ApiError
+          ? issueQuery.error.message
+          : 'Something went wrong loading it.'}
+      </Alert>
+    );
+  }
+
+  const issue = issueQuery.data!;
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Link to="/issues" className="text-sm text-slate-500 hover:underline">
+              Issues
+            </Link>
+            <span className="text-slate-300">/</span>
+            <span className="font-mono text-sm font-semibold text-brand-700">
+              {issue.issueNumber}
+            </span>
+          </div>
+          <h1 className="mt-1 text-xl font-semibold text-slate-900">{issue.issue}</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {issue.application.name} · reported by {issue.creator.name}{' '}
+            <time dateTime={issue.createdAt} title={format(new Date(issue.createdAt), 'PPpp')}>
+              {formatDistanceToNow(new Date(issue.createdAt), { addSuffix: true })}
+            </time>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={issue.status} />
+          <PriorityBadge priority={issue.priority} />
+          {can('issue.follow') && (
+            <Button
+              size="sm"
+              onClick={() => follow.mutate(!issue.isFollowing)}
+              disabled={follow.isPending}
+            >
+              {issue.isFollowing ? 'Following' : 'Follow'}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {actionError && <Alert tone="error">{actionError}</Alert>}
+
+      {/* FR-2.6 - a duplicate links to its original, and the original lists its duplicates. */}
+      {issue.original && (
+        <Alert tone="info" title="Closed as a duplicate">
+          This was closed as a duplicate of{' '}
+          <Link
+            to={`/issues/${issue.original.id}`}
+            className="font-mono font-semibold hover:underline"
+          >
+            {issue.original.issueNumber}
+          </Link>{' '}
+          — {issue.original.issue}
+        </Alert>
+      )}
+      {issue.duplicates.length > 0 && (
+        <Alert tone="info" title={`${issue.duplicates.length} duplicate(s) point here`}>
+          <ul className="mt-1 space-y-0.5">
+            {issue.duplicates.map((duplicate) => (
+              <li key={duplicate.id}>
+                <Link
+                  to={`/issues/${duplicate.id}`}
+                  className="font-mono text-xs font-semibold hover:underline"
+                >
+                  {duplicate.issueNumber}
+                </Link>{' '}
+                {duplicate.issue}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
+      {/* FR-2.5 - the reporter's reopen window, while it is open to them. */}
+      {issue.status === 'resolved' && issue.isCreator && issue.resolvedAt && (
+        <Alert tone="success" title="This issue is marked resolved">
+          If it is not actually fixed, you can reopen it within {issue.reopenWindowDays} days of
+          resolution — until {format(
+            new Date(
+              new Date(issue.resolvedAt).getTime() + issue.reopenWindowDays * 86_400_000,
+            ),
+            'd MMM yyyy',
+          )}
+          . After that it closes automatically.
+        </Alert>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        {/* The record and the thread */}
+        <div className="space-y-4 lg:col-span-2">
+          <Card title="Details">
+            <dl className="space-y-4 text-sm">
+              <div>
+                <dt className="font-medium text-slate-800">What happened</dt>
+                <dd className="mt-1 whitespace-pre-wrap text-slate-700">{issue.description}</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-slate-800">Steps to reproduce</dt>
+                <dd className="mt-1 whitespace-pre-wrap text-slate-700">
+                  {issue.stepsToReproduce}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium text-slate-800">Expected and actual result</dt>
+                <dd className="mt-1 whitespace-pre-wrap text-slate-700">{issue.expectedActual}</dd>
+              </div>
+            </dl>
+          </Card>
+
+          {issue.attachments.length > 0 && (
+            <Card title={`Attachments (${issue.attachments.length})`}>
+              <AttachmentList attachments={issue.attachments} />
+            </Card>
+          )}
+
+          <Card title="Comments">
+            <CommentThread issueId={issue.id} />
+          </Card>
+
+          {/* NFR-5 - the change history. */}
+          <Card title="History">
+            <IssueHistory issueId={issue.id} />
+          </Card>
+        </div>
+
+        {/* Triage, assignment and the status actions */}
+        <div className="space-y-4">
+          <Card title="Status">
+            <div className="space-y-3">
+              <dl className="space-y-2 text-sm">
+                <Row label="Status" value={<StatusBadge status={issue.status} />} />
+                <Row label="Priority" value={<PriorityBadge priority={issue.priority} />} />
+                <Row label="Assignee" value={issue.assignee?.name ?? 'Unassigned'} />
+                <Row label="Category" value={issue.category?.name ?? 'Not set'} />
+                {issue.resolvedAt && (
+                  <Row
+                    label="Resolved"
+                    value={`${format(new Date(issue.resolvedAt), 'd MMM yyyy')}${
+                      issue.resolver ? ` by ${issue.resolver.name}` : ''
+                    }`}
+                  />
+                )}
+                {issue.agent && (
+                  <Row
+                    label="Lersha agent"
+                    value={
+                      <>
+                        {[issue.agent.firstName, issue.agent.middleName, issue.agent.lastName]
+                          .filter(Boolean)
+                          .join(' ')}
+                        {issue.agent.phone && (
+                          <span className="block text-xs text-slate-500">{issue.agent.phone}</span>
+                        )}
+                      </>
+                    }
+                  />
+                )}
+              </dl>
+
+              {/* FR-2.5 - only the transitions the server says this viewer may make. */}
+              {issue.availableTransitions.length > 0 && (
+                <div className="space-y-2 border-t border-slate-100 pt-3">
+                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Move this issue
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {issue.availableTransitions.map((status) => (
+                      <StatusAction
+                        key={status}
+                        status={status}
+                        current={issue.status}
+                        pending={changeStatus.isPending}
+                        onSubmit={(closeReason) =>
+                          changeStatus.mutate({ status, ...(closeReason ? { closeReason } : {}) })
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* FR-2.1, FR-2.2, FR-2.6 - developer and admin controls. */}
+          {(can('issue.triage') || can('issue.assign')) && (
+            <TriagePanel issue={issue} onError={setActionError} />
+          )}
+
+          {/* FR-1.5 - the reporter can edit their own issue while it is open. */}
+          {issue.isCreator &&
+            (issue.status === 'open' || issue.status === 'in_progress') &&
+            session && (
+              <Card title="Your report">
+                <p className="text-sm text-slate-600">
+                  You reported this, so you can still correct the details or add files while it is{' '}
+                  {STATUS_LABELS[issue.status].toLowerCase()}.
+                </p>
+                <Link
+                  to={`/issues/${issue.id}?edit=1`}
+                  className="mt-3 inline-flex items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Edit this issue
+                </Link>
+              </Card>
+            )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="text-right font-medium text-slate-800">{value}</dd>
+    </div>
+  );
+}
+
+/**
+ * A single transition button. Closing from Open or In Progress asks why, since
+ * FR-2.5 distinguishes "duplicate or not a bug" from an ordinary close.
+ */
+function StatusAction({
+  status,
+  current,
+  pending,
+  onSubmit,
+}: {
+  status: IssueStatus;
+  current: IssueStatus;
+  pending: boolean;
+  onSubmit: (closeReason?: string) => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState('not_a_bug');
+
+  const needsReason = status === 'closed' && current !== 'resolved';
+  const label =
+    status === 'in_progress'
+      ? 'Start work'
+      : status === 'resolved'
+        ? 'Mark resolved'
+        : status === 'closed'
+          ? 'Close'
+          : current === 'resolved'
+            ? 'Reopen'
+            : 'Move to Open';
+
+  if (needsReason && asking) {
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit(reason);
+          setAsking(false);
+        }}
+        className="w-full space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2"
+      >
+        <label className="block text-xs font-medium text-slate-600">
+          Why is this being closed?
+          <select
+            className={`${inputClass} mt-1`}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          >
+            <option value="not_a_bug">Not a bug</option>
+            <option value="duplicate">Duplicate</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" variant="primary" disabled={pending}>
+            Close issue
+          </Button>
+          <Button type="button" size="sm" onClick={() => setAsking(false)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <Button
+      size="sm"
+      variant={status === 'resolved' ? 'primary' : 'secondary'}
+      disabled={pending}
+      onClick={() => (needsReason ? setAsking(true) : onSubmit())}
+    >
+      {label}
+    </Button>
+  );
+}

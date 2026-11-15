@@ -1,0 +1,137 @@
+import { prisma, notDeleted, type Tx } from '../prisma.js';
+
+/**
+ * FR-5.1 - in-app notification fan-out. One place decides who hears about what,
+ * so the "never notified" column cannot drift between call sites.
+ *
+ *  Issue created    -> all admins                                          (never: the creator)
+ *  Issue assigned   -> new assignee, previous assignee, creator, followers  (never: whoever assigned)
+ *  Issue updated    -> assignee, creator, followers                         (never: whoever edited)
+ *  Comment added    -> creator, assignee, followers, earlier commenters     (never: the author)
+ *  Issue resolved   -> creator, followers                                   (never: whoever resolved)
+ *  Issue reopened   -> assignee, creator, followers, all admins             (never: whoever reopened)
+ */
+export type NotificationType =
+  | 'issue.created'
+  | 'issue.assigned'
+  | 'issue.updated'
+  | 'comment.added'
+  | 'issue.resolved'
+  | 'issue.reopened';
+
+export type NotifyContext = {
+  issueId: string;
+  /** The user who performed the action; never notified of their own action. */
+  actorId: string;
+  actorName: string;
+  /** Required for issue.assigned when the issue was previously assigned to someone else. */
+  previousAssigneeId?: string | null;
+  /** Free-form payload rendered by the client. */
+  extra?: Record<string, unknown>;
+};
+
+type Audience = {
+  creator?: boolean;
+  assignee?: boolean;
+  followers?: boolean;
+  commenters?: boolean;
+  admins?: boolean;
+  newAssignee?: boolean;
+  previousAssignee?: boolean;
+};
+
+const AUDIENCES: Record<NotificationType, Audience> = {
+  'issue.created': { admins: true },
+  'issue.assigned': { newAssignee: true, previousAssignee: true, creator: true, followers: true },
+  'issue.updated': { assignee: true, creator: true, followers: true },
+  // GAP-12: the creator is included here; the old build left them out.
+  'comment.added': { creator: true, assignee: true, followers: true, commenters: true },
+  'issue.resolved': { creator: true, followers: true },
+  'issue.reopened': { assignee: true, creator: true, followers: true, admins: true },
+};
+
+export async function notify(
+  type: NotificationType,
+  ctx: NotifyContext,
+  client: Tx = prisma,
+): Promise<number> {
+  const audience = AUDIENCES[type];
+
+  const issue = await client.issueReport.findUnique({
+    where: { id: ctx.issueId },
+    select: {
+      id: true,
+      issueNumber: true,
+      issue: true,
+      status: true,
+      priority: true,
+      createdById: true,
+      assignedTo: true,
+      application: { select: { id: true, name: true } },
+    },
+  });
+  if (!issue) return 0;
+
+  const recipients = new Set<string>();
+  const add = (id: string | null | undefined) => {
+    if (id) recipients.add(id);
+  };
+
+  if (audience.creator) add(issue.createdById);
+  if (audience.assignee || audience.newAssignee) add(issue.assignedTo);
+  if (audience.previousAssignee) add(ctx.previousAssigneeId ?? null);
+
+  if (audience.followers) {
+    const followers = await client.issueFollower.findMany({
+      where: { issueReportId: issue.id },
+      select: { userId: true },
+    });
+    followers.forEach((f) => add(f.userId));
+  }
+
+  if (audience.commenters) {
+    const commenters = await client.issueComment.findMany({
+      where: { issueReportId: issue.id, ...notDeleted },
+      select: { createdById: true },
+      distinct: ['createdById'],
+    });
+    commenters.forEach((c) => add(c.createdById));
+  }
+
+  if (audience.admins) {
+    const admins = await client.user.findMany({
+      where: { role: 'admin', status: 'active', deletedAt: null },
+      select: { id: true },
+    });
+    admins.forEach((a) => add(a.id));
+  }
+
+  // "Never notified": whoever performed the action.
+  recipients.delete(ctx.actorId);
+  if (recipients.size === 0) return 0;
+
+  // Inactive accounts do not accumulate notifications.
+  const active = await client.user.findMany({
+    where: { id: { in: [...recipients] }, status: 'active', deletedAt: null },
+    select: { id: true },
+  });
+  if (active.length === 0) return 0;
+
+  const data = {
+    issueId: issue.id,
+    issueNumber: issue.issueNumber,
+    title: issue.issue,
+    application: issue.application.name,
+    status: issue.status,
+    priority: issue.priority,
+    actorId: ctx.actorId,
+    actorName: ctx.actorName,
+    ...ctx.extra,
+  };
+
+  await client.notification.createMany({
+    data: active.map((u) => ({ type, notifiableId: u.id, data })),
+  });
+
+  return active.length;
+}

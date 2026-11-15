@@ -1,0 +1,126 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
+import { ApiError } from '../lib/api';
+import { Alert, Button, Field, inputClass } from '../components/ui';
+
+export function LoginPage() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [needsCode, setNeedsCode] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await login(email, password, needsCode ? code : undefined);
+      if ('twoFactorRequired' in result) {
+        // The account has 2FA on; ask for the code without losing the password.
+        setNeedsCode(true);
+        return;
+      }
+      navigate(result.session.mustEnrollTwoFactor ? '/two-factor/setup' : '/', { replace: true });
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : 'Could not sign in. Please try again.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 text-center">
+          <span className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-lg bg-brand-600 text-sm font-bold text-white">
+            IT
+          </span>
+          <h1 className="text-xl font-semibold text-slate-900">Issue Tracker</h1>
+          <p className="mt-1 text-sm text-slate-500">Sign in to report and track issues.</p>
+        </div>
+
+        <form
+          onSubmit={(event) => void submit(event)}
+          className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+        >
+          {error && <Alert tone="error">{error}</Alert>}
+
+          <Field label="Email address" required>
+            <input
+              type="email"
+              className={inputClass}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="username"
+              required
+              disabled={needsCode}
+            />
+          </Field>
+
+          <Field label="Password" required>
+            <input
+              type="password"
+              className={inputClass}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+              disabled={needsCode}
+            />
+          </Field>
+
+          {needsCode && (
+            <Field
+              label="Two-factor code"
+              hint="The 6-digit code from your authenticator app."
+              required
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                className={inputClass}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                maxLength={6}
+                autoFocus
+                required
+              />
+            </Field>
+          )}
+
+          <Button type="submit" variant="primary" className="w-full" disabled={busy}>
+            {busy ? 'Signing in…' : needsCode ? 'Verify and sign in' : 'Sign in'}
+          </Button>
+
+          {needsCode && (
+            <button
+              type="button"
+              onClick={() => {
+                setNeedsCode(false);
+                setCode('');
+                setError(null);
+              }}
+              className="w-full text-xs text-slate-500 hover:underline"
+            >
+              Use a different account
+            </button>
+          )}
+        </form>
+
+        {/* Chapter 2 - accounts are created by invitation; there is no self-signup. */}
+        <p className="mt-4 text-center text-xs text-slate-500">
+          Accounts are created by invitation. If you need access, ask an administrator.
+        </p>
+      </div>
+    </div>
+  );
+}

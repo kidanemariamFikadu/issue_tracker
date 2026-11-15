@@ -1,0 +1,46 @@
+import cron from 'node-cron';
+import { env } from '../env.js';
+import { prisma } from '../prisma.js';
+import { syncLershaAgents } from './lersha.js';
+import { autoCloseResolvedIssues, purgeExpiredAttachments, pruneExpiredSessions } from './jobs.js';
+
+/**
+ * The scheduled work the PRD calls for. Run as its own process
+ * (`npm --workspace server run schedule`) so a web restart never skips a night.
+ */
+
+async function run(name: string, task: () => Promise<unknown>) {
+  const started = Date.now();
+  try {
+    const result = await task();
+    console.log(`[${new Date().toISOString()}] ${name}: ${JSON.stringify(result)} (${Date.now() - started}ms)`);
+  } catch (error) {
+    console.error(`[${new Date().toISOString()}] ${name} failed:`, error);
+  }
+}
+
+// FR-9.1 - nightly Lersha roster import, 01:15.
+if (env.LERSHA_BASE_URL) {
+  cron.schedule('15 1 * * *', () => void run('lersha-sync', syncLershaAgents));
+} else {
+  console.warn('LERSHA_BASE_URL is not set; the nightly agent sync is disabled.');
+}
+
+// FR-2.5 - close Resolved issues 14 days after resolution. Hourly, so the
+// 14-day window ends close to when it actually expires.
+cron.schedule('5 * * * *', () => void run('auto-close', () => autoCloseResolvedIssues()));
+
+// NFR-7 - delete attachments on issues closed more than 2 years ago, 02:30.
+cron.schedule('30 2 * * *', () => void run('attachment-retention', () => purgeExpiredAttachments()));
+
+// Housekeeping, 03:30.
+cron.schedule('30 3 * * *', () => void run('prune-sessions', () => pruneExpiredSessions()));
+
+console.log('Scheduler started. Jobs: lersha-sync, auto-close, attachment-retention, prune-sessions.');
+
+const shutdown = async () => {
+  await prisma.$disconnect();
+  process.exit(0);
+};
+process.on('SIGINT', () => void shutdown());
+process.on('SIGTERM', () => void shutdown());

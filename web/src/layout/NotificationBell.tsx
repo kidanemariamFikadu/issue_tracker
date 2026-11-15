@@ -1,0 +1,145 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatDistanceToNow } from 'date-fns';
+import { api } from '../lib/api';
+import type { Notification } from '../lib/types';
+
+/** FR-5.2 - the header shows an unread count and a popup of recent notifications. */
+export function NotificationBell() {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const { data } = useQuery({
+    queryKey: ['notifications', 'summary'],
+    queryFn: () =>
+      api.get<{ unreadCount: number; recent: Notification[] }>('/notifications/summary'),
+    refetchInterval: 60_000,
+  });
+
+  const markRead = useMutation({
+    mutationFn: (id: string) => api.patch<void>(`/notifications/${id}/read`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const markAll = useMutation({
+    mutationFn: () => api.post<{ marked: number }>('/notifications/read-all'),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const unread = data?.unreadCount ?? 0;
+
+  const openNotification = (notification: Notification) => {
+    setOpen(false);
+    if (!notification.readAt) markRead.mutate(notification.id);
+    navigate(`/issues/${notification.data.issueId}`);
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="relative rounded-md p-2 text-slate-600 hover:bg-slate-100"
+        aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
+        aria-expanded={open}
+      >
+        <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+          <path d="M10 2a6 6 0 0 0-6 6v3.586l-.707.707A1 1 0 0 0 4 14h12a1 1 0 0 0 .707-1.707L16 11.586V8a6 6 0 0 0-6-6ZM10 18a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 10 18Z" />
+        </svg>
+        {unread > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 grid min-w-[1.1rem] place-items-center rounded-full bg-red-600 px-1 text-[0.65rem] font-bold leading-4 text-white">
+            {unread > 99 ? '99+' : unread}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
+          <div className="absolute right-0 z-20 mt-1 w-80 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg sm:w-96">
+            <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
+              <h3 className="text-sm font-semibold text-slate-900">Notifications</h3>
+              {unread > 0 && (
+                <button
+                  type="button"
+                  onClick={() => markAll.mutate()}
+                  disabled={markAll.isPending}
+                  className="text-xs font-medium text-brand-700 hover:underline disabled:opacity-50"
+                >
+                  Mark all as read
+                </button>
+              )}
+            </header>
+
+            <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+              {(data?.recent ?? []).length === 0 && (
+                <li className="px-3 py-6 text-center text-sm text-slate-500">
+                  Nothing here yet.
+                </li>
+              )}
+              {(data?.recent ?? []).map((notification) => (
+                <li key={notification.id}>
+                  <button
+                    type="button"
+                    onClick={() => openNotification(notification)}
+                    className={`block w-full px-3 py-2.5 text-left hover:bg-slate-50 ${
+                      notification.readAt ? '' : 'bg-brand-50/40'
+                    }`}
+                  >
+                    <p className="text-sm text-slate-800">
+                      <span className="font-mono text-xs font-semibold text-brand-700">
+                        {notification.data.issueNumber}
+                      </span>{' '}
+                      {describe(notification)}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      {notification.data.title}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
+                    </p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            <footer className="border-t border-slate-100 px-3 py-2 text-center">
+              <Link
+                to="/notifications"
+                onClick={() => setOpen(false)}
+                className="text-xs font-medium text-brand-700 hover:underline"
+              >
+                See all notifications
+              </Link>
+            </footer>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One sentence per event type from FR-5.1. */
+export function describe(notification: Notification): string {
+  const who = notification.data.actorName;
+  switch (notification.type) {
+    case 'issue.created':
+      return `was reported by ${who}.`;
+    case 'issue.assigned':
+      return `was assigned by ${who}.`;
+    case 'issue.updated':
+      return notification.data.duplicateOf
+        ? `was closed by ${who} as a duplicate of ${notification.data.duplicateOf}.`
+        : `was updated by ${who}.`;
+    case 'comment.added':
+      return `has a new comment from ${who}.`;
+    case 'issue.resolved':
+      return `was resolved by ${who}.`;
+    case 'issue.reopened':
+      return `was reopened by ${who}.`;
+    default:
+      return `changed.`;
+  }
+}

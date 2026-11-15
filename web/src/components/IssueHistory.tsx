@@ -1,0 +1,111 @@
+import { useQuery } from '@tanstack/react-query';
+import { format, formatDistanceToNow } from 'date-fns';
+import { api } from '../lib/api';
+import { EmptyState, Spinner } from './ui';
+import type { Application, Category, IssueEvent, NamedRef } from '../lib/types';
+import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
+
+/**
+ * NFR-5 - every change to status, priority, assignee, category or application
+ * is recorded with who and when. The stored values are ids, so they are
+ * resolved to names here rather than being duplicated into the event rows.
+ */
+export function IssueHistory({ issueId }: { issueId: string }) {
+  const events = useQuery({
+    queryKey: ['issues', issueId, 'events'],
+    queryFn: () => api.get<{ data: IssueEvent[] }>(`/issues/${issueId}/events`),
+  });
+
+  const people = useQuery({
+    queryKey: ['users', 'lookup'],
+    queryFn: () => api.get<{ data: NamedRef[] }>('/users/lookup'),
+    staleTime: 300_000,
+  });
+
+  const applications = useQuery({
+    queryKey: ['applications'],
+    queryFn: () => api.get<{ data: Application[] }>('/applications'),
+    staleTime: 300_000,
+  });
+
+  const categories = useQuery({
+    queryKey: ['categories'],
+    queryFn: () => api.get<{ data: Category[] }>('/categories'),
+    staleTime: 300_000,
+  });
+
+  const label = (field: string, value: string | null): string => {
+    if (value === null) return 'nothing';
+    switch (field) {
+      case 'status':
+        return STATUS_LABELS[value as keyof typeof STATUS_LABELS] ?? value;
+      case 'priority':
+        return PRIORITY_LABELS[value as keyof typeof PRIORITY_LABELS] ?? value;
+      case 'assignee':
+        return people.data?.data.find((p) => p.id === value)?.name ?? 'someone else';
+      case 'application':
+        return applications.data?.data.find((a) => String(a.id) === value)?.name ?? value;
+      case 'category':
+        return categories.data?.data.find((c) => String(c.id) === value)?.name ?? value;
+      default:
+        return value;
+    }
+  };
+
+  const FIELD_NAMES: Record<string, string> = {
+    status: 'Status',
+    priority: 'Priority',
+    assignee: 'Assignee',
+    category: 'Category',
+    application: 'Application',
+    duplicate_of: 'Duplicate of',
+  };
+
+  if (events.isLoading) return <Spinner label="Loading history" />;
+
+  const items = events.data?.data ?? [];
+  if (items.length === 0) {
+    return <EmptyState title="No changes recorded yet" />;
+  }
+
+  return (
+    <ol className="space-y-3">
+      {items.map((event) => (
+        <li key={event.id} className="flex gap-3 text-sm">
+          <span
+            className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300"
+            aria-hidden
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-slate-700">
+              <span className="font-medium text-slate-900">
+                {/* A null actor is the scheduled job (FR-2.5 auto-close). */}
+                {event.actor?.name ?? 'The system'}
+              </span>{' '}
+              {event.oldValue === null ? (
+                <>
+                  set <span className="text-slate-500">{FIELD_NAMES[event.field] ?? event.field}</span>{' '}
+                  to <strong className="font-medium">{label(event.field, event.newValue)}</strong>
+                </>
+              ) : (
+                <>
+                  changed{' '}
+                  <span className="text-slate-500">{FIELD_NAMES[event.field] ?? event.field}</span>{' '}
+                  from <strong className="font-medium">{label(event.field, event.oldValue)}</strong>{' '}
+                  to <strong className="font-medium">{label(event.field, event.newValue)}</strong>
+                </>
+              )}
+            </p>
+            <time
+              className="text-xs text-slate-400"
+              dateTime={event.createdAt}
+              title={format(new Date(event.createdAt), 'PPpp')}
+            >
+              {formatDistanceToNow(new Date(event.createdAt), { addSuffix: true })}
+            </time>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}

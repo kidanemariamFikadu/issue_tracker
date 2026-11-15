@@ -1,0 +1,48 @@
+import { z } from 'zod';
+import path from 'node:path';
+import fs from 'node:fs';
+import dotenv from 'dotenv';
+
+/**
+ * Configuration lives in a single `.env` at the repository root, so the API,
+ * the scheduler and the Prisma CLI all read the same values. A `server/.env`
+ * takes precedence if one exists, for a per-service override.
+ */
+for (const candidate of [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(process.cwd(), '..', '.env'),
+  path.resolve(process.cwd(), '..', '..', '.env'),
+]) {
+  if (fs.existsSync(candidate)) {
+    dotenv.config({ path: candidate });
+  }
+}
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  WEB_ORIGIN: z.string().default('http://localhost:5173'),
+  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
+  JWT_TTL: z.string().default('12h'),
+  STORAGE_ROOT: z.string().default('./storage/attachments'),
+  LERSHA_BASE_URL: z.string().optional(),
+  LERSHA_CLIENT_ID: z.string().optional(),
+  LERSHA_CLIENT_SECRET: z.string().optional(),
+});
+
+const parsed = schema.safeParse(process.env);
+
+if (!parsed.success) {
+  const details = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+  throw new Error(`Invalid environment configuration:\n${details}`);
+}
+
+export const env = {
+  ...parsed.data,
+  isProduction: parsed.data.NODE_ENV === 'production',
+  isTest: parsed.data.NODE_ENV === 'test',
+  storageRoot: path.resolve(process.cwd(), parsed.data.STORAGE_ROOT),
+};
+
+export type Env = typeof env;

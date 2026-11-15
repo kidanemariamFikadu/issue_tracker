@@ -1,0 +1,167 @@
+import type { Prisma } from '@prisma/client';
+import { prisma, notDeleted } from '../../prisma.js';
+import type { AuthUser } from '../../middleware/auth.js';
+import { issueVisibilityFilter } from '../../domain/visibility.js';
+import { parseIssueNumber } from '../../domain/issue-number.js';
+import type { ListIssuesQuery } from './schemas.js';
+
+/**
+ * One place builds the issue-list query, so the list, the CSV export and the
+ * count cannot drift apart (GAP-5 in the engineering backlog).
+ */
+export async function buildIssueWhere(
+  user: AuthUser,
+  q: Partial<ListIssuesQuery>,
+): Promise<Prisma.IssueReportWhereInput> {
+  const clauses: Prisma.IssueReportWhereInput[] = [await issueVisibilityFilter(user)];
+
+  if (q.applicationId) clauses.push({ applicationId: q.applicationId });
+  if (q.categoryId) clauses.push({ categoryId: q.categoryId });
+  if (q.priority) clauses.push({ priority: q.priority });
+  if (q.status) clauses.push({ status: q.status });
+  if (q.assignedTo) clauses.push({ assignedTo: q.assignedTo });
+
+  // FR-4.3 - quick toggles.
+  if (q.mine) clauses.push({ createdById: user.id });
+  if (q.assignedToMe) clauses.push({ assignedTo: user.id });
+
+  // FR-4.1 - free-text search over issue number, title, description and comments.
+  if (q.search) {
+    const term = q.search;
+    const numeric = parseIssueNumber(term);
+    clauses.push({
+      OR: [
+        { issueNumber: { contains: term, mode: 'insensitive' } },
+        ...(numeric != null
+          ? [{ issueNumber: { equals: `IR-${String(numeric).padStart(5, '0')}` } }]
+          : []),
+        { issue: { contains: term, mode: 'insensitive' } },
+        { description: { contains: term, mode: 'insensitive' } },
+        { stepsToReproduce: { contains: term, mode: 'insensitive' } },
+        { expectedActual: { contains: term, mode: 'insensitive' } },
+        { comments: { some: { comment: { contains: term, mode: 'insensitive' }, ...notDeleted } } },
+      ],
+    });
+  }
+
+  return { AND: clauses };
+}
+
+export function issueOrderBy(
+  sort: ListIssuesQuery['sort'],
+  direction: ListIssuesQuery['direction'],
+): Prisma.IssueReportOrderByWithRelationInput[] {
+  const dir = direction;
+  switch (sort) {
+    case 'application':
+      return [{ application: { name: dir } }, { createdAt: 'desc' }];
+    case 'assignee':
+      return [{ assignee: { name: dir } }, { createdAt: 'desc' }];
+    case 'issueNumber':
+      // The number is zero-padded to a fixed width, so lexical order is numeric order.
+      return [{ issueNumber: dir }];
+    default:
+      return [{ [sort]: dir } as Prisma.IssueReportOrderByWithRelationInput, { id: 'desc' }];
+  }
+}
+
+/** The shape the list and detail views render. */
+export const issueListSelect = {
+  id: true,
+  issueNumber: true,
+  issue: true,
+  status: true,
+  priority: true,
+  createdAt: true,
+  updatedAt: true,
+  resolvedAt: true,
+  duplicateOfId: true,
+  closeReason: true,
+  application: { select: { id: true, name: true } },
+  category: { select: { id: true, name: true } },
+  creator: { select: { id: true, name: true } },
+  assignee: { select: { id: true, name: true } },
+  resolver: { select: { id: true, name: true } },
+  _count: { select: { comments: true, attachments: true } },
+} satisfies Prisma.IssueReportSelect;
+
+export const issueDetailSelect = {
+  ...issueListSelect,
+  description: true,
+  stepsToReproduce: true,
+  expectedActual: true,
+  closedAt: true,
+  attachmentsPurgedAt: true,
+  agent: {
+    select: { id: true, lershaId: true, firstName: true, middleName: true, lastName: true, phone: true },
+  },
+  original: { select: { id: true, issueNumber: true, issue: true, status: true } },
+  duplicates: { select: { id: true, issueNumber: true, issue: true } },
+  attachments: {
+    select: {
+      id: true,
+      originalName: true,
+      mimeType: true,
+      sizeBytes: true,
+      purgedAt: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+  followers: { select: { userId: true } },
+} satisfies Prisma.IssueReportSelect;
+
+/**
+ * FR-1.6 - up to 5 open issues with a similar title for the same application,
+ * shown before the reporter submits.
+ */
+export async function similarIssues(params: {
+  user: AuthUser;
+  applicationId: number;
+  title: string;
+  excludeId?: string;
+}) {
+  const words = params.title
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .filter((w) => w.length >= 4);
+  if (words.length === 0) return [];
+
+  const visibility = await issueVisibilityFilter(params.user);
+
+  return prisma.issueReport.findMany({
+    where: {
+      AND: [
+        visibility,
+        { applicationId: params.applicationId },
+        { status: { in: ['open', 'in_progress'] } },
+        ...(params.excludeId ? [{ id: { not: params.excludeId } }] : []),
+        { OR: words.map((w) => ({ issue: { contains: w, mode: 'insensitive' as const } })) },
+      ],
+    },
+    select: {
+      id: true,
+      issueNumber: true,
+      issue: true,
+      status: true,
+      createdAt: true,
+      creator: { select: { id: true, name: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+  });
+}
+
+/** NFR-5 - record a change to status, priority, assignee, category or application. */
+export async function recordEvents(
+  client: Prisma.TransactionClient,
+  issueReportId: string,
+  actorId: string,
+  changes: { field: string; oldValue: string | null; newValue: string | null }[],
+) {
+  const real = changes.filter((c) => c.oldValue !== c.newValue);
+  if (real.length === 0) return;
+  await client.issueEvent.createMany({
+    data: real.map((c) => ({ issueReportId, actorId, ...c })),
+  });
+}

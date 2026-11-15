@@ -1,0 +1,702 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma, notDeleted } from '../../prisma.js';
+import { handler, paginated, csvRow } from '../../lib/http.js';
+import { badRequest, forbidden, notFound, unprocessable } from '../../lib/errors.js';
+import { currentUser, requirePermission } from '../../middleware/auth.js';
+import { uploadFiles } from '../../middleware/upload.js';
+import { canViewIssue, issueVisibilityFilter } from '../../domain/visibility.js';
+import { nextIssueNumber } from '../../domain/issue-number.js';
+import { notify } from '../../domain/notifications.js';
+import { storeFile, deleteStoredFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
+import { ASSIGNABLE_ROLES, can } from '../../domain/permissions.js';
+import {
+  availableTransitions,
+  canTransition,
+  REOPEN_WINDOW_DAYS,
+  STATUS_LABELS,
+} from '../../domain/lifecycle.js';
+import {
+  assignSchema,
+  createIssueSchema,
+  duplicateSchema,
+  listIssuesSchema,
+  statusSchema,
+  triageSchema,
+  updateIssueSchema,
+} from './schemas.js';
+import {
+  buildIssueWhere,
+  issueDetailSelect,
+  issueListSelect,
+  issueOrderBy,
+  recordEvents,
+  similarIssues,
+} from './service.js';
+
+export const issuesRouter = Router();
+
+const PRIORITY_LABELS = { not_set: 'Not set', low: 'Low', medium: 'Medium', high: 'High' } as const;
+
+/** GET /api/issues - FR-4.1 .. FR-4.4 */
+issuesRouter.get(
+  '/',
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const query = listIssuesSchema.parse(req.query);
+
+    // FR-4.3 - "Assigned to me" is a developer toggle.
+    if (query.assignedToMe && !can(user.role, 'issue.filter.assigned')) {
+      throw forbidden('That filter is not available to your role.');
+    }
+
+    const where = await buildIssueWhere(user, query);
+    const [total, data] = await Promise.all([
+      prisma.issueReport.count({ where }),
+      prisma.issueReport.findMany({
+        where,
+        select: issueListSelect,
+        orderBy: issueOrderBy(query.sort, query.direction),
+        skip: (query.page - 1) * query.perPage,
+        take: query.perPage,
+      }),
+    ]);
+
+    res.json(paginated(data, total, query.page, query.perPage));
+  }),
+);
+
+/**
+ * GET /api/issues/export - FR-4.5, admin only. Exports the current filtered set
+ * with every cell escaped against formula injection (GAP-11).
+ */
+issuesRouter.get(
+  '/export',
+  requirePermission('issue.export'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const query = listIssuesSchema.parse(req.query);
+    const where = await buildIssueWhere(user, query);
+
+    const issues = await prisma.issueReport.findMany({
+      where,
+      orderBy: issueOrderBy(query.sort, query.direction),
+      select: {
+        issueNumber: true,
+        issue: true,
+        description: true,
+        status: true,
+        priority: true,
+        createdAt: true,
+        updatedAt: true,
+        resolvedAt: true,
+        application: { select: { name: true } },
+        category: { select: { name: true } },
+        creator: { select: { name: true } },
+        assignee: { select: { name: true } },
+        resolver: { select: { name: true } },
+      },
+    });
+
+    // FR-4.5 names "issue" in the column list; both the shareable number (G1)
+    // and the title are carried, since neither alone identifies the record.
+    const header = [
+      'Issue',
+      'Title',
+      'Description',
+      'Application',
+      'Category',
+      'Priority',
+      'Status',
+      'Created at',
+      'Updated at',
+      'Resolved at',
+      'Created by',
+      'Assigned to',
+      'Resolved by',
+    ];
+
+    const body = issues.map((i) =>
+      csvRow([
+        i.issueNumber,
+        i.issue,
+        i.description,
+        i.application.name,
+        i.category?.name ?? '',
+        PRIORITY_LABELS[i.priority],
+        STATUS_LABELS[i.status],
+        i.createdAt.toISOString(),
+        i.updatedAt.toISOString(),
+        i.resolvedAt?.toISOString() ?? '',
+        i.creator.name,
+        i.assignee?.name ?? '',
+        i.resolver?.name ?? '',
+      ]),
+    );
+
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="issues-${stamp}.csv"`);
+    // BOM so Excel reads UTF-8 names correctly.
+    res.send(`﻿${[csvRow(header), ...body].join('\r\n')}\r\n`);
+  }),
+);
+
+/** GET /api/issues/similar - FR-1.6 */
+issuesRouter.get(
+  '/similar',
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const query = z
+      .object({
+        applicationId: z.coerce.number().int().positive(),
+        title: z.string().trim().min(1),
+        excludeId: z.string().uuid().optional(),
+      })
+      .parse(req.query);
+    res.json({ data: await similarIssues({ user, ...query }) });
+  }),
+);
+
+/** POST /api/issues - FR-1.1 .. FR-1.4 */
+issuesRouter.post(
+  '/',
+  requirePermission('issue.create'),
+  uploadFiles,
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const body = createIssueSchema.parse(req.body);
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+
+    if (files.length > MAX_FILES) {
+      throw unprocessable(`You can attach at most ${MAX_FILES} files.`);
+    }
+
+    await assertApplicationUsable(body.applicationId);
+    if (body.agentId) await assertAgentExists(body.agentId);
+
+    // Reporters can only file against applications they are attached to (Q2).
+    if (user.role === 'user') {
+      const attached = await prisma.applicationUser.findUnique({
+        where: { applicationId_userId: { applicationId: body.applicationId, userId: user.id } },
+      });
+      if (!attached) throw forbidden('You are not attached to that application.');
+    }
+
+    // Validate and write every file before the transaction, so a rejected
+    // upload never leaves a half-created issue behind.
+    const stored: StoredFile[] = [];
+    try {
+      for (const file of files) stored.push(await storeFile(file, 'issues'));
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    let created: { id: string; issueNumber: string };
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        // FR-1.3 - atomic counter inside the create transaction.
+        const issueNumber = await nextIssueNumber(tx);
+        const issue = await tx.issueReport.create({
+          data: {
+            issueNumber,
+            applicationId: body.applicationId,
+            categoryId: body.categoryId ?? null,
+            issue: body.issue,
+            description: body.description,
+            stepsToReproduce: body.stepsToReproduce,
+            expectedActual: body.expectedActual,
+            agentId: body.agentId ?? null,
+            status: 'open',
+            priority: 'not_set',
+            createdById: user.id,
+            attachments: { createMany: { data: stored } },
+            // The reporter follows their own issue, so later activity reaches them.
+            followers: { create: { userId: user.id } },
+          },
+          select: { id: true, issueNumber: true },
+        });
+        await recordEvents(tx, issue.id, user.id, [
+          { field: 'status', oldValue: null, newValue: 'open' },
+        ]);
+        return issue;
+      });
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    // FR-1.4 - all administrators are notified; the creator is not.
+    await notify('issue.created', {
+      issueId: created.id,
+      actorId: user.id,
+      actorName: user.name,
+    });
+
+    const issue = await prisma.issueReport.findUniqueOrThrow({
+      where: { id: created.id },
+      select: issueDetailSelect,
+    });
+    res.status(201).json(decorate(issue, user));
+  }),
+);
+
+/** GET /api/issues/:id - FR-3.3 */
+issuesRouter.get(
+  '/:id',
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const filter = await issueVisibilityFilter(user);
+    const issue = await prisma.issueReport.findFirst({
+      where: { AND: [{ id: req.params.id! }, filter] },
+      select: issueDetailSelect,
+    });
+    if (!issue) throw notFound('That issue does not exist, or you cannot see it.');
+    res.json(decorate(issue, user));
+  }),
+);
+
+/** GET /api/issues/:id/events - NFR-5, the change history. */
+issuesRouter.get(
+  '/:id/events',
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    if (!(await canViewIssue(user, req.params.id!))) {
+      throw notFound('That issue does not exist, or you cannot see it.');
+    }
+    const events = await prisma.issueEvent.findMany({
+      where: { issueReportId: req.params.id! },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        field: true,
+        oldValue: true,
+        newValue: true,
+        createdAt: true,
+        actor: { select: { id: true, name: true } },
+      },
+    });
+    res.json({ data: events.map((e) => ({ ...e, id: String(e.id) })) });
+  }),
+);
+
+/** PATCH /api/issues/:id - FR-1.5, the reporter edits their own open issue. */
+issuesRouter.patch(
+  '/:id',
+  requirePermission('issue.edit.own'),
+  uploadFiles,
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const body = updateIssueSchema.parse(req.body);
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+
+    const issue = await prisma.issueReport.findFirst({
+      where: { id: req.params.id!, ...notDeleted },
+      include: { attachments: { select: { id: true, path: true } } },
+    });
+    if (!issue) throw notFound('That issue no longer exists.');
+
+    const isOwner = issue.createdById === user.id;
+    const isStaff = can(user.role, 'issue.triage');
+    if (!isOwner && !isStaff) throw forbidden('You can only edit issues you reported.');
+
+    // FR-1.5 - editable while Open or In Progress.
+    if (issue.status !== 'open' && issue.status !== 'in_progress') {
+      throw unprocessable(
+        `A ${STATUS_LABELS[issue.status].toLowerCase()} issue can no longer be edited.`,
+      );
+    }
+
+    if (body.applicationId && body.applicationId !== issue.applicationId) {
+      await assertApplicationUsable(body.applicationId);
+    }
+    if (body.agentId) await assertAgentExists(body.agentId);
+
+    const removeIds = body.removeAttachmentIds ?? [];
+    const toRemove = issue.attachments.filter((a) => removeIds.includes(a.id));
+    const remaining = issue.attachments.length - toRemove.length;
+    if (remaining + files.length > MAX_FILES) {
+      throw unprocessable(`An issue can hold at most ${MAX_FILES} attachments.`);
+    }
+
+    const stored: StoredFile[] = [];
+    try {
+      for (const file of files) stored.push(await storeFile(file, 'issues'));
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.issueReport.update({
+          where: { id: issue.id },
+          data: {
+            ...(body.applicationId ? { applicationId: body.applicationId } : {}),
+            ...(body.issue ? { issue: body.issue } : {}),
+            ...(body.description ? { description: body.description } : {}),
+            ...(body.stepsToReproduce ? { stepsToReproduce: body.stepsToReproduce } : {}),
+            ...(body.expectedActual ? { expectedActual: body.expectedActual } : {}),
+            ...(body.agentId !== undefined ? { agentId: body.agentId ?? null } : {}),
+            updatedById: user.id,
+            ...(stored.length ? { attachments: { createMany: { data: stored } } } : {}),
+          },
+        });
+
+        if (toRemove.length) {
+          await tx.attachment.deleteMany({ where: { id: { in: toRemove.map((a) => a.id) } } });
+        }
+
+        if (body.applicationId && body.applicationId !== issue.applicationId) {
+          await recordEvents(tx, issue.id, user.id, [
+            {
+              field: 'application',
+              oldValue: String(issue.applicationId),
+              newValue: String(body.applicationId),
+            },
+          ]);
+        }
+      });
+    } catch (error) {
+      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
+      throw error;
+    }
+
+    await Promise.all(toRemove.map((a) => deleteStoredFile(a.path).catch(() => undefined)));
+
+    // FR-1.5 - notifies the assignee, the creator and followers, not the editor.
+    await notify('issue.updated', { issueId: issue.id, actorId: user.id, actorName: user.name });
+
+    const updated = await prisma.issueReport.findUniqueOrThrow({
+      where: { id: issue.id },
+      select: issueDetailSelect,
+    });
+    res.json(decorate(updated, user));
+  }),
+);
+
+/** PATCH /api/issues/:id/triage - FR-2.1, developers and admins. */
+issuesRouter.patch(
+  '/:id/triage',
+  requirePermission('issue.triage'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const body = triageSchema.parse(req.body);
+    const issue = await prisma.issueReport.findFirst({
+      where: { id: req.params.id!, ...notDeleted },
+    });
+    if (!issue) throw notFound('That issue no longer exists.');
+
+    if (body.applicationId) await assertApplicationUsable(body.applicationId);
+    if (body.categoryId) await assertCategoryUsable(body.categoryId);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.issueReport.update({
+        where: { id: issue.id },
+        data: {
+          ...(body.categoryId !== undefined ? { categoryId: body.categoryId } : {}),
+          ...(body.applicationId ? { applicationId: body.applicationId } : {}),
+          ...(body.priority ? { priority: body.priority } : {}),
+          updatedById: user.id,
+        },
+      });
+      await recordEvents(tx, issue.id, user.id, [
+        ...(body.priority
+          ? [{ field: 'priority', oldValue: issue.priority, newValue: body.priority }]
+          : []),
+        ...(body.categoryId !== undefined
+          ? [
+              {
+                field: 'category',
+                oldValue: issue.categoryId == null ? null : String(issue.categoryId),
+                newValue: body.categoryId == null ? null : String(body.categoryId),
+              },
+            ]
+          : []),
+        ...(body.applicationId
+          ? [
+              {
+                field: 'application',
+                oldValue: String(issue.applicationId),
+                newValue: String(body.applicationId),
+              },
+            ]
+          : []),
+      ]);
+    });
+
+    await notify('issue.updated', { issueId: issue.id, actorId: user.id, actorName: user.name });
+    res.json(await detail(issue.id, user));
+  }),
+);
+
+/** PATCH /api/issues/:id/assign - FR-2.2, FR-2.3, admin only. */
+issuesRouter.patch(
+  '/:id/assign',
+  requirePermission('issue.assign'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const { assignedTo } = assignSchema.parse(req.body);
+    const issue = await prisma.issueReport.findFirst({
+      where: { id: req.params.id!, ...notDeleted },
+    });
+    if (!issue) throw notFound('That issue no longer exists.');
+
+    // FR-2.2 - assignable while Open or In Progress.
+    if (issue.status !== 'open' && issue.status !== 'in_progress') {
+      throw unprocessable(
+        `A ${STATUS_LABELS[issue.status].toLowerCase()} issue cannot be reassigned.`,
+      );
+    }
+
+    if (assignedTo) {
+      // FR-2.2 / Chapter 2 - any active admin or developer; inactive users do
+      // not appear in assignee lists and cannot be assigned.
+      const assignee = await prisma.user.findFirst({
+        where: {
+          id: assignedTo,
+          status: 'active',
+          deletedAt: null,
+          role: { in: ASSIGNABLE_ROLES },
+        },
+        select: { id: true },
+      });
+      if (!assignee) {
+        throw unprocessable('Issues can only be assigned to an active developer or administrator.');
+      }
+    }
+
+    if (issue.assignedTo === assignedTo) {
+      res.json(await detail(issue.id, user));
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.issueReport.update({
+        where: { id: issue.id },
+        data: { assignedTo, updatedById: user.id },
+      });
+      await recordEvents(tx, issue.id, user.id, [
+        { field: 'assignee', oldValue: issue.assignedTo, newValue: assignedTo },
+      ]);
+    });
+
+    // FR-2.3 - new assignee, creator and followers; reassignment also notifies
+    // the previous assignee. Never whoever assigned.
+    await notify('issue.assigned', {
+      issueId: issue.id,
+      actorId: user.id,
+      actorName: user.name,
+      previousAssigneeId: issue.assignedTo,
+    });
+
+    res.json(await detail(issue.id, user));
+  }),
+);
+
+/** PATCH /api/issues/:id/status - FR-2.4, FR-2.5 */
+issuesRouter.patch(
+  '/:id/status',
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const body = statusSchema.parse(req.body);
+    const issue = await prisma.issueReport.findFirst({
+      where: { id: req.params.id!, ...notDeleted },
+    });
+    if (!issue) throw notFound('That issue no longer exists.');
+
+    // Reporters can only act on an issue they can see at all.
+    if (!(await canViewIssue(user, issue.id))) {
+      throw notFound('That issue does not exist, or you cannot see it.');
+    }
+
+    // FR-2.5 - the lifecycle is the authority, checked here on the server.
+    const check = canTransition({
+      from: issue.status,
+      to: body.status,
+      actor: { kind: 'user', role: user.role, userId: user.id },
+      issue: { createdById: issue.createdById, resolvedAt: issue.resolvedAt },
+    });
+    if (!check.ok) throw unprocessable(check.reason);
+
+    if (body.status === 'closed' && !body.closeReason && issue.status !== 'resolved') {
+      throw badRequest('Say why the issue is being closed.');
+    }
+
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.issueReport.update({
+        where: { id: issue.id },
+        data: {
+          status: body.status,
+          updatedById: user.id,
+          // FR-2.4 - Resolved stamps resolved_at and resolved_by; reopening clears both.
+          ...(body.status === 'resolved' ? { resolvedAt: now, resolvedBy: user.id } : {}),
+          ...(body.status === 'open' ? { resolvedAt: null, resolvedBy: null, closedAt: null } : {}),
+          ...(body.status === 'closed'
+            ? { closedAt: now, closeReason: body.closeReason ?? 'other' }
+            : {}),
+          ...(body.status === 'in_progress' ? { closedAt: null } : {}),
+        },
+      });
+      await recordEvents(tx, issue.id, user.id, [
+        { field: 'status', oldValue: issue.status, newValue: body.status },
+      ]);
+    });
+
+    const type =
+      body.status === 'resolved'
+        ? 'issue.resolved'
+        : body.status === 'open' && issue.status === 'resolved'
+          ? 'issue.reopened'
+          : 'issue.updated';
+
+    await notify(type, { issueId: issue.id, actorId: user.id, actorName: user.name });
+    res.json(await detail(issue.id, user));
+  }),
+);
+
+/** POST /api/issues/:id/duplicate - FR-2.6 */
+issuesRouter.post(
+  '/:id/duplicate',
+  requirePermission('issue.close.duplicate'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const { originalIssueNumber } = duplicateSchema.parse(req.body);
+
+    const issue = await prisma.issueReport.findFirst({
+      where: { id: req.params.id!, ...notDeleted },
+    });
+    if (!issue) throw notFound('That issue no longer exists.');
+    if (issue.status === 'closed') throw unprocessable('That issue is already closed.');
+
+    const normalised = /^IR-/i.test(originalIssueNumber.trim())
+      ? originalIssueNumber.trim().toUpperCase()
+      : `IR-${originalIssueNumber.trim().padStart(5, '0')}`;
+
+    const original = await prisma.issueReport.findFirst({
+      where: { issueNumber: normalised, ...notDeleted },
+      select: { id: true, issueNumber: true },
+    });
+    if (!original) throw unprocessable(`No issue ${normalised} exists.`);
+    if (original.id === issue.id) throw unprocessable('An issue cannot duplicate itself.');
+
+    await prisma.$transaction(async (tx) => {
+      await tx.issueReport.update({
+        where: { id: issue.id },
+        data: {
+          status: 'closed',
+          closeReason: 'duplicate',
+          closedAt: new Date(),
+          duplicateOfId: original.id,
+          updatedById: user.id,
+        },
+      });
+      // FR-2.6 / FR-3.5 - the duplicate's reporter follows the original.
+      await tx.issueFollower.upsert({
+        where: { issueReportId_userId: { issueReportId: original.id, userId: issue.createdById } },
+        create: { issueReportId: original.id, userId: issue.createdById },
+        update: {},
+      });
+      await recordEvents(tx, issue.id, user.id, [
+        { field: 'status', oldValue: issue.status, newValue: 'closed' },
+        { field: 'duplicate_of', oldValue: null, newValue: original.issueNumber },
+      ]);
+    });
+
+    await notify('issue.updated', {
+      issueId: issue.id,
+      actorId: user.id,
+      actorName: user.name,
+      extra: { duplicateOf: original.issueNumber },
+    });
+
+    res.json(await detail(issue.id, user));
+  }),
+);
+
+/** PUT|DELETE /api/issues/:id/follow - FR-3.5 */
+issuesRouter.put(
+  '/:id/follow',
+  requirePermission('issue.follow'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    if (!(await canViewIssue(user, req.params.id!))) {
+      throw notFound('That issue does not exist, or you cannot see it.');
+    }
+    await prisma.issueFollower.upsert({
+      where: { issueReportId_userId: { issueReportId: req.params.id!, userId: user.id } },
+      create: { issueReportId: req.params.id!, userId: user.id },
+      update: {},
+    });
+    res.json({ following: true });
+  }),
+);
+
+issuesRouter.delete(
+  '/:id/follow',
+  requirePermission('issue.follow'),
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    await prisma.issueFollower.deleteMany({
+      where: { issueReportId: req.params.id!, userId: user.id },
+    });
+    res.json({ following: false });
+  }),
+);
+
+/* ------------------------------------------------------------------------- */
+
+async function detail(id: string, user: ReturnType<typeof currentUser>) {
+  const issue = await prisma.issueReport.findUniqueOrThrow({
+    where: { id },
+    select: issueDetailSelect,
+  });
+  return decorate(issue, user);
+}
+
+/**
+ * Hands the client the transitions this actor may make and whether they follow
+ * the issue. The UI renders from this; the server still re-checks every write.
+ */
+function decorate(
+  issue: {
+    id: string;
+    status: 'open' | 'in_progress' | 'resolved' | 'closed';
+    createdAt?: Date;
+    resolvedAt: Date | null;
+    creator: { id: string; name: string };
+    followers?: { userId: string }[];
+  },
+  user: ReturnType<typeof currentUser>,
+) {
+  const { followers, ...rest } = issue as typeof issue & Record<string, unknown>;
+  return {
+    ...rest,
+    isFollowing: (followers ?? []).some((f) => f.userId === user.id),
+    isCreator: issue.creator.id === user.id,
+    availableTransitions: availableTransitions({
+      from: issue.status,
+      actor: { kind: 'user', role: user.role, userId: user.id },
+      issue: { createdById: issue.creator.id, resolvedAt: issue.resolvedAt },
+    }),
+    reopenWindowDays: REOPEN_WINDOW_DAYS,
+  };
+}
+
+async function assertApplicationUsable(id: number) {
+  const app = await prisma.application.findUnique({ where: { id }, select: { active: true } });
+  if (!app) throw unprocessable('That application does not exist.');
+  if (!app.active) throw unprocessable('That application is no longer accepting issues.');
+}
+
+async function assertCategoryUsable(id: number) {
+  const category = await prisma.category.findUnique({ where: { id }, select: { active: true } });
+  if (!category?.active) throw unprocessable('That category is not available.');
+}
+
+async function assertAgentExists(id: number) {
+  const agent = await prisma.lershaAgent.findUnique({ where: { id }, select: { id: true } });
+  if (!agent) throw unprocessable('That Lersha agent does not exist.');
+}
