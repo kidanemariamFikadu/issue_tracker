@@ -2,7 +2,10 @@
   "name": "issue-tracker",
   "private": true,
   "version": "1.1.0",
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "db:up": "docker compose up -d db",
     "db:down": "docker compose down",
@@ -10,7 +13,10 @@
     "dev": "concurrently -n api,web -c cyan,magenta \"npm --workspace server run dev\" \"npm --workspace web run dev\"",
     "build": "npm --workspace server run build && npm --workspace web run build",
     "test": "npm --workspace server run test",
-    "lint": "npm --workspace server run typecheck && npm --workspace web run typecheck"
+    "lint": "npm --workspace server run typecheck && npm --workspace web run typecheck",
+    "seed": "npm --workspace server run seed",
+    "totp": "npm --workspace server run totp",
+    "db:reset": "npm --workspace server run db:reset"
   },
   "devDependencies": {
     "concurrently": "9.1.2"

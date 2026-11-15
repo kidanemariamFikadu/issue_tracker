@@ -18,7 +18,9 @@
     "lersha:clear": "tsx src/commands/lersha-clear.ts",
     "schedule": "tsx src/commands/scheduler.ts",
     "prisma:reset": "dotenv -e ../.env -- prisma migrate reset",
-    "verify:jobs": "tsx src/commands/verify-jobs.ts"
+    "verify:jobs": "tsx src/commands/verify-jobs.ts",
+    "totp": "tsx src/commands/totp.ts",
+    "db:reset": "dotenv -e ../.env -- prisma migrate reset --force"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

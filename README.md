@@ -26,23 +26,52 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 npm install
 npm run db:up                             # start PostgreSQL
 npm --workspace server run prisma:migrate # create the schema
-npm --workspace server run seed           # demo data, one account per role
+npm --workspace server run seed           # demo data
 npm run dev                               # API on :4000, web on :5173
 ```
 
 Open <http://localhost:5173>. The seed prints the sign-in details:
 
-| Account | Role | Notes |
+| Account | Role | What it is good for |
 |---|---|---|
-| `admin@example.com` | Administrator | asked to enrol in 2FA on first sign-in |
-| `dev@example.com` | Developer | asked to enrol in 2FA on first sign-in |
-| `reporter@example.com` | Reporter | 2FA optional |
+| `admin@example.com` | Administrator | reports, settings, assignment, CSV export |
+| `dev@example.com` | Developer | triage, status changes, closing duplicates |
+| `reporter@example.com` | Reporter | files issues; sees 2 of the 4 applications |
+| `reporter2@example.com` | Reporter | sees the other 2 applications |
 
-Password for all three: `Password123!` (development only).
+Password for every account: `Password123!` (development only).
 
-Two-factor enrolment needs an authenticator app (Google Authenticator, Authy,
-1Password). Admins and developers cannot reach the application until they enrol —
-that is NFR-2, not a bug.
+### Signing in as an admin or developer
+
+NFR-2 requires two-factor authentication for those two roles. Rather than make
+you enrol a phone just to look around, the demo seeds those accounts with known
+TOTP secrets. After the password, print the current code:
+
+```bash
+npm run totp
+```
+
+The check itself is real — only the secret is known in advance, and only because
+the seed put it there. Reporters are never asked for a code, so
+`reporter@example.com` signs in with a password alone.
+
+### What the demo data contains
+
+`npm run seed` wipes and rebuilds the same instance every time: 21 issues spread
+across five months and all four statuses, so the dashboard, the monthly report
+series and all three backlog-age buckets have real shapes. It also includes a
+closed duplicate linked to its original, issues left untriaged long enough to
+show up in the triage report, comments with inline image attachments, crash logs
+you can download, change history, unread notifications, an inactive user whose
+name still appears on past issues, and reporters attached to different
+applications so the visibility rule (Q2) is visible in practice.
+
+Back to a clean instance at any point:
+
+```bash
+npm run seed        # re-seed, keeping the schema
+npm run db:reset    # drop, re-migrate and re-seed
+```
 
 ## Layout
 
@@ -93,7 +122,9 @@ And per workspace:
 |---|---|
 | `npm --workspace server run prisma:migrate` | Create and apply a migration |
 | `npm --workspace server run prisma:studio` | Browse the database |
-| `npm --workspace server run seed` | Re-seed demo data |
+| `npm run seed` | Rebuild the demo data |
+| `npm run totp` | Print the current 2FA codes for the seeded admin and devs |
+| `npm run db:reset` | Drop, re-migrate and re-seed |
 | `npm --workspace server run schedule` | The scheduler (see below) |
 | `npm --workspace server run lersha:sync` | FR-9.1 — import the agent roster now |
 | `npm --workspace server run lersha:clear` | FR-9.2 — clear local agents, keeping referenced ones |
