@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_DELIVERY_AGE_MS,
+  RETRY_SCHEDULE_MINUTES,
+  signWebhook,
+  verifyWebhook,
+} from './webhooks.js';
+
+/** FR-12.10 - the signature a receiving app checks, and the retry window. */
+
+const SECRET = 'sk_0123456789abcdef0123456789abcdef';
+const BODY = JSON.stringify({ event: 'issue.resolved', issueNumber: 'IR-00042' });
+const TS = '1763200000';
+
+describe('signWebhook', () => {
+  it('is a 64-character hex digest', () => {
+    expect(signWebhook(SECRET, TS, BODY)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('is stable for the same inputs', () => {
+    expect(signWebhook(SECRET, TS, BODY)).toBe(signWebhook(SECRET, TS, BODY));
+  });
+
+  it('changes when the body changes', () => {
+    expect(signWebhook(SECRET, TS, BODY)).not.toBe(
+      signWebhook(SECRET, TS, BODY.replace('42', '43')),
+    );
+  });
+
+  /**
+   * The timestamp is inside the signed material, so a captured request cannot
+   * be replayed later under a fresh timestamp.
+   */
+  it('changes when only the timestamp changes', () => {
+    expect(signWebhook(SECRET, TS, BODY)).not.toBe(signWebhook(SECRET, '1763200001', BODY));
+  });
+
+  it('changes when the secret changes', () => {
+    expect(signWebhook(SECRET, TS, BODY)).not.toBe(signWebhook(`${SECRET}x`, TS, BODY));
+  });
+});
+
+describe('verifyWebhook', () => {
+  it('accepts a signature it produced', () => {
+    expect(verifyWebhook(SECRET, TS, BODY, signWebhook(SECRET, TS, BODY))).toBe(true);
+  });
+
+  it('rejects a tampered body', () => {
+    const signature = signWebhook(SECRET, TS, BODY);
+    expect(verifyWebhook(SECRET, TS, `${BODY} `, signature)).toBe(false);
+  });
+
+  it('rejects a replay under a different timestamp', () => {
+    const signature = signWebhook(SECRET, TS, BODY);
+    expect(verifyWebhook(SECRET, '1763209999', BODY, signature)).toBe(false);
+  });
+
+  it('rejects the wrong secret', () => {
+    const signature = signWebhook(SECRET, TS, BODY);
+    expect(verifyWebhook('sk_wrong', TS, BODY, signature)).toBe(false);
+  });
+
+  it('rejects a signature of the wrong length without throwing', () => {
+    expect(verifyWebhook(SECRET, TS, BODY, 'abc')).toBe(false);
+    expect(verifyWebhook(SECRET, TS, BODY, '')).toBe(false);
+  });
+});
+
+describe('the retry schedule', () => {
+  it('backs off rather than hammering a failing endpoint', () => {
+    for (let i = 1; i < RETRY_SCHEDULE_MINUTES.length; i += 1) {
+      expect(RETRY_SCHEDULE_MINUTES[i]!).toBeGreaterThan(RETRY_SCHEDULE_MINUTES[i - 1]!);
+    }
+  });
+
+  it('starts quickly, for the common case of a brief blip', () => {
+    expect(RETRY_SCHEDULE_MINUTES[0]).toBeLessThanOrEqual(5);
+  });
+
+  /** FR-12.10 - "retried with increasing delays for up to 24 hours". */
+  it('spans about 24 hours in total', () => {
+    const totalMs = RETRY_SCHEDULE_MINUTES.reduce((sum, m) => sum + m, 0) * 60_000;
+    expect(totalMs).toBeGreaterThanOrEqual(MAX_DELIVERY_AGE_MS);
+    expect(MAX_DELIVERY_AGE_MS).toBe(24 * 60 * 60 * 1000);
+  });
+
+  it('gives up rather than retrying forever', () => {
+    expect(RETRY_SCHEDULE_MINUTES.length).toBeLessThan(20);
+  });
+});

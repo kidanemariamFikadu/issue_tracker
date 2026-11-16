@@ -9,6 +9,7 @@ import { canViewIssue } from '../../domain/visibility.js';
 import { notify } from '../../domain/notifications.js';
 import { deleteStoredFile, storeFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
 import { can } from '../../domain/permissions.js';
+import { queueWebhook } from '../../domain/webhooks.js';
 
 export const commentsRouter = Router();
 
@@ -138,6 +139,19 @@ commentsRouter.post(
     } catch (error) {
       await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
       throw error;
+    }
+
+    /**
+     * FR-12.10 - only a comment the reporter can actually read is worth telling
+     * their app about. An internal note must never trigger a notification that
+     * says "you have a reply".
+     */
+    if (body.visibleToReporter) {
+      await queueWebhook({
+        issueId: req.params.issueId!,
+        event: 'comment.visible',
+        comment: { excerpt: body.comment.slice(0, 140), authorName: user.name },
+      });
     }
 
     // FR-3.2 - creator, assignee, followers and earlier commenters; never the author.

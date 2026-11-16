@@ -17,6 +17,7 @@ import {
   embedContext,
   embedCreateLimiter,
 } from './context.js';
+import { renderModulePage } from './module-page.js';
 
 /**
  * FR-12.5 .. FR-12.9 - the module API.
@@ -26,6 +27,64 @@ import {
  * API never confirms that another user's issue exists.
  */
 export const embedRouter = Router();
+
+/**
+ * GET /api/embed/module?key=pk_… - FR-12.4, the hosted module page.
+ *
+ * Declared before the identity middleware: the page itself carries no user
+ * data, and the token only arrives once it is running. What protects it is
+ * `frame-ancestors`, built from the app's own allowed-origin list, so a site
+ * that is not on that list cannot frame it at all.
+ */
+embedRouter.get(
+  '/module',
+  embedAppLimiter,
+  handler(async (req, res) => {
+    const publicKey = z
+      .string()
+      .trim()
+      .min(1)
+      .parse(req.query.key ?? req.header('x-app-key') ?? '');
+
+    const integration = await prisma.appIntegration.findUnique({
+      where: { publicKey },
+      include: { application: { select: { active: true } } },
+    });
+
+    if (!integration || !integration.enabled || !integration.application.active) {
+      res
+        .status(404)
+        .type('html')
+        .send('<!doctype html><meta charset="utf-8"><p>This reporting form is not available.</p>');
+      return;
+    }
+
+    const frameAncestors = integration.allowedOrigins.length
+      ? integration.allowedOrigins.join(' ')
+      : "'none'";
+
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'none'",
+        // The page is one document: its script and styles are inline.
+        "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline'",
+        // Attachments are fetched as blobs and shown through object URLs.
+        "img-src 'self' blob: data:",
+        "connect-src 'self'",
+        "form-action 'none'",
+        "base-uri 'none'",
+        `frame-ancestors ${frameAncestors}`,
+      ].join('; '),
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+
+    res.type('html').send(renderModulePage({ publicKey, apiBase: '/api/embed' }));
+  }),
+);
 
 embedRouter.use(embedAppLimiter, authenticateEmbed);
 

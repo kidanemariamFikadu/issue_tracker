@@ -1,6 +1,7 @@
 import { prisma, notDeleted } from '../prisma.js';
 import { REOPEN_WINDOW_DAYS } from '../domain/lifecycle.js';
 import { deleteStoredFile } from '../domain/uploads.js';
+import { queueWebhook } from '../domain/webhooks.js';
 
 /**
  * FR-2.5 - a Resolved issue closes automatically 14 days after resolution.
@@ -31,6 +32,15 @@ export async function autoCloseResolvedIssues(now = new Date()): Promise<number>
       })),
     });
   });
+
+  /**
+   * FR-12.10 - an auto-close still reaches the app that filed it. FR-5.1 says
+   * this status change sends no in-app notification, which is about staff;
+   * an end user who reported a problem should still learn it was closed.
+   */
+  for (const issue of due) {
+    await queueWebhook({ issueId: issue.id, event: 'issue.closed' });
+  }
 
   return due.length;
 }

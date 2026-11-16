@@ -8,6 +8,7 @@ import { uploadFiles } from '../../middleware/upload.js';
 import { canViewIssue, issueVisibilityFilter } from '../../domain/visibility.js';
 import { nextIssueNumber } from '../../domain/issue-number.js';
 import { notify } from '../../domain/notifications.js';
+import { queueWebhook, type WebhookEvent } from '../../domain/webhooks.js';
 import { storeFile, deleteStoredFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
 import { ASSIGNABLE_ROLES, can } from '../../domain/permissions.js';
 import {
@@ -591,6 +592,11 @@ issuesRouter.patch(
           : 'issue.updated';
 
     await notify(type, { issueId: issue.id, actorId: user.id, actorName: user.name });
+
+    // FR-12.10 - a module-filed issue tells its app instead of its reporter.
+    const webhookEvent = webhookEventForStatus(issue.status, body.status);
+    if (webhookEvent) await queueWebhook({ issueId: issue.id, event: webhookEvent });
+
     res.json(await detail(issue.id, user));
   }),
 );
@@ -659,6 +665,9 @@ issuesRouter.post(
       actorName: user.name,
       extra: { duplicateOf: original.issueNumber },
     });
+
+    // FR-12.10 - closing as a duplicate is still a close.
+    await queueWebhook({ issueId: issue.id, event: 'issue.closed' });
 
     res.json(await detail(issue.id, user));
   }),
@@ -816,6 +825,9 @@ issuesRouter.post(
               ? 'issue.reopened'
               : 'issue.updated';
         await notify(type, { issueId: issue.id, actorId: user.id, actorName: user.name });
+        // FR-12.10 - bulk changes tell the app too, one call per issue.
+        const webhookEvent = webhookEventForStatus(issue.status, body.status!);
+        if (webhookEvent) await queueWebhook({ issueId: issue.id, event: webhookEvent });
       } else if (!movingAssignee) {
         await notify('issue.updated', {
           issueId: issue.id,
@@ -979,6 +991,21 @@ function decorate(
     }),
     reopenWindowDays: REOPEN_WINDOW_DAYS,
   };
+}
+
+/**
+ * FR-12.10 - which of the four webhook events, if any, a status move amounts to.
+ * A move that is none of them (say Open to In Progress) tells the app nothing:
+ * an end user does not need to hear that triage picked their report up.
+ */
+function webhookEventForStatus(
+  from: 'open' | 'in_progress' | 'resolved' | 'closed',
+  to: 'open' | 'in_progress' | 'resolved' | 'closed',
+): WebhookEvent | null {
+  if (to === 'resolved') return 'issue.resolved';
+  if (to === 'closed') return 'issue.closed';
+  if (to === 'open' && from === 'resolved') return 'issue.reopened';
+  return null;
 }
 
 async function assertApplicationUsable(id: number) {

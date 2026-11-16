@@ -28,6 +28,7 @@ Business rules belong in `server/src/domain/`, not in route handlers:
 - `issue-number.ts` — the only issue-number format and counter
 - `holidays.ts` — the only definition of a working day (FR-7.3)
 - `integrations.ts` — the only key handling and identity-token verification (FR-12)
+- `webhooks.ts` — the only outbound event signing and retry policy (FR-12.10)
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
 has unit tests beside it; a rule change should start with the test.
@@ -68,6 +69,9 @@ has unit tests beside it; a rule change should start with the test.
   signatures with them. They are returned exactly once, at registration and at
   rotation; nothing may re-read one. `INTEGRATION_SECRET_KEY` is as sensitive as
   the database.
+- **A webhook fires only for a comment the reporter can read**, never an
+  internal note. Queue them with `queueWebhook`, never by inserting a delivery
+  row, so the "did the reporter cause this?" suppression stays in one place.
 - **Staff comments on a module-filed issue are internal by default** (FR-3.6).
   Only `visibleToReporter` comments, plus the reporter's own replies, leave
   through the module. Getting this wrong sends an internal note to a customer.

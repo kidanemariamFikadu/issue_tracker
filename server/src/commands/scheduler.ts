@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { env } from '../env.js';
 import { prisma } from '../prisma.js';
 import { autoCloseResolvedIssues, purgeExpiredAttachments, pruneExpiredSessions } from './jobs.js';
+import { deliverDueWebhooks } from '../domain/webhooks.js';
 import { holidayWarnings, resetHolidayCache } from '../domain/holidays.js';
 
 /**
@@ -24,9 +25,11 @@ async function run(name: string, task: () => Promise<unknown>) {
  * embedded module identifies the person reporting each issue directly, so the
  * tracker no longer copies Lersha's roster. Existing agent tags stay read-only.
  *
- * Its slot is taken by webhook retries (FR-12.10) once delivery is built; that
- * is the next stage of GAP-16.
+ * Its slot is taken by webhook delivery (FR-12.10), below.
  */
+
+// FR-12.10 / NFR-8 - send and retry outbound webhooks, every minute.
+cron.schedule('* * * * *', () => void run('webhooks', () => deliverDueWebhooks()));
 
 // FR-2.5 - close Resolved issues 14 days after resolution. Hourly, so the
 // 14-day window ends close to when it actually expires.

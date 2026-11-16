@@ -149,15 +149,29 @@ export async function authenticateEmbed(req: Request, res: Response, next: NextF
       reporter,
     };
 
-    // FR-12.4 - a browser calling from an origin we do not know gets no CORS
-    // grant, so the module cannot be embedded by an unlisted site.
+    /**
+     * FR-12.4 - the allowed-origin list governs two different things, and they
+     * must not be confused:
+     *
+     *  - which sites may *frame* the hosted page, enforced by frame-ancestors
+     *    where the page is served;
+     *  - which sites may call this API *cross-origin*, enforced here, for an
+     *    app that builds its own screens against the module API.
+     *
+     * The hosted page is served by the tracker, so its own calls carry the
+     * tracker's origin. Browsers omit Origin on a same-origin GET but send it
+     * on a same-origin POST, so without this the page could read but not write.
+     */
     const origin = req.header('origin');
-    if (origin && integration.allowedOrigins.includes(origin)) {
+    const ownOrigin = `${req.protocol}://${req.get('host') ?? ''}`;
+
+    if (origin && origin !== ownOrigin) {
+      if (!integration.allowedOrigins.includes(origin)) {
+        throw forbidden('This site is not allowed to use the reporting module for that app.');
+      }
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'false');
       res.setHeader('Vary', 'Origin');
-    } else if (origin) {
-      throw forbidden('This site is not allowed to use the reporting module for that app.');
     }
 
     return next();

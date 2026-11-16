@@ -112,6 +112,7 @@ be unit-tested without a database:
 | `issue-number.ts` | FR-1.3 — the atomic `IR-00000` counter |
 | `holidays.ts` | FR-7.3 — Ethiopian public holidays for the triage SLA |
 | `integrations.ts` | FR-12.1/12.2 — module keys, secret encryption, identity tokens |
+| `webhooks.ts` | FR-12.10 — outbound events, signing and the retry schedule |
 
 ## Scripts
 
@@ -147,6 +148,7 @@ API never skips a night:
 | Job | When | Requirement |
 |---|---|---|
 | Lersha roster import | 01:15 daily | FR-9.1 |
+| Send and retry outbound webhooks | every minute | FR-12.10 |
 | Close issues resolved 14+ days ago | hourly | FR-2.5 |
 | Delete attachments on issues closed 2+ years | 02:30 daily | NFR-7 |
 | Prune expired sessions and invite links | 03:30 daily | housekeeping |
@@ -236,7 +238,9 @@ matching UI action (FR-11.2).
 **Embedded module** (FR-12, no staff session — app key + identity token) —
 `GET|POST /embed/issues`, `GET /embed/issues/:number`,
 `POST /embed/issues/:number/comments`, `POST /embed/issues/:number/reopen`,
-`GET /embed/attachments/:id`, `GET /embed/unread`
+`GET /embed/attachments/:id`, `GET /embed/unread`;
+`GET /embed/module?key=pk_…` serves the hosted page itself (no token needed —
+it is framed only by the app's allowed origins)
 
 **App registration** (admin) — `GET|POST|PATCH|DELETE /admin/applications/:id/integration`,
 `POST /admin/applications/:id/integration/rotate-secret`,
@@ -322,6 +326,67 @@ Those two exist only in development. A real registration generates random keys.
 Rotation keeps the previous secret working for 24 hours, so a backend can roll
 over without signing its users out.
 
+### Embedding the module (FR-12.4)
+
+Frame the hosted page and hand it the token with `postMessage`. The page asks
+for it as soon as it loads; never put a token in the iframe URL.
+
+```html
+<iframe id="report" src="https://tracker.example.com/api/embed/module?key=pk_…"></iframe>
+<script>
+  window.addEventListener('message', (event) => {
+    if (event.origin !== 'https://tracker.example.com') return;
+    if (event.data?.type !== 'issue-tracker:ready') return;
+    event.source.postMessage(
+      { type: 'issue-tracker:identity', token: tokenFromYourBackend },
+      'https://tracker.example.com',
+    );
+  });
+</script>
+```
+
+The tracker sends `frame-ancestors` built from that app's allowed-origin list,
+so a site not on the list cannot frame the page at all.
+
+A mobile app loads the same URL in a WebView and calls
+`window.issueTrackerSetIdentity('<token>')` through its JavaScript bridge. An
+app that would rather build its own screens can skip the page and call the
+`/embed` endpoints directly with the same two headers.
+
+### Receiving webhooks (FR-12.10)
+
+When a reported issue gets a reply the reporter can see, or is resolved, closed
+or reopened, the tracker POSTs to the app's webhook URL:
+
+```json
+{
+  "event": "issue.resolved",
+  "issueNumber": "IR-00042",
+  "status": "resolved",
+  "externalUserId": "lersha-user-88412",
+  "application": "Lersha Agent App",
+  "occurredAt": "2026-11-16T06:12:00.000Z"
+}
+```
+
+Verify it before trusting it. The signature is HMAC-SHA256 over
+`<timestamp>.<raw body>` using the app secret, so a captured request cannot be
+replayed under a new timestamp:
+
+```js
+const expected = crypto
+  .createHmac('sha256', APP_SECRET)
+  .update(`${req.header('x-issue-tracker-timestamp')}.${rawBody}`)
+  .digest('hex');
+// compare with x-issue-tracker-signature using timingSafeEqual,
+// and reject a timestamp far from your own clock
+```
+
+Answer 2xx once you have stored it. Anything else is retried with growing gaps
+for 24 hours, then abandoned; every attempt is recorded and an admin can read
+the log at `GET /admin/applications/:id/webhook-deliveries`. An internal staff
+comment never triggers a webhook — only one marked visible to the reporter.
+
 ## Deployment
 
 ```bash
@@ -347,17 +412,14 @@ Tracked against the PRD rather than pretending it is all finished. GAP-7 and
 GAP-13 are due **2026-12-15, before go-live** (PRD Q9); the module's own date is
 still open (Q14).
 
-- **GAP-16 — the rest of the embedded module.** Built: app registration with key
-  rotation, identity-token verification, external reporters, the `/embed` API,
-  reporter-visible comments (FR-3.6), source filtering and search, and removal
-  of the agent sync. Not built: the hosted module page and its
-  `postMessage`/WebView delivery (FR-12.4), outbound webhooks with retries and
-  the delivery log (FR-12.10). Apps can integrate against the API today; they
-  just have to poll `GET /embed/unread` instead of being pushed to.
-  **Blocked on others:** Q13 — each Lersha team must sign identity tokens on
-  their backend and, later, receive webhooks. Q15 — which languages the module
-  must speak is still open.
-- **GAP-7 — integration tests.** The 87 unit tests cover the rules in
+- **GAP-16 — the module is built; two answers are still owed.** App
+  registration, identity verification, external reporters, the `/embed` API,
+  reporter-visible comments, the hosted page and signed webhooks with retries
+  are all in. **Blocked on others:** Q13 — each Lersha team has to sign identity
+  tokens on their backend and receive the webhooks. Q15 — which languages the
+  module must speak; it currently renders in English only, though the host app
+  already sends the user's language in the app context.
+- **GAP-7 — integration tests.** The 101 unit tests cover the rules in
   `src/domain`. The HTTP layer, including every module endpoint, was verified by
   hand against a real PostgreSQL database, but those checks are not automated. A
   Supertest suite against a throwaway database is the remaining half.
