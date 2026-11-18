@@ -355,3 +355,59 @@ describe('FR-12.11 - reporter contact details', () => {
     expect(reporterView.body.externalReporter.phone).toBeUndefined();
   });
 });
+
+/**
+ * Regression guards for two defects found in review. Both were cases where a
+ * module-filed issue took a path written before external reporters existed.
+ */
+describe('module-filed issues on the staff screens', () => {
+  it('keeps reporter contact details off the dashboard, as the list does', async () => {
+    const { application, reporter } = await scenario();
+    await makeIssue({ application, externalReporterId: reporter.id });
+
+    const staffReporter = await makeUser({ role: 'user' });
+    await attachToApplication(staffReporter, application);
+    const agent = await signIn(staffReporter);
+
+    const dashboard = await agent.get('/api/dashboard').expect(200);
+    const shown = dashboard.body.recent.find(
+      (i: { source: string }) => i.source === 'embed',
+    );
+
+    expect(shown.externalReporter.name).toBe('Almaz Worku');
+    expect(shown.externalReporter.email).toBeUndefined();
+    expect(shown.externalReporter.phone).toBeUndefined();
+    expect(shown.externalReporter.externalUserId).toBeUndefined();
+  });
+
+  it('lists an untriaged module-filed issue in the triage report', async () => {
+    const { application, reporter } = await scenario();
+    const staffReporter = await makeUser({ role: 'user' });
+
+    // Both untriaged and old enough to be overdue; one staff, one from the app.
+    const old = new Date(Date.now() - 10 * 86_400_000);
+    const fromStaff = await makeIssue({
+      application,
+      creator: staffReporter,
+      createdAt: old,
+    });
+    const fromApp = await makeIssue({
+      application,
+      externalReporterId: reporter.id,
+      createdAt: old,
+    });
+
+    const admin = await signIn(await makeUser({ role: 'admin' }));
+    const report = await admin.get('/api/reports/triage').expect(200);
+    const numbers = report.body.data.map((r: { issueNumber: string }) => r.issueNumber);
+
+    expect(numbers).toContain(fromStaff.issueNumber);
+    // An inner join on created_by used to drop this one silently.
+    expect(numbers).toContain(fromApp.issueNumber);
+
+    const row = report.body.data.find(
+      (r: { issueNumber: string }) => r.issueNumber === fromApp.issueNumber,
+    );
+    expect(row.creator).toBe('Almaz Worku');
+  });
+});

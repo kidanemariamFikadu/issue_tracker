@@ -267,8 +267,9 @@ reportsRouter.get(
         status: string;
         priority: string;
         created_at: Date;
+        source: string;
         application: string;
-        creator: string;
+        creator: string | null;
         assignee: string | null;
         working_days_open: number;
       }[]
@@ -301,13 +302,23 @@ reportsRouter.get(
              a.status::text AS status,
              a.priority::text AS priority,
              a.created_at,
+             a.source::text AS source,
              app.name AS application,
-             creator.name AS creator,
+             -- Exactly one of these is set (Chapter 4), so COALESCE picks the
+             -- one that exists.
+             COALESCE(creator.name, reporter.name) AS creator,
              assignee.name AS assignee,
              a.working_days_open
       FROM aged a
       JOIN applications app ON app.id = a.application_id
-      JOIN users creator ON creator.id = a.created_by
+      /**
+       * LEFT JOIN, not JOIN: a module-filed issue has no staff creator
+       * (created_by is null), and an inner join dropped every one of them from
+       * the triage queue. That is the worst place to lose an issue — an end
+       * user is waiting on it, and FR-7.3 exists to catch exactly that.
+       */
+      LEFT JOIN users creator ON creator.id = a.created_by
+      LEFT JOIN external_reporters reporter ON reporter.id = a.external_reporter_id
       LEFT JOIN users assignee ON assignee.id = a.assigned_to
       WHERE a.working_days_open >= 1
       ORDER BY a.working_days_open DESC, a.created_at ASC
@@ -331,7 +342,8 @@ reportsRouter.get(
         priority: r.priority,
         createdAt: r.created_at,
         application: r.application,
-        creator: r.creator,
+        source: r.source,
+        creator: r.creator ?? 'Unknown',
         assignee: r.assignee,
         workingDaysOpen: Number(r.working_days_open),
       })),

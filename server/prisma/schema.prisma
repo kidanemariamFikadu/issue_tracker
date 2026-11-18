@@ -383,7 +383,8 @@ model CommentAttachment {
   @@map("comment_attachments")
 }
 
-/// FR-9.1 - mirror of the external Lersha roster. Upsert on lershaId; marked inactive, never deleted.
+/// Agent tags on issues filed before v1.3. The roster sync (FR-9.1) was removed;
+/// this table is kept read-only so those issues never lose their agent.
 model LershaAgent {
   id         Int      @id @default(autoincrement())
   lershaId   String   @unique @map("lersha_id")

@@ -6,8 +6,8 @@ import { currentUser, requirePermission } from '../../middleware/auth.js';
 
 /**
  * Read-only reference data every authenticated user needs to drive the UI:
- * the applications they may file against, the triage taxonomy, the agent list
- * and the user manuals. Writes live in the admin module (FR-8.2 .. FR-8.4).
+ * the applications they may file against, the triage taxonomy and the user
+ * manuals. Writes live in the admin module (FR-8.2 .. FR-8.4).
  */
 export const catalogRouter = Router();
 

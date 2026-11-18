@@ -60,7 +60,9 @@ function checkHolidayConfig() {
 cron.schedule('0 4 * * *', checkHolidayConfig);
 checkHolidayConfig();
 
-console.log('Scheduler started. Jobs: lersha-sync, auto-close, attachment-retention, prune-sessions.');
+console.log(
+  'Scheduler started. Jobs: webhooks, auto-close, attachment-retention, prune-sessions, holiday-config.',
+);
 
 const shutdown = async () => {
   await prisma.$disconnect();

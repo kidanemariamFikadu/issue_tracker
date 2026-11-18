@@ -148,7 +148,6 @@ API never skips a night:
 
 | Job | When | Requirement |
 |---|---|---|
-| Lersha roster import | 01:15 daily | FR-9.1 |
 | Send and retry outbound webhooks | every minute | FR-12.10 |
 | Close issues resolved 14+ days ago | hourly | FR-2.5 |
 | Delete attachments on issues closed 2+ years | 02:30 daily | NFR-7 |

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { currentUser } from '../../middleware/auth.js';
-import { buildIssueWhere, issueListSelect } from '../issues/service.js';
+import { buildIssueWhere, issueListSelect, shapeIssue } from '../issues/service.js';
 
 export const dashboardRouter = Router();
 
@@ -44,7 +44,10 @@ dashboardRouter.get(
       window: { days: 7, since },
       createdLastSevenDays: total,
       byStatus: counts,
-      recent,
+      // FR-12.11 - the same stripping the issue list does. Without this the
+      // dashboard handed a staff reporter an external reporter's email, phone
+      // and app user id, which the list beside it correctly withholds.
+      recent: recent.map((issue) => shapeIssue(issue, user.role)),
     });
   }),
 );
