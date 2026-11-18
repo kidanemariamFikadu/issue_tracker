@@ -18,7 +18,10 @@
     "prisma:reset": "dotenv -e ../.env -- prisma migrate reset",
     "verify:jobs": "tsx src/commands/verify-jobs.ts",
     "totp": "tsx src/commands/totp.ts",
-    "db:reset": "dotenv -e ../.env -- prisma migrate reset --force"
+    "db:reset": "dotenv -e ../.env -- prisma migrate reset --force",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:all": "npm run test && npm run test:integration",
+    "test:db:setup": "node scripts/setup-test-db.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

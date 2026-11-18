@@ -16,7 +16,10 @@
     "lint": "npm --workspace server run typecheck && npm --workspace web run typecheck",
     "seed": "npm --workspace server run seed",
     "totp": "npm --workspace server run totp",
-    "db:reset": "npm --workspace server run db:reset"
+    "db:reset": "npm --workspace server run db:reset",
+    "test:integration": "npm --workspace server run test:integration",
+    "test:all": "npm --workspace server run test:all",
+    "test:db:setup": "npm --workspace server run test:db:setup"
   },
   "devDependencies": {
     "concurrently": "9.1.2"

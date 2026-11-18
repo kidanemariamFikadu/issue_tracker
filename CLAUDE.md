@@ -10,8 +10,8 @@ are kept as previous versions). v1.3 adds the embedded reporting module (3.12,
 FR-12) and removes the Lersha agent sync (3.9). That module **is** built, which
 closes GAP-16: app registration, identity verification, external reporters, the
 `/embed` API, reporter-visible comments, the hosted page and signed webhooks.
-What remains open is GAP-7 (automated integration tests) and GAP-13 (profile
-photo upload), plus Q13 and Q15, which need answers rather than code.
+What remains open is GAP-13 (profile photo upload), plus Q13 and Q15, which need
+answers rather than code.
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update
@@ -103,11 +103,19 @@ has unit tests beside it; a rule change should start with the test.
 
 ## Testing
 
-`npm test` runs the server unit tests, which need no database. Keep them that
-way: they cover the domain rules, so they must stay fast.
+Two suites. `npm test` runs the unit tests, which need no database — **keep them
+that way.** They cover the domain rules and are what you run while editing, so
+they must stay fast. A test that needs a database belongs in the other suite.
 
-Integration tests must run against PostgreSQL, never SQLite (NFR-1). Writing them
-is the open half of GAP-7 — see "Still to do" in the README.
+`npm run test:integration` drives the real app with Supertest against real
+PostgreSQL (never SQLite, NFR-1), after a one-off `npm run test:db:setup`. Put a
+test here when the rule only exists in SQL — visibility, the notification
+fan-out, the atomic counter — or when the point is what the API *refuses*.
+Name the file `*.integration.test.ts` or the unit config will pick it up.
+
+**That suite truncates every table between tests.** `guardTestDatabase` refuses
+any database whose name does not end in `_test`; do not weaken it. Helpers and
+factories live in `server/src/test/`.
 
 `npm --workspace server run verify:jobs` exercises the scheduled jobs against a
 real database. It ages records on purpose, so point it at a development database

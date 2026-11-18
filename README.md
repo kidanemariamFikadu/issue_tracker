@@ -122,9 +122,12 @@ Run from the repository root.
 |---|---|
 | `npm run dev` | API and web app together, both watching |
 | `npm run build` | Type-check and build both |
-| `npm test` | Server unit tests |
+| `npm test` | Server unit tests — fast, no database |
+| `npm run test:integration` | Integration tests against PostgreSQL (GAP-7) |
+| `npm run test:all` | Both suites |
 | `npm run lint` | Type-check both workspaces |
 | `npm run db:up` / `db:down` | Start / stop PostgreSQL |
+| `npm run test:db:setup` | Create and migrate the throwaway test database |
 
 And per workspace:
 
@@ -136,8 +139,6 @@ And per workspace:
 | `npm run totp` | Print the current 2FA codes for the seeded admin and devs |
 | `npm run db:reset` | Drop, re-migrate and re-seed |
 | `npm --workspace server run schedule` | The scheduler (see below) |
-| `npm --workspace server run lersha:sync` | FR-9.1 — import the agent roster now |
-| `npm --workspace server run lersha:clear` | FR-9.2 — clear local agents, keeping referenced ones |
 | `npm --workspace server run verify:jobs` | Exercise the scheduled jobs against a dev database |
 
 ## Scheduled work
@@ -172,7 +173,7 @@ regress are covered by tests:
 | GAP-11 — CSV formula injection | every exported cell starting `=`, `+`, `-`, `@`, tab or CR is prefixed with `'` |
 | GAP-4 — missing soft deletes | `deletedAt` on issues and comments, filtered out of lists, counts and reports |
 | GAP-12 — creator not notified of comments | one fan-out table in `domain/notifications.ts` |
-| GAP-7 — no automated tests | 52 unit tests over the lifecycle, permissions, numbering, upload validation and CSV escaping |
+| GAP-7 — no automated tests | 101 unit tests over the domain rules, plus 40 integration tests against PostgreSQL |
 
 Other things worth knowing:
 
@@ -261,25 +262,36 @@ it is framed only by the app's allowed origins)
 Errors come back as `{ "error": { "code", "message", "details"? } }`. Validation
 failures use 422 with a `details` array of `{ field, message }`.
 
-## Lersha integration
+## Testing
 
-Credentials live in the environment only (FR-9.4):
+Two suites, kept deliberately separate.
+
+```bash
+npm test                 # unit — the domain rules, no database, ~4s
+npm run test:db:setup    # once: create and migrate the throwaway test database
+npm run test:integration # integration — the HTTP layer against real PostgreSQL
+npm run test:all         # both
+```
+
+**Unit tests** live beside the rule they cover in `server/src/domain`. They must
+stay database-free and fast, because they are what you run while editing.
+
+**Integration tests** (`*.integration.test.ts`) drive the real Express app with
+Supertest against a real PostgreSQL database, because some rules cannot be
+proved any other way: reporter visibility is a SQL filter, the notification
+fan-out reads followers and earlier commenters, and the issue counter only
+misbehaves under genuine concurrency. They also check what the API *refuses* —
+every permission denial, every 404-not-403 on the module API.
+
+They **truncate every table between tests**, so they will not run against a
+database whose name does not end in `_test`:
 
 ```
-LERSHA_BASE_URL=
-LERSHA_CLIENT_ID=
-LERSHA_CLIENT_SECRET=
+Refusing to run integration tests against "issuetracker": the database name
+must end in _test, because the suite truncates every table between tests.
 ```
 
-With those unset, the nightly sync logs a warning and skips; everything else
-works, and agent tagging simply has no agents to offer.
-
-**One thing to confirm before you point this at the real platform:** the PRD does
-not pin down the Lersha endpoint paths or response field names.
-`server/src/commands/lersha.ts` assumes `POST /oauth/token` with
-`client_credentials` and `GET /api/agents?page=&per_page=`, and accepts either
-`snake_case` or `camelCase` name fields. If the real API differs, that one file is
-where to adjust it.
+Point them elsewhere with `TEST_DATABASE_URL`. Never SQLite (NFR-1).
 
 ## Integrating a Lersha app (FR-12)
 
@@ -408,9 +420,9 @@ daily, keep 30 days, and test a restore quarterly (NFR-6).
 
 ## Still to do
 
-Tracked against the PRD rather than pretending it is all finished. GAP-7 and
-GAP-13 are due **2026-12-15, before go-live** (PRD Q9); the module's own date is
-still open (Q14).
+Tracked against the PRD rather than pretending it is all finished. GAP-13 is due
+**2026-12-15, before go-live** (PRD Q9); the module's own date is still open
+(Q14).
 
 - **GAP-16 — the module is built; two answers are still owed.** App
   registration, identity verification, external reporters, the `/embed` API,
@@ -419,10 +431,6 @@ still open (Q14).
   tokens on their backend and receive the webhooks. Q15 — which languages the
   module must speak; it currently renders in English only, though the host app
   already sends the user's language in the app context.
-- **GAP-7 — integration tests.** The 101 unit tests cover the rules in
-  `src/domain`. The HTTP layer, including every module endpoint, was verified by
-  hand against a real PostgreSQL database, but those checks are not automated. A
-  Supertest suite against a throwaway database is the remaining half.
 - **GAP-13 — profile photos.** `users.profile_photo` is in the schema and the API
   returns it, but there is no upload route or UI for it yet.
 
