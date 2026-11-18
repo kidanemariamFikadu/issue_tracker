@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext';
 import { Alert, Button, EmptyState, Spinner, inputClass } from './ui';
 import { AttachmentPicker } from './AttachmentPicker';
 import { AttachmentList } from './AttachmentList';
+import { Avatar } from './Avatar';
 import type { Comment } from '../lib/types';
 
 /** FR-3.1 .. FR-3.4 - the comment thread, in chronological order. */
@@ -89,13 +90,13 @@ export function CommentThread({
         <ol className="space-y-4">
           {items.map((comment) => (
             <li key={comment.id} className="flex gap-3">
-              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-200 text-xs font-semibold text-slate-700">
-                {(comment.author?.name ?? comment.externalReporter?.name ?? '?')
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((part) => part[0]?.toUpperCase() ?? '')
-                  .join('')}
-              </span>
+              {/* An external reporter has no tracker account, so no photo. */}
+              <Avatar
+                className="mt-0.5"
+                name={comment.author?.name ?? comment.externalReporter?.name ?? '?'}
+                userId={comment.author?.id}
+                hasPhoto={Boolean(comment.author?.profilePhoto)}
+              />
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">

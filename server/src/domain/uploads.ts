@@ -34,6 +34,30 @@ export const ALLOWED: Record<string, Spec> = {
 
 export const MAX_UPLOAD_BYTES = 50 * MB;
 
+/**
+ * FR-10.1 / GAP-13 - a profile photo is an image and nothing else, and a far
+ * smaller one than an issue attachment: it is only ever shown as an avatar.
+ */
+export const AVATAR_MAX_BYTES = 2 * MB;
+
+export async function validateAvatar(file: {
+  originalname: string;
+  mimetype: string;
+  buffer: Buffer;
+}): Promise<void> {
+  const { kind } = await validateUpload(file);
+  if (kind !== 'image') {
+    throw unprocessable('A profile photo has to be an image: PNG, JPG, WebP or GIF.');
+  }
+  if (file.buffer.byteLength > AVATAR_MAX_BYTES) {
+    throw unprocessable(
+      `That image is ${(file.buffer.byteLength / MB).toFixed(1)} MB; a profile photo can be up to ${
+        AVATAR_MAX_BYTES / MB
+      } MB.`,
+    );
+  }
+}
+
 /** NFR-3 - images and videos are shown inline; PDFs and logs are downloads. */
 export function isInline(mimeType: string): boolean {
   const kind = ALLOWED[mimeType]?.kind;
@@ -112,7 +136,7 @@ function looksBinary(buffer: Buffer): boolean {
  */
 export async function storeFile(
   file: { originalname: string; mimetype: string; buffer: Buffer },
-  scope: 'issues' | 'comments',
+  scope: 'issues' | 'comments' | 'avatars',
 ): Promise<StoredFile> {
   const { mimeType } = await validateUpload(file);
   const ext = path.extname(file.originalname).toLowerCase();

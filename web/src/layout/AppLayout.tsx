@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { useAuth } from '../auth/AuthContext';
 import { NotificationBell } from './NotificationBell';
+import { Avatar } from '../components/Avatar';
 import type { Permission } from '../lib/types';
 
 type NavItem = { to: string; label: string; permission?: Permission; end?: boolean };
@@ -82,9 +83,13 @@ export function AppLayout() {
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
               >
-                <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-200 text-xs font-semibold text-slate-700">
-                  {initials(user.name)}
-                </span>
+                <Avatar
+                  name={user.name}
+                  userId={user.id}
+                  hasPhoto={Boolean(user.profilePhoto)}
+                  size="sm"
+                  key={user.profilePhoto ?? 'none'}
+                />
                 <span className="hidden text-left leading-tight lg:block">
                   <span className="block font-medium text-slate-800">{user.name}</span>
                   <span className="block text-xs text-slate-500">{ROLE_LABELS[user.role]}</span>
@@ -161,10 +166,3 @@ export function AppLayout() {
   );
 }
 
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
-}

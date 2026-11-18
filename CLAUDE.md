@@ -10,8 +10,7 @@ are kept as previous versions). v1.3 adds the embedded reporting module (3.12,
 FR-12) and removes the Lersha agent sync (3.9). That module **is** built, which
 closes GAP-16: app registration, identity verification, external reporters, the
 `/embed` API, reporter-visible comments, the hosted page and signed webhooks.
-What remains open is GAP-13 (profile photo upload), plus Q13 and Q15, which need
-answers rather than code.
+What remains open is Q13 and Q15, which need answers rather than code.
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update

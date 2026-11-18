@@ -5,6 +5,7 @@ import { format, formatDistanceToNow } from 'date-fns';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
 import { Alert, Button, Card, Field, inputClass } from '../components/ui';
+import { Avatar } from '../components/Avatar';
 
 type BrowserSession = {
   id: string;
@@ -43,6 +44,29 @@ export function ProfilePage() {
 
   const [tokenName, setTokenName] = useState('');
   const [newToken, setNewToken] = useState<string | null>(null);
+
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  /** FR-10.1 / GAP-13 - upload and remove the profile photo. */
+  const uploadPhoto = useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append('photo', file);
+      return api.upload<unknown>('/auth/profile/photo', form);
+    },
+    onSuccess: () => refresh(),
+    onError: (caught) =>
+      setPhotoError(
+        caught instanceof ApiError ? caught.message : 'That photo could not be uploaded.',
+      ),
+  });
+
+  const removePhoto = useMutation({
+    mutationFn: () => api.delete<unknown>('/auth/profile/photo'),
+    onSuccess: () => refresh(),
+    onError: (caught) =>
+      setPhotoError(caught instanceof ApiError ? caught.message : 'Could not remove that photo.'),
+  });
 
   const sessions = useQuery({
     queryKey: ['auth', 'sessions'],
@@ -120,6 +144,72 @@ export function ProfilePage() {
           {user.role === 'admin' ? 'Administrator' : user.role === 'dev' ? 'Developer' : 'Reporter'}
         </p>
       </div>
+
+      {/* FR-10.1 / GAP-13 - the profile photo. */}
+      <Card title="Photo">
+        <div className="flex flex-wrap items-center gap-5">
+          <Avatar
+            name={user.name}
+            userId={user.id}
+            hasPhoto={Boolean(user.profilePhoto)}
+            size="lg"
+            // Re-request after a change, so the new image replaces the cached one.
+            key={user.profilePhoto ?? 'none'}
+          />
+
+          <div className="min-w-0 flex-1">
+            {photoError && (
+              <div className="mb-2">
+                <Alert tone="error">{photoError}</Alert>
+              </div>
+            )}
+
+            <p className="text-sm text-slate-600">
+              Shown beside your name on issues and comments. PNG, JPG, WebP or GIF, up to 2 MB.
+            </p>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label
+                className={`inline-flex cursor-pointer items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 ${
+                  uploadPhoto.isPending ? 'pointer-events-none opacity-50' : ''
+                }`}
+              >
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    setPhotoError(null);
+                    uploadPhoto.mutate(file);
+                  }}
+                />
+                {uploadPhoto.isPending
+                  ? 'Uploading…'
+                  : user.profilePhoto
+                    ? 'Change photo'
+                    : 'Upload a photo'}
+              </label>
+
+              {user.profilePhoto && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={removePhoto.isPending}
+                  onClick={() => {
+                    setPhotoError(null);
+                    removePhoto.mutate();
+                  }}
+                >
+                  {removePhoto.isPending ? 'Removing…' : 'Remove'}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </Card>
 
       <Card title="Details">
         <form

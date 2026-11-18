@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import argon2 from 'argon2';
 import rateLimit from 'express-rate-limit';
 import { authenticator } from 'otplib';
@@ -8,7 +9,14 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { env } from '../../env.js';
 import { handler } from '../../lib/http.js';
-import { badRequest, forbidden, unauthorized, unprocessable } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound, unauthorized, unprocessable } from '../../lib/errors.js';
+import { uploadAvatar } from '../../middleware/upload.js';
+import {
+  deleteStoredFile,
+  resolveStoredPath,
+  storeFile,
+  validateAvatar,
+} from '../../domain/uploads.js';
 import {
   AUTH_COOKIE,
   authenticate,
@@ -407,6 +415,109 @@ authRouter.patch(
     res.json({ user: shape(updated) });
   }),
 );
+
+/**
+ * FR-10.1 / GAP-13 - the profile photo.
+ *
+ * Stored on the private disk like any other upload (NFR-3) and served through
+ * the authenticated route below, never statically. Replacing or removing a
+ * photo deletes the file it replaces, so avatars do not accumulate.
+ */
+authRouter.post(
+  '/profile/photo',
+  authenticate,
+  uploadAvatar,
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const file = req.file;
+    if (!file) throw badRequest('Choose an image to upload.');
+
+    await validateAvatar(file);
+    const stored = await storeFile(file, 'avatars');
+
+    const previous = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { profilePhoto: true },
+    });
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { profilePhoto: stored.path },
+    });
+
+    if (previous.profilePhoto) {
+      await deleteStoredFile(previous.profilePhoto).catch(() => undefined);
+    }
+
+    res.status(201).json({ user: shape(updated) });
+  }),
+);
+
+authRouter.delete(
+  '/profile/photo',
+  authenticate,
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const existing = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { profilePhoto: true },
+    });
+
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { profilePhoto: null },
+    });
+
+    if (existing.profilePhoto) {
+      await deleteStoredFile(existing.profilePhoto).catch(() => undefined);
+    }
+
+    res.json({ user: shape(updated) });
+  }),
+);
+
+/**
+ * GET /api/auth/users/:id/photo - NFR-3, served from the private disk behind a
+ * session. Any signed-in user may fetch one: avatars sit beside names that the
+ * viewer can already see on comments and issue records.
+ */
+authRouter.get(
+  '/users/:id/photo',
+  authenticate,
+  handler(async (req, res) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const owner = await prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: { profilePhoto: true },
+    });
+
+    if (!owner?.profilePhoto) throw notFound('That user has no profile photo.');
+
+    const absolute = resolveStoredPath(owner.profilePhoto);
+    if (!fs.existsSync(absolute)) throw notFound('That photo is missing.');
+
+    res.setHeader('Content-Type', lookupMime(owner.profilePhoto));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    fs.createReadStream(absolute).pipe(res);
+  }),
+);
+
+/** The stored name keeps the original extension, which is enough for an image. */
+function lookupMime(storedPath: string): string {
+  const extension = storedPath.slice(storedPath.lastIndexOf('.')).toLowerCase();
+  switch (extension) {
+    case '.png':
+      return 'image/png';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    default:
+      return 'image/jpeg';
+  }
+}
 
 authRouter.put(
   '/password',

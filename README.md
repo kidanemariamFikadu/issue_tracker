@@ -211,6 +211,7 @@ matching UI action (FR-11.2).
 `GET /auth/me`, `GET|POST /auth/invite/:token`, `PATCH /auth/profile`,
 `PUT /auth/password`, `POST /auth/two-factor/start`,
 `POST /auth/two-factor/confirm`, `DELETE /auth/two-factor`,
+`POST|DELETE /auth/profile/photo`, `GET /auth/users/:id/photo`,
 `GET /auth/sessions`, `DELETE /auth/sessions/:id`,
 `GET|POST /auth/tokens`, `DELETE /auth/tokens/:id`
 
@@ -419,9 +420,8 @@ daily, keep 30 days, and test a restore quarterly (NFR-6).
 
 ## Still to do
 
-Tracked against the PRD rather than pretending it is all finished. GAP-13 is due
-**2026-12-15, before go-live** (PRD Q9); the module's own date is still open
-(Q14).
+Tracked against the PRD rather than pretending it is all finished. The module's
+own date is still open (PRD Q14).
 
 - **GAP-16 — the module is built; two answers are still owed.** App
   registration, identity verification, external reporters, the `/embed` API,
@@ -430,8 +430,6 @@ Tracked against the PRD rather than pretending it is all finished. GAP-13 is due
   tokens on their backend and receive the webhooks. Q15 — which languages the
   module must speak; it currently renders in English only, though the host app
   already sends the user's language in the app context.
-- **GAP-13 — profile photos.** `users.profile_photo` is in the schema and the API
-  returns it, but there is no upload route or UI for it yet.
 
 One thing that needs a person, not a commit: the movable public holidays in
 `server/config/holidays.json` ship marked `"verified": false`. Orthodox Easter is

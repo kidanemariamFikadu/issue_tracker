@@ -102,3 +102,6 @@ export function query(params: Record<string, unknown>): string {
 /** NFR-3 - attachments are fetched through the authenticated route. */
 export const attachmentUrl = (id: string) => `${BASE}/attachments/${id}`;
 export const commentAttachmentUrl = (id: string) => `${BASE}/attachments/comments/${id}`;
+
+/** FR-10.1 - a user's profile photo, served from the private disk (NFR-3). */
+export const photoUrl = (userId: string) => `${BASE}/auth/users/${userId}/photo`;
