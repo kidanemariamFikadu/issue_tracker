@@ -7,11 +7,16 @@ holds the conventions that are easy to break.
 
 `docs/PRD-v1.3.docx` is the specification (`PRD-v1.1.docx` and `PRD-v1.2.docx`
 are kept as previous versions). v1.3 adds the embedded reporting module (3.12,
-FR-12) and removes the Lersha agent sync (3.9); that module is not built yet
-(GAP-16). Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced
-in comments throughout the code. When you change behaviour that a requirement
-covers, update the comment too, and if the code and the PRD disagree, say so
-rather than quietly picking one.
+FR-12) and removes the Lersha agent sync (3.9). That module **is** built, which
+closes GAP-16: app registration, identity verification, external reporters, the
+`/embed` API, reporter-visible comments, the hosted page and signed webhooks.
+What remains open is GAP-7 (automated integration tests) and GAP-13 (profile
+photo upload), plus Q13 and Q15, which need answers rather than code.
+
+Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
+throughout the code. When you change behaviour that a requirement covers, update
+the comment too, and if the code and the PRD disagree, say so rather than
+quietly picking one.
 
 Since v1.2 the PRD's NFR-1 names this stack (Node, React, Prisma, PostgreSQL),
 so the whole PRD applies as written.
