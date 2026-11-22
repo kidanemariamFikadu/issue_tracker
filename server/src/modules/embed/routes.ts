@@ -72,7 +72,7 @@ embedRouter.get(
       acceptLanguage: req.header('accept-language'),
       allowUnreviewed,
     });
-    const { strings, meta } = stringTable(allowUnreviewed);
+    const { strings, meta, ethiopic } = stringTable(allowUnreviewed);
 
     const frameAncestors = integration.allowedOrigins.length
       ? integration.allowedOrigins.join(' ')
@@ -99,7 +99,7 @@ embedRouter.get(
 
     res.setHeader('Content-Language', language);
     res.type('html').send(
-      renderModulePage({ publicKey, apiBase: '/api/embed', language, strings, meta }),
+      renderModulePage({ publicKey, apiBase: '/api/embed', language, strings, meta, ethiopic }),
     );
   }),
 );

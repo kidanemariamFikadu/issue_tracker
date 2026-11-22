@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from '../env.js';
+import { usesEthiopicCalendar } from './ethiopic.js';
 
 /**
  * FR-12.12 / GAP-17 - the languages the embedded module speaks.
@@ -25,6 +26,10 @@ export type LanguageEntry = {
   reviewed: boolean;
   note?: string;
   strings: Record<string, string>;
+  /** Q17 - the thirteen Ethiopian month names, on Amharic and Tigrinya only. */
+  ethiopicMonths?: string[];
+  /** Reviewed separately from the interface text: see `showsEthiopicDates`. */
+  ethiopicMonthsReviewed?: boolean;
 };
 
 type StringsFile = {
@@ -145,6 +150,31 @@ export function selectLanguage(params: {
  * Whether a language may be shown to a real user. Outside production anything
  * with text is fair game; in production it also has to have been reviewed.
  */
+/**
+ * What a real user would get **in production**, whatever environment this
+ * happens to be running in.
+ *
+ * `isOfferable` answers for the current process, which in development lets
+ * every draft through. An admin looking at a staging instance needs the other
+ * answer: a status screen that reports the local behaviour as though it were
+ * production tells them a language is live when it is not.
+ */
+export function isOfferableInProduction(code: string): boolean {
+  const entry = loadLanguages().languages[code];
+  if (!entry) return false;
+  if (code === SOURCE_LANGUAGE) return true;
+  if (Object.keys(entry.strings ?? {}).length === 0) return false;
+  return entry.reviewed === true;
+}
+
+/** Q17 - the same question for Ethiopian dates, which need both reviews. */
+export function showsEthiopicDatesInProduction(code: string): boolean {
+  if (!usesEthiopicCalendar(code)) return false;
+  const entry = loadLanguages().languages[code];
+  if (!entry?.ethiopicMonths || entry.ethiopicMonths.length !== 13) return false;
+  return isOfferableInProduction(code) && entry.ethiopicMonthsReviewed === true;
+}
+
 export function isOfferable(code: string, allowUnreviewed: boolean): boolean {
   const entry = loadLanguages().languages[code];
   if (!entry) return false;
@@ -159,18 +189,41 @@ export function isOfferable(code: string, allowUnreviewed: boolean): boolean {
 }
 
 /**
+ * Q17 - whether a language shows Ethiopian dates rather than Gregorian ones.
+ *
+ * Two separate reviews have to have happened, not one. The interface text and
+ * the month names are different pieces of work, and someone who checked the
+ * buttons has not necessarily checked that Hedar is spelled the way their
+ * readers spell it. Until both are confirmed the language shows Gregorian
+ * dates, which are at least unambiguous.
+ */
+export function showsEthiopicDates(code: string, allowUnreviewed: boolean): boolean {
+  if (!usesEthiopicCalendar(code)) return false;
+
+  const entry = loadLanguages().languages[code];
+  if (!entry?.ethiopicMonths || entry.ethiopicMonths.length !== 13) return false;
+  if (!isOfferable(code, allowUnreviewed)) return false;
+
+  if (allowUnreviewed || !env.isProduction) return true;
+  return entry.reviewed === true && entry.ethiopicMonthsReviewed === true;
+}
+
+/**
  * The table the module page ships. Untranslated keys fall back to English
  * (FR-12.12), so the page never shows a blank where a sentence belongs.
  */
 export function stringTable(allowUnreviewed: boolean): {
   strings: Record<string, Record<string, string>>;
   meta: Record<string, { name: string; nativeName: string; reviewed: boolean }>;
+  /** Q17 - month names only for languages actually showing Ethiopian dates. */
+  ethiopic: Record<string, string[]>;
 } {
   const file = loadLanguages();
   const english = file.languages[SOURCE_LANGUAGE]?.strings ?? {};
 
   const strings: Record<string, Record<string, string>> = { [SOURCE_LANGUAGE]: english };
   const meta: Record<string, { name: string; nativeName: string; reviewed: boolean }> = {};
+  const ethiopic: Record<string, string[]> = {};
 
   for (const [code, entry] of Object.entries(file.languages)) {
     meta[code] = {
@@ -181,9 +234,14 @@ export function stringTable(allowUnreviewed: boolean): {
     if (code === SOURCE_LANGUAGE) continue;
     if (!isOfferable(code, allowUnreviewed)) continue;
     strings[code] = { ...english, ...(entry.strings ?? {}) };
+
+    // Absent here means the page keeps Gregorian for that language.
+    if (showsEthiopicDates(code, allowUnreviewed)) {
+      ethiopic[code] = entry.ethiopicMonths!;
+    }
   }
 
-  return { strings, meta };
+  return { strings, meta, ethiopic };
 }
 
 /** Surfaced to admins, the way the holiday config warnings are. */
@@ -204,6 +262,10 @@ export function languageWarnings(): string[] {
     if (count === 0) {
       warnings.push(
         `${entry.name} (${code}) has no translated text yet and is not offered. ${entry.note ?? 'It needs a translator.'}`,
+      );
+    } else if (entry.reviewed === true && entry.ethiopicMonths && entry.ethiopicMonthsReviewed !== true) {
+      warnings.push(
+        `${entry.name} (${code}) is reviewed, but its Ethiopian month names are not, so it shows Gregorian dates. Check the month names and set "ethiopicMonthsReviewed": true.`,
       );
     } else if (entry.reviewed !== true) {
       warnings.push(

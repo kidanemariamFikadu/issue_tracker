@@ -9,8 +9,11 @@ import {
   parseAcceptLanguage,
   resetLanguageCache,
   selectLanguage,
+  isOfferableInProduction,
+  showsEthiopicDatesInProduction,
   stringTable,
 } from './languages.js';
+import { env } from '../env.js';
 
 /** FR-12.12 / GAP-17 - the module's languages. */
 
@@ -145,6 +148,46 @@ describe('stringTable', () => {
     const { meta } = stringTable(false);
     expect(meta.sid?.nativeName).toBe('Sidaamu Afoo');
     expect(meta.am?.nativeName).toBe('አማርኛ');
+  });
+});
+
+describe('reporting the production state (Q17)', () => {
+  /**
+   * The admin status screen must answer for production wherever it is read
+   * from. `isOfferable` answers for the current process, which in development
+   * lets every draft through — reporting that as the live state told an admin
+   * a language was switched on when it was not.
+   */
+  it('reports unreviewed drafts as not live, even in development', () => {
+    expect(env.isProduction).toBe(false);
+
+    for (const entry of availableLanguages()) {
+      if (entry.code === 'en') {
+        expect(isOfferableInProduction('en')).toBe(true);
+        continue;
+      }
+      // Everything else currently ships unreviewed.
+      expect(entry.reviewed).toBe(false);
+      expect(isOfferableInProduction(entry.code), `${entry.code} should not be live`).toBe(false);
+      // ...while the local process still allows a preview.
+      if (Object.keys(entry.strings ?? {}).length > 0) {
+        expect(isOfferable(entry.code, true)).toBe(true);
+      }
+    }
+  });
+
+  it('needs both reviews before Ethiopian dates count as live', () => {
+    for (const code of ['am', 'ti']) {
+      expect(showsEthiopicDatesInProduction(code), `${code} dates`).toBe(false);
+    }
+    // And never for a language that does not use the calendar at all.
+    expect(showsEthiopicDatesInProduction('om')).toBe(false);
+    expect(showsEthiopicDatesInProduction('en')).toBe(false);
+  });
+
+  it('ships month names only for languages cleared for them', () => {
+    // Development clears the drafts, so the names are shipped for preview.
+    expect(Object.keys(stringTable(true).ethiopic).sort()).toEqual(['am', 'ti']);
   });
 });
 

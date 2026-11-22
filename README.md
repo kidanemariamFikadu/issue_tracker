@@ -114,6 +114,7 @@ be unit-tested without a database:
 | `integrations.ts` | FR-12.1/12.2 — module keys, secret encryption, identity tokens |
 | `webhooks.ts` | FR-12.10 — outbound events, signing and the retry schedule |
 | `languages.ts` | FR-12.12 — module language selection and the review gate |
+| `ethiopic.ts` | Q17 — the Gregorian to Ethiopian calendar conversion |
 
 ## Scripts
 
@@ -395,7 +396,21 @@ https://tracker.example.com/api/embed/module?key=pk_…&lang=am&preview=1
 
 After correcting the text in `docs/translations/module-strings-draft.json`, set
 that language's `"reviewed": true` and it starts being offered. `GET
-/api/admin/module-languages` shows the current state of each one.
+/api/admin/module-languages` shows the current state of each one — and answers
+for production wherever you read it from, so a staging box does not report a
+language as live when it is not.
+
+**Ethiopian dates (Q17).** Amharic and Tigrinya show Ethiopian dates —
+`ኅዳር 13, 2019` rather than `22/11/2026` — and every other language keeps the
+Gregorian calendar. The conversion handles leap years and Pagume, the
+thirteenth month of five days, six in a leap year.
+
+This needs **two** reviews, not one. The month names are drafts like the rest,
+and the Tigrinya spellings in particular vary by source, so a language shows
+Ethiopian dates only once both `"reviewed"` and `"ethiopicMonthsReviewed"` are
+true. Until then it shows Gregorian dates, which are at least unambiguous.
+Someone who checked the buttons has not necessarily checked that Hedar is
+spelled the way their readers spell it.
 
 Sidamo is wired in but has no text: no trustworthy draft existed, and inventing
 one is worse than showing English. It needs a translator.
@@ -472,8 +487,6 @@ Tracked against the PRD rather than pretending it is all finished.
   PRD Q16 asks for the reviewers and a date; Sidamo needs a translator.
 - **Q13 — blocked on the Lersha teams.** Each Lersha app has to sign identity
   tokens on its backend and receive the webhooks.
-- **Q17 — Ethiopian calendar.** Whether Amharic and Tigrinya dates should use the
-  Ethiopian calendar rather than the Gregorian one.
 
 One thing that needs a person, not a commit: the movable public holidays in
 `server/config/holidays.json` ship marked `"verified": false`. Orthodox Easter is

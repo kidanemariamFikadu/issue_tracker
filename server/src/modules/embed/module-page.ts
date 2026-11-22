@@ -10,6 +10,8 @@
  * Written as one self-contained document on purpose: it is embedded in someone
  * else's page, so it must not reach out for scripts, styles or fonts.
  */
+import { ETHIOPIC_PAGE_SCRIPT } from '../../domain/ethiopic.js';
+
 export function renderModulePage(options: {
   publicKey: string;
   apiBase: string;
@@ -18,8 +20,10 @@ export function renderModulePage(options: {
   /** Every offerable language's strings, English-filled so nothing is blank. */
   strings: Record<string, Record<string, string>>;
   meta: Record<string, { name: string; nativeName: string; reviewed: boolean }>;
+  /** Q17 - month names per language, only where Ethiopian dates are cleared. */
+  ethiopic: Record<string, string[]>;
 }): string {
-  const { publicKey, apiBase, language, strings, meta } = options;
+  const { publicKey, apiBase, language, strings, meta, ethiopic } = options;
 
   return `<!doctype html>
 <html lang="${language}">
@@ -183,6 +187,32 @@ export function renderModulePage(options: {
     return lang === 'sid' ? 'en' : lang;
   }
 
+  /* --- Q17 Ethiopian dates ---------------------------------------------- */
+
+  var ETHIOPIC = ${JSON.stringify(ethiopic)};
+
+${ETHIOPIC_PAGE_SCRIPT.split('\n')
+  .map((line) => `  ${line}`)
+  .join('\n')}
+
+  /**
+   * Q17 - Amharic and Tigrinya show Ethiopian dates, but only once both the
+   * interface text and the month names have been reviewed. The server puts a
+   * language in ETHIOPIC only when both were true, so an absent entry here
+   * means "keep Gregorian" without this needing to know why.
+   */
+  function ethiopicDate(iso) {
+    var months = ETHIOPIC[lang];
+    if (!months) return null;
+    try {
+      var e = toEthiopic(new Date(iso));
+      var name = months[e.month - 1];
+      return name ? name + ' ' + e.day + ', ' + e.year : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
   /**
    * FR-12.12 - server messages are mapped to translated text by type, so an end
    * user never reads an untranslated technical string. The server's own
@@ -229,6 +259,10 @@ export function renderModulePage(options: {
   function when(iso) {
     // FR-12.12 - in the chosen language where the device supports it; the
     // catch covers a runtime that does not know the tag.
+    // Q17 - an Ethiopian date when the language is cleared for one.
+    var ethiopian = ethiopicDate(iso);
+    if (ethiopian) return ethiopian;
+
     try { return new Date(iso).toLocaleDateString(localeFor()); } catch (e) {
       try { return new Date(iso).toLocaleDateString(); } catch (e2) { return ''; }
     }

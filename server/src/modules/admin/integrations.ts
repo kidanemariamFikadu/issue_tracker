@@ -12,7 +12,12 @@ import {
   generateSecretKey,
   normaliseOrigin,
 } from '../../domain/integrations.js';
-import { availableLanguages, isOfferable, languageWarnings } from '../../domain/languages.js';
+import {
+  availableLanguages,
+  isOfferableInProduction,
+  languageWarnings,
+  showsEthiopicDatesInProduction,
+} from '../../domain/languages.js';
 
 /**
  * FR-12.1 - registering an application for the embedded reporting module, and
@@ -336,8 +341,16 @@ integrationsRouter.get(
         nativeName: entry.nativeName,
         reviewed: entry.reviewed,
         strings: Object.keys(entry.strings ?? {}).length,
-        // What a real user would get in production right now.
-        offeredInProduction: isOfferable(entry.code, false),
+        /**
+         * Deliberately not `isOfferable`, which answers for the current
+         * process and so reports every draft as live on a development box.
+         * This is the production answer wherever it is read from.
+         */
+        offeredInProduction: isOfferableInProduction(entry.code),
+        // Q17 - needs the interface text and the month names both reviewed.
+        ethiopicDatesInProduction: showsEthiopicDatesInProduction(entry.code),
+        ethiopicMonths: entry.ethiopicMonths?.length ?? 0,
+        ethiopicMonthsReviewed: entry.ethiopicMonthsReviewed === true,
         note: entry.note ?? null,
       })),
       warnings: languageWarnings(),

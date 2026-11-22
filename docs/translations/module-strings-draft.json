@@ -1,5 +1,5 @@
 {
-  "note": "Q15 - DRAFT translations of the embedded reporting module, for native-speaker review. The module does not use this file yet: it still renders in English only (GAP-17 in PRD v1.4). English is the source text. Placeholders in braces ({name}, {mb}, {date}) must be kept exactly. Every non-English block is a machine draft (reviewed: false) until a native speaker has checked it, ideally on a phone; after corrections, set reviewed to true. Sidamo is not drafted and needs a translator.",
+  "note": "Q15 - DRAFT translations of the embedded reporting module, for native-speaker review. The module does not use this file yet: it still renders in English only (GAP-17 in PRD v1.4). English is the source text. Placeholders in braces ({name}, {mb}, {date}) must be kept exactly. Every non-English block is a machine draft (reviewed: false) until a native speaker has checked it, ideally on a phone; after corrections, set reviewed to true. Sidamo is not drafted and needs a translator. Q17: Amharic and Tigrinya also carry ethiopicMonths, the thirteen Ethiopian month names used when those languages show dates. They are drafts like the rest: the Tigrinya spellings in particular vary by source. Ethiopian dates stay switched off for a language until BOTH \"reviewed\" and \"ethiopicMonthsReviewed\" are true — until then that language shows Gregorian dates, so an unchecked month name never reaches a user. The thirteenth entry is Pagume, which has 5 days, or 6 in a leap year.",
   "languages": {
     "en": {
       "name": "English",
@@ -103,7 +103,23 @@
         "errorSession": "ክፍለ ጊዜዎ አብቅቷል። እባክዎ ይህን ቅጽ ይዝጉ እና ከመተግበሪያው እንደገና ይክፈቱት።",
         "errorNotFound": "ያንን ሪፖርት ማግኘት አልቻልንም።",
         "errorRejected": "ያስገቡትን መቀበል አልቻልንም። እባክዎ የጻፉትን እና ፋይሎችዎን አረጋግጠው እንደገና ይሞክሩ።"
-      }
+      },
+      "ethiopicMonths": [
+        "መስከረም",
+        "ጥቅምት",
+        "ኅዳር",
+        "ታኅሣሥ",
+        "ጥር",
+        "የካቲት",
+        "መጋቢት",
+        "ሚያዝያ",
+        "ግንቦት",
+        "ሰኔ",
+        "ሐምሌ",
+        "ነሐሴ",
+        "ጳጉሜ"
+      ],
+      "ethiopicMonthsReviewed": false
     },
     "om": {
       "name": "Afaan Oromo",
@@ -207,7 +223,23 @@
         "errorSession": "ግዜ ምእታውኩም ተወዲኡ። በጃኹም ነዚ ቅጥዒ ዕጸውዎ እሞ ካብቲ ኣፕ እንደገና ክፈትዎ።",
         "errorNotFound": "ነቲ ጸብጻብ ክንረኽቦ ኣይከኣልናን።",
         "errorRejected": "ዘእተኹምዎ ክንቅበሎ ኣይከኣልናን። በጃኹም ዝጸሓፍኩምዎን ፋይላትኩምን ኣረጋጊጽኩም ደጊምኩም ፈትኑ።"
-      }
+      },
+      "ethiopicMonths": [
+        "መስከረም",
+        "ጥቅምቲ",
+        "ሕዳር",
+        "ታሕሳስ",
+        "ጥሪ",
+        "ለካቲት",
+        "መጋቢት",
+        "ሚያዝያ",
+        "ግንቦት",
+        "ሰነ",
+        "ሓምለ",
+        "ነሓሰ",
+        "ጳጉሜን"
+      ],
+      "ethiopicMonthsReviewed": false
     },
     "so": {
       "name": "Somali",

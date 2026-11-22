@@ -16,7 +16,8 @@ drafts in `docs/translations/module-strings-draft.json` are machine output
 marked `reviewed: false`, and Sidamo is empty. A language stays English in
 production until a native speaker checks it and sets `reviewed: true`; append
 `?lang=<code>&preview=1` to the module URL to review one on a phone. Never fill
-Sidamo with machine output. Still open: Q13, Q16, Q17.
+Sidamo with machine output. Q17 is answered: Amharic and Tigrinya show Ethiopian dates, behind a second
+review of the month names (`ethiopicMonthsReviewed`). Still open: Q13, Q16.
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update
@@ -40,6 +41,7 @@ Business rules belong in `server/src/domain/`, not in route handlers:
 - `integrations.ts` — the only key handling and identity-token verification (FR-12)
 - `webhooks.ts` — the only outbound event signing and retry policy (FR-12.10)
 - `languages.ts` — the only language selection and review gate (FR-12.12)
+- `ethiopic.ts` — the only Gregorian to Ethiopian calendar conversion (Q17)
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
 has unit tests beside it; a rule change should start with the test.
@@ -93,6 +95,8 @@ has unit tests beside it; a rule change should start with the test.
   (FR-12.12). `isOfferable` is the gate; `?preview=1` is the only way past it,
   so a reviewer can check a draft on a phone. Do not widen that, and do not
   write translations yourself — a wrong word reaches a farmer, not a developer.
+  Ethiopian month names are gated separately (`ethiopicMonthsReviewed`): a
+  reviewer who checked the buttons has not necessarily checked the calendar.
 - **An external reporter's email and phone are for developers and admins only**
   (FR-12.11). Issues leave the API through `shapeIssue`, which strips them;
   route them through it rather than selecting the fields by hand.
