@@ -7,12 +7,12 @@ import { useAuth } from '../auth/AuthContext';
 import {
   Alert,
   Button,
-  Card,
   PriorityBadge,
   Spinner,
   StatusBadge,
   inputClass,
 } from '../components/ui';
+import { Page, Panel, focusRing } from '../components/design';
 import { AttachmentList } from '../components/AttachmentList';
 import { CommentThread } from '../components/CommentThread';
 import { IssueHistory } from '../components/IssueHistory';
@@ -95,21 +95,21 @@ export function IssueDetailPage() {
   const issue = issueQuery.data!;
 
   return (
-    <div className="space-y-4">
+    <Page>
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 max-w-3xl">
           <div className="flex items-center gap-2">
-            <Link to="/issues" className="text-sm text-slate-500 hover:underline">
+            <Link to="/issues" className={`rounded text-sm text-slate-500 hover:underline ${focusRing}`}>
               Issues
             </Link>
             <span className="text-slate-300">/</span>
-            <span className="font-mono text-sm font-semibold text-brand-700">
+            <span className="font-mono text-sm font-semibold text-slate-500">
               {issue.issueNumber}
             </span>
           </div>
-          <h1 className="mt-1 text-xl font-semibold text-slate-900">{issue.issue}</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className="mt-2 text-3xl font-bold leading-[1.1] tracking-tight sm:text-[2.25rem]">{issue.issue}</h1>
+          <p className="mt-3 text-[15px] text-slate-500">
             {issue.application.name} · reported by{' '}
             {issue.creator?.name ?? issue.externalReporter?.name ?? 'Unknown'}
             {issue.source === 'embed' && ' from inside the app'}{' '}
@@ -119,7 +119,7 @@ export function IssueDetailPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <StatusBadge status={issue.status} />
           <PriorityBadge priority={issue.priority} />
           {can('issue.follow') && (
@@ -199,31 +199,31 @@ export function IssueDetailPage() {
         </Alert>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-5 lg:grid-cols-3">
         {/* The record and the thread */}
-        <div className="space-y-4 lg:col-span-2">
-          <Card title="Details">
+        <div className="space-y-5 lg:col-span-2">
+          <Panel title="Details">
             <dl className="space-y-4 text-sm">
               <div>
-                <dt className="font-medium text-slate-800">What happened</dt>
+                <dt className="font-semibold">What happened</dt>
                 <dd className="mt-1 whitespace-pre-wrap text-slate-700">{issue.description}</dd>
               </div>
               <div>
-                <dt className="font-medium text-slate-800">Steps to reproduce</dt>
+                <dt className="font-semibold">Steps to reproduce</dt>
                 <dd className="mt-1 whitespace-pre-wrap text-slate-700">
                   {issue.stepsToReproduce}
                 </dd>
               </div>
               <div>
-                <dt className="font-medium text-slate-800">Expected and actual result</dt>
+                <dt className="font-semibold">Expected and actual result</dt>
                 <dd className="mt-1 whitespace-pre-wrap text-slate-700">{issue.expectedActual}</dd>
               </div>
             </dl>
-          </Card>
+          </Panel>
 
           {/* FR-12.6 / FR-12.11 - what the app sent, and who reported it. */}
           {issue.source === 'embed' && (
-            <Card title="Reported from the app">
+            <Panel title="Reported from the app">
               <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                 <Detail label="Reporter" value={issue.externalReporter?.name ?? 'Unknown'} />
                 {issue.externalReporter?.externalUserId && (
@@ -270,28 +270,28 @@ export function IssueDetailPage() {
               <p className="mt-3 text-xs text-slate-500">
                 The app sent this automatically. The reporter cannot edit it.
               </p>
-            </Card>
+            </Panel>
           )}
 
           {issue.attachments.length > 0 && (
-            <Card title={`Attachments (${issue.attachments.length})`}>
+            <Panel title={`Attachments (${issue.attachments.length})`}>
               <AttachmentList attachments={issue.attachments} />
-            </Card>
+            </Panel>
           )}
 
-          <Card title="Comments">
+          <Panel title="Comments">
             <CommentThread issueId={issue.id} isModuleFiled={issue.source === 'embed'} />
-          </Card>
+          </Panel>
 
           {/* NFR-5 - the change history. */}
-          <Card title="History">
+          <Panel title="History">
             <IssueHistory issueId={issue.id} />
-          </Card>
+          </Panel>
         </div>
 
         {/* Triage, assignment and the status actions */}
-        <div className="space-y-4">
-          <Card title="Status">
+        <div className="space-y-5">
+          <Panel title="Status">
             <div className="space-y-3">
               <dl className="space-y-2 text-sm">
                 <Row label="Status" value={<StatusBadge status={issue.status} />} />
@@ -325,8 +325,8 @@ export function IssueDetailPage() {
 
               {/* FR-2.5 - only the transitions the server says this viewer may make. */}
               {issue.availableTransitions.length > 0 && (
-                <div className="space-y-2 border-t border-slate-100 pt-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                <div className="space-y-2 border-t border-[#E3E8EB] pt-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                     Move this issue
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -345,7 +345,7 @@ export function IssueDetailPage() {
                 </div>
               )}
             </div>
-          </Card>
+          </Panel>
 
           {/* FR-2.1, FR-2.2, FR-2.6 - developer and admin controls. */}
           {(can('issue.triage') || can('issue.assign')) && !issue.isDeleted && (
@@ -354,7 +354,7 @@ export function IssueDetailPage() {
 
           {/* FR-8.5 - deletion is an admin action, and reversible. */}
           {can('issue.delete') && !issue.isDeleted && (
-            <Card title="Delete this issue">
+            <Panel title="Delete this issue">
               <p className="text-sm text-slate-600">
                 It disappears from lists, counts, search and reports, and the deletion is
                 recorded in the history. An administrator can restore it afterwards, and its
@@ -377,37 +377,37 @@ export function IssueDetailPage() {
               >
                 {remove.isPending ? 'Deleting…' : 'Delete issue'}
               </Button>
-            </Card>
+            </Panel>
           )}
 
           {/* FR-1.5 - the reporter can edit their own issue while it is open. */}
           {issue.isCreator &&
             (issue.status === 'open' || issue.status === 'in_progress') &&
             session && (
-              <Card title="Your report">
+              <Panel title="Your report">
                 <p className="text-sm text-slate-600">
                   You reported this, so you can still correct the details or add files while it is{' '}
                   {STATUS_LABELS[issue.status].toLowerCase()}.
                 </p>
                 <Link
                   to={`/issues/${issue.id}?edit=1`}
-                  className="mt-3 inline-flex items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className={`mt-3 inline-flex items-center rounded-full border border-[#E3E8EB] bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 hover:border-slate-300 hover:text-slate-900 ${focusRing}`}
                 >
                   Edit this issue
                 </Link>
-              </Card>
+              </Panel>
             )}
         </div>
       </div>
-    </div>
+    </Page>
   );
 }
 
 function Detail({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
-      <dd className="mt-0.5 text-slate-800">{value}</dd>
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="mt-0.5 font-semibold">{value}</dd>
     </div>
   );
 }
@@ -416,7 +416,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3">
       <dt className="text-slate-500">{label}</dt>
-      <dd className="text-right font-medium text-slate-800">{value}</dd>
+      <dd className="text-right font-semibold">{value}</dd>
     </div>
   );
 }
@@ -459,7 +459,7 @@ function StatusAction({
           onSubmit(reason);
           setAsking(false);
         }}
-        className="w-full space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2"
+        className="w-full space-y-2 rounded-xl border border-[#E3E8EB] bg-slate-50 p-3"
       >
         <label className="block text-xs font-medium text-slate-600">
           Why is this being closed?

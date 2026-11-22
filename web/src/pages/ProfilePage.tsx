@@ -6,6 +6,7 @@ import { ApiError, api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
 import { Alert, Button, Card, Field, inputClass } from '../components/ui';
 import { Avatar } from '../components/Avatar';
+import { Page, PageHeader, focusRing } from '../components/design';
 
 type BrowserSession = {
   id: string;
@@ -79,7 +80,11 @@ export function ProfilePage() {
   });
 
   const saveProfile = useMutation({
-    mutationFn: () => api.patch<unknown>('/auth/profile', { name: name.trim(), email: email.trim() }),
+    mutationFn: () =>
+      api.patch<unknown>('/auth/profile', {
+        name: name.trim(),
+        email: email.trim(),
+      }),
     onSuccess: async () => {
       setProfileMessage('Saved.');
       await refresh();
@@ -136,326 +141,340 @@ export function ProfilePage() {
   const twoFactorOptional = user.role === 'user';
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">My profile and security</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Signed in as {user.email} ·{' '}
-          {user.role === 'admin' ? 'Administrator' : user.role === 'dev' ? 'Developer' : 'Reporter'}
-        </p>
-      </div>
+    <Page>
+      <PageHeader
+        title="My profile and security"
+        subtitle={
+          <>
+            Signed in as {user.email} ·{' '}
+            {user.role === 'admin'
+              ? 'Administrator'
+              : user.role === 'dev'
+                ? 'Developer'
+                : 'Reporter'}
+          </>
+        }
+      />
 
-      {/* FR-10.1 / GAP-13 - the profile photo. */}
-      <Card title="Photo">
-        <div className="flex flex-wrap items-center gap-5">
-          <Avatar
-            name={user.name}
-            userId={user.id}
-            hasPhoto={Boolean(user.profilePhoto)}
-            size="lg"
-            // Re-request after a change, so the new image replaces the cached one.
-            key={user.profilePhoto ?? 'none'}
-          />
+      <div className="max-w-3xl space-y-5">
+        {/* FR-10.1 / GAP-13 - the profile photo. */}
+        <Card title="Photo">
+          <div className="flex flex-wrap items-center gap-5">
+            <Avatar
+              name={user.name}
+              userId={user.id}
+              hasPhoto={Boolean(user.profilePhoto)}
+              size="lg"
+              // Re-request after a change, so the new image replaces the cached one.
+              key={user.profilePhoto ?? 'none'}
+            />
 
-          <div className="min-w-0 flex-1">
-            {photoError && (
-              <div className="mb-2">
-                <Alert tone="error">{photoError}</Alert>
-              </div>
-            )}
-
-            <p className="text-sm text-slate-600">
-              Shown beside your name on issues and comments. PNG, JPG, WebP or GIF, up to 2 MB.
-            </p>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <label
-                className={`inline-flex cursor-pointer items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 ${
-                  uploadPhoto.isPending ? 'pointer-events-none opacity-50' : ''
-                }`}
-              >
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  className="sr-only"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (!file) return;
-                    setPhotoError(null);
-                    uploadPhoto.mutate(file);
-                  }}
-                />
-                {uploadPhoto.isPending
-                  ? 'Uploading…'
-                  : user.profilePhoto
-                    ? 'Change photo'
-                    : 'Upload a photo'}
-              </label>
-
-              {user.profilePhoto && (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  disabled={removePhoto.isPending}
-                  onClick={() => {
-                    setPhotoError(null);
-                    removePhoto.mutate();
-                  }}
-                >
-                  {removePhoto.isPending ? 'Removing…' : 'Remove'}
-                </Button>
+            <div className="min-w-0 flex-1">
+              {photoError && (
+                <div className="mb-2">
+                  <Alert tone="error">{photoError}</Alert>
+                </div>
               )}
+
+              <p className="text-sm text-slate-600">
+                Shown beside your name on issues and comments. PNG, JPG, WebP or GIF, up to 2 MB.
+              </p>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <label
+                  className={`inline-flex cursor-pointer items-center rounded-full border border-[#E3E8EB] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-slate-900 focus-within:ring-offset-1 ${
+                    uploadPhoto.isPending ? 'pointer-events-none opacity-50' : ''
+                  }`}
+                >
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (!file) return;
+                      setPhotoError(null);
+                      uploadPhoto.mutate(file);
+                    }}
+                  />
+                  {uploadPhoto.isPending
+                    ? 'Uploading…'
+                    : user.profilePhoto
+                      ? 'Change photo'
+                      : 'Upload a photo'}
+                </label>
+
+                {user.profilePhoto && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={removePhoto.isPending}
+                    onClick={() => {
+                      setPhotoError(null);
+                      removePhoto.mutate();
+                    }}
+                  >
+                    {removePhoto.isPending ? 'Removing…' : 'Remove'}
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      </Card>
+        </Card>
 
-      <Card title="Details">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setProfileMessage(null);
-            saveProfile.mutate();
-          }}
-          className="space-y-3"
-        >
-          {profileMessage && (
-            <Alert tone={profileMessage === 'Saved.' ? 'success' : 'error'}>{profileMessage}</Alert>
-          )}
-          <Field label="Name" required>
-            <input
-              className={inputClass}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Email address" required>
-            <input
-              type="email"
-              className={inputClass}
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </Field>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={saveProfile.isPending || (name === user.name && email === user.email)}
-          >
-            Save changes
-          </Button>
-        </form>
-      </Card>
-
-      <Card title="Password">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPasswordError(null);
-            setPasswordDone(false);
-            changePassword.mutate();
-          }}
-          className="space-y-3"
-        >
-          {passwordError && <Alert tone="error">{passwordError}</Alert>}
-          {passwordDone && (
-            <Alert tone="success">
-              Your password is updated. Your other browsers have been signed out.
-            </Alert>
-          )}
-          <Field label="Current password" required>
-            <input
-              type="password"
-              className={inputClass}
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              autoComplete="current-password"
-              required
-            />
-          </Field>
-          <Field
-            label="New password"
-            hint="At least 12 characters, with an uppercase letter, a lowercase letter and a digit."
-            required
-          >
-            <input
-              type="password"
-              className={inputClass}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </Field>
-          <Field label="Confirm new password" required>
-            <input
-              type="password"
-              className={inputClass}
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </Field>
-          <Button type="submit" variant="primary" size="sm" disabled={changePassword.isPending}>
-            Change password
-          </Button>
-        </form>
-      </Card>
-
-      {/* NFR-2 - required for admins and developers, optional for reporters. */}
-      <Card title="Two-factor authentication">
-        {user.twoFactorEnabled ? (
-          <div className="space-y-3">
-            <Alert tone="success">Two-factor authentication is on for this account.</Alert>
-            {twoFactorOptional ? (
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => {
-                  if (window.confirm('Turn off two-factor authentication?')) {
-                    disableTwoFactor.mutate();
-                  }
-                }}
-                disabled={disableTwoFactor.isPending}
-              >
-                Turn it off
-              </Button>
-            ) : (
-              <p className="text-sm text-slate-600">
-                Your role requires it, so it cannot be turned off.
-              </p>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-slate-600">
-              {twoFactorOptional
-                ? 'Optional for your role, but worth turning on.'
-                : 'Required for your role.'}
-            </p>
-            <Link
-              to="/two-factor/setup"
-              className="inline-flex items-center rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700"
-            >
-              Set it up
-            </Link>
-          </div>
-        )}
-      </Card>
-
-      <Card title="Browser sessions">
-        <ul className="-mx-4 divide-y divide-slate-100">
-          {(sessions.data?.data ?? []).map((row) => (
-            <li key={row.id} className="flex items-center gap-3 px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-slate-800">
-                  {row.userAgent ?? 'Unknown browser'}
-                  {row.current && (
-                    <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-700">
-                      this browser
-                    </span>
-                  )}
-                </p>
-                <p className="text-xs text-slate-500">
-                  {row.ipAddress ?? 'unknown address'} · last active{' '}
-                  {formatDistanceToNow(new Date(row.lastSeenAt), { addSuffix: true })}
-                </p>
-              </div>
-              {!row.current && (
-                <button
-                  type="button"
-                  onClick={() => revokeSession.mutate(row.id)}
-                  className="shrink-0 rounded px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
-                >
-                  Sign out
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      {/* FR-10.1 / FR-11.1 - personal API tokens. */}
-      <Card title="API tokens">
-        <div className="space-y-4">
-          <p className="text-sm text-slate-600">
-            A token acts as you, with your role. Revoking one takes effect immediately.
-          </p>
-
-          {newToken && (
-            <Alert tone="warning" title="Copy this token now">
-              <code className="mt-1 block break-all rounded bg-white px-2 py-1 font-mono text-xs text-slate-800">
-                {newToken}
-              </code>
-              <p className="mt-1 text-xs">It is not shown again.</p>
-            </Alert>
-          )}
-
+        <Card title="Details">
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              createToken.mutate();
+              setProfileMessage(null);
+              saveProfile.mutate();
             }}
-            className="flex flex-wrap items-end gap-2"
+            className="space-y-3"
           >
-            <label className="min-w-[12rem] flex-1">
-              <span className="mb-1 block text-sm font-medium text-slate-800">Token name</span>
+            {profileMessage && (
+              <Alert tone={profileMessage === 'Saved.' ? 'success' : 'error'}>
+                {profileMessage}
+              </Alert>
+            )}
+            <Field label="Name" required>
               <input
                 className={inputClass}
-                placeholder="Reporting script"
-                value={tokenName}
-                onChange={(event) => setTokenName(event.target.value)}
-                maxLength={60}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
                 required
               />
-            </label>
+            </Field>
+            <Field label="Email address" required>
+              <input
+                type="email"
+                className={inputClass}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </Field>
             <Button
               type="submit"
-              size="sm"
               variant="primary"
-              disabled={createToken.isPending || tokenName.trim().length === 0}
+              size="sm"
+              disabled={saveProfile.isPending || (name === user.name && email === user.email)}
             >
-              Create token
+              Save changes
             </Button>
           </form>
+        </Card>
 
-          {(tokens.data?.data ?? []).length > 0 && (
-            <ul className="-mx-4 divide-y divide-slate-100 border-t border-slate-100">
-              {tokens.data!.data.map((token) => (
-                <li key={token.id} className="flex items-center gap-3 px-4 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-800">{token.name}</p>
-                    <p className="text-xs text-slate-500">
-                      created {format(new Date(token.createdAt), 'd MMM yyyy')} ·{' '}
-                      {token.lastUsedAt
-                        ? `last used ${formatDistanceToNow(new Date(token.lastUsedAt), {
-                            addSuffix: true,
-                          })}`
-                        : 'never used'}
-                    </p>
-                  </div>
+        <Card title="Password">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setPasswordError(null);
+              setPasswordDone(false);
+              changePassword.mutate();
+            }}
+            className="space-y-3"
+          >
+            {passwordError && <Alert tone="error">{passwordError}</Alert>}
+            {passwordDone && (
+              <Alert tone="success">
+                Your password is updated. Your other browsers have been signed out.
+              </Alert>
+            )}
+            <Field label="Current password" required>
+              <input
+                type="password"
+                className={inputClass}
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </Field>
+            <Field
+              label="New password"
+              hint="At least 12 characters, with an uppercase letter, a lowercase letter and a digit."
+              required
+            >
+              <input
+                type="password"
+                className={inputClass}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </Field>
+            <Field label="Confirm new password" required>
+              <input
+                type="password"
+                className={inputClass}
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </Field>
+            <Button type="submit" variant="primary" size="sm" disabled={changePassword.isPending}>
+              Change password
+            </Button>
+          </form>
+        </Card>
+
+        {/* NFR-2 - required for admins and developers, optional for reporters. */}
+        <Card title="Two-factor authentication">
+          {user.twoFactorEnabled ? (
+            <div className="space-y-3">
+              <Alert tone="success">Two-factor authentication is on for this account.</Alert>
+              {twoFactorOptional ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    if (window.confirm('Turn off two-factor authentication?')) {
+                      disableTwoFactor.mutate();
+                    }
+                  }}
+                  disabled={disableTwoFactor.isPending}
+                >
+                  Turn it off
+                </Button>
+              ) : (
+                <p className="text-sm text-slate-600">
+                  Your role requires it, so it cannot be turned off.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-slate-600">
+                {twoFactorOptional
+                  ? 'Optional for your role, but worth turning on.'
+                  : 'Required for your role.'}
+              </p>
+              <Link
+                to="/two-factor/setup"
+                className={`inline-flex items-center rounded-full bg-[#171717] px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 ${focusRing}`}
+              >
+                Set it up
+              </Link>
+            </div>
+          )}
+        </Card>
+
+        <Card title="Browser sessions">
+          <ul className="-mx-5 divide-y divide-[#E3E8EB]">
+            {(sessions.data?.data ?? []).map((row) => (
+              <li key={row.id} className="flex items-center gap-3 px-5 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-slate-800">
+                    {row.userAgent ?? 'Unknown browser'}
+                    {row.current && (
+                      <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                        this browser
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {row.ipAddress ?? 'unknown address'} · last active{' '}
+                    {formatDistanceToNow(new Date(row.lastSeenAt), {
+                      addSuffix: true,
+                    })}
+                  </p>
+                </div>
+                {!row.current && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm(`Revoke "${token.name}"? This cannot be undone.`)) {
-                        revokeToken.mutate(token.id);
-                      }
-                    }}
-                    className="shrink-0 rounded px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                    onClick={() => revokeSession.mutate(row.id)}
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 ${focusRing}`}
                   >
-                    Revoke
+                    Sign out
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Card>
-    </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        {/* FR-10.1 / FR-11.1 - personal API tokens. */}
+        <Card title="API tokens">
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              A token acts as you, with your role. Revoking one takes effect immediately.
+            </p>
+
+            {newToken && (
+              <Alert tone="warning" title="Copy this token now">
+                <code className="mt-1 block break-all rounded bg-white px-2 py-1 font-mono text-xs text-slate-800">
+                  {newToken}
+                </code>
+                <p className="mt-1 text-xs">It is not shown again.</p>
+              </Alert>
+            )}
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                createToken.mutate();
+              }}
+              className="flex flex-wrap items-end gap-2"
+            >
+              <label className="min-w-[12rem] flex-1">
+                <span className="mb-1.5 block text-sm font-semibold text-[#171717]">
+                  Token name
+                </span>
+                <input
+                  className={inputClass}
+                  placeholder="Reporting script"
+                  value={tokenName}
+                  onChange={(event) => setTokenName(event.target.value)}
+                  maxLength={60}
+                  required
+                />
+              </label>
+              <Button
+                type="submit"
+                size="sm"
+                variant="primary"
+                disabled={createToken.isPending || tokenName.trim().length === 0}
+              >
+                Create token
+              </Button>
+            </form>
+
+            {(tokens.data?.data ?? []).length > 0 && (
+              <ul className="-mx-5 divide-y divide-[#E3E8EB] border-t border-[#E3E8EB]">
+                {tokens.data!.data.map((token) => (
+                  <li key={token.id} className="flex items-center gap-3 px-5 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-slate-800">{token.name}</p>
+                      <p className="text-xs text-slate-500">
+                        created {format(new Date(token.createdAt), 'd MMM yyyy')} ·{' '}
+                        {token.lastUsedAt
+                          ? `last used ${formatDistanceToNow(new Date(token.lastUsedAt), {
+                              addSuffix: true,
+                            })}`
+                          : 'never used'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Revoke "${token.name}"? This cannot be undone.`)) {
+                          revokeToken.mutate(token.id);
+                        }
+                      }}
+                      className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 ${focusRing}`}
+                    >
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Card>
+      </div>
+    </Page>
   );
 }

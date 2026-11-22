@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
+import clsx from 'clsx';
 import { Alert, Button, inputClass } from './ui';
+import { fieldLabel, focusRing } from './design';
 import type { BulkResult, Category, NamedRef, Priority, IssueStatus } from '../lib/types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
 
@@ -83,7 +85,7 @@ export function BulkTriageBar({
   const nothingChosen = !priority && !categoryId && !status && !assignedTo;
 
   return (
-    <div className="sticky bottom-4 z-10 rounded-lg border border-brand-300 bg-white p-3 shadow-lg">
+    <div className="sticky bottom-4 z-10 rounded-[18px] border border-[#E3E8EB] bg-white p-4 shadow-lg">
       <div className="flex flex-wrap items-end gap-3">
         <div className="mr-1">
           <p className="text-sm font-semibold text-slate-900">
@@ -96,14 +98,14 @@ export function BulkTriageBar({
               setError(null);
               onClear();
             }}
-            className="text-xs text-slate-500 hover:underline"
+            className={clsx('rounded text-xs text-slate-500 hover:underline', focusRing)}
           >
             Clear selection
           </button>
         </div>
 
         <label className="min-w-[8rem]">
-          <span className="mb-1 block text-xs font-medium text-slate-600">Priority</span>
+          <span className={fieldLabel}>Priority</span>
           <select
             className={inputClass}
             value={priority}
@@ -119,7 +121,7 @@ export function BulkTriageBar({
         </label>
 
         <label className="min-w-[9rem]">
-          <span className="mb-1 block text-xs font-medium text-slate-600">Category</span>
+          <span className={fieldLabel}>Category</span>
           <select
             className={inputClass}
             value={categoryId}
@@ -138,7 +140,7 @@ export function BulkTriageBar({
         </label>
 
         <label className="min-w-[9rem]">
-          <span className="mb-1 block text-xs font-medium text-slate-600">Status</span>
+          <span className={fieldLabel}>Status</span>
           <select
             className={inputClass}
             value={status}
@@ -155,7 +157,7 @@ export function BulkTriageBar({
 
         {status === 'closed' && (
           <label className="min-w-[9rem]">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Close reason</span>
+            <span className={fieldLabel}>Close reason</span>
             <select
               className={inputClass}
               value={closeReason}
@@ -171,7 +173,7 @@ export function BulkTriageBar({
         {/* FR-2.2 - assignment inside a bulk change is still admin-only. */}
         {can('issue.assign') && (
           <label className="min-w-[10rem]">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Assignee</span>
+            <span className={fieldLabel}>Assignee</span>
             <select
               className={inputClass}
               value={assignedTo}

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
 import { Alert, Button, Field, Spinner, inputClass } from '../components/ui';
+import { card } from '../components/design';
 import type { Session } from '../lib/types';
 
 type InviteInfo = {
@@ -13,6 +14,9 @@ type InviteInfo = {
   role: 'user' | 'dev' | 'admin';
   twoFactorRequired: boolean;
 };
+
+const shell = 'flex min-h-screen items-center justify-center bg-[#F7F8F9] px-4 py-10 text-[#171717]';
+const typeface = { fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif" };
 
 /**
  * Chapter 2 - the user sets their own password from the invite link, which also
@@ -62,7 +66,7 @@ export function InvitePage() {
 
   if (invite.isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className={shell} style={typeface}>
         <Spinner label="Checking your link" />
       </div>
     );
@@ -70,7 +74,7 @@ export function InvitePage() {
 
   if (invite.isError) {
     return (
-      <div className="flex min-h-screen items-center justify-center px-4">
+      <div className={shell} style={typeface}>
         <div className="w-full max-w-sm space-y-4">
           <Alert tone="error" title="This link cannot be used">
             {invite.error instanceof ApiError
@@ -89,10 +93,10 @@ export function InvitePage() {
   const isReset = info.purpose === 'password_reset';
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+    <div className={shell} style={typeface}>
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <h1 className="text-xl font-semibold text-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight">
             {isReset ? 'Choose a new password' : `Welcome, ${info.name.split(' ')[0]}`}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -103,10 +107,7 @@ export function InvitePage() {
           <p className="mt-2 text-sm font-medium text-slate-700">{info.email}</p>
         </div>
 
-        <form
-          onSubmit={(event) => void submit(event)}
-          className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
-        >
+        <form onSubmit={(event) => void submit(event)} className={`${card} space-y-4 p-7`}>
           {error && <Alert tone="error">{error}</Alert>}
 
           <Field

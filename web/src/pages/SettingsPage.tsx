@@ -13,6 +13,7 @@ import {
   Spinner,
   inputClass,
 } from '../components/ui';
+import { Page, PageHeader, Segmented, focusRing, table } from '../components/design';
 import { AppIntegrationPanel } from '../components/AppIntegrationPanel';
 import type {
   AdminUser,
@@ -37,37 +38,26 @@ export function SettingsPage() {
   const [section, setSection] = useState<Section>('users');
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Settings</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Accounts, the products issues are filed against, the triage taxonomy and the manuals.
-        </p>
-      </div>
+    <Page>
+      <PageHeader
+        title="Settings"
+        subtitle="Accounts, the products issues are filed against, the triage taxonomy and the manuals."
+      />
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-slate-200">
-        {SECTIONS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setSection(item.key)}
-            className={clsx(
-              '-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition',
-              section === item.key
-                ? 'border-brand-600 text-brand-700'
-                : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700',
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+      <div className="overflow-x-auto">
+        <Segmented<Section>
+          label="Settings sections"
+          value={section}
+          options={SECTIONS.map((item) => ({ value: item.key, label: item.label }))}
+          onChange={setSection}
+        />
+      </div>
 
       {section === 'users' && <UsersSection />}
       {section === 'applications' && <ApplicationsSection />}
       {section === 'categories' && <CategoriesSection />}
       {section === 'manuals' && <ManualsSection />}
-    </div>
+    </Page>
   );
 }
 
@@ -126,7 +116,7 @@ function UsersSection() {
           links are handed to the administrator to pass on. */}
       {link && (
         <Alert tone="info" title={link.title}>
-          <code className="mt-1 block break-all rounded bg-white px-2 py-1 font-mono text-xs text-slate-800">
+          <code className="mt-1 block break-all rounded-lg bg-white px-2 py-1 font-mono text-xs text-slate-800">
             {link.url}
           </code>
           <p className="mt-1 text-xs">
@@ -192,54 +182,54 @@ function UsersSection() {
           <div className="table-scroll">
             <table className="w-full min-w-[52rem] text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                  <th className="pb-2 pr-3 font-medium">Name</th>
-                  <th className="pb-2 pr-3 font-medium">Role</th>
-                  <th className="pb-2 pr-3 font-medium">Applications</th>
-                  <th className="pb-2 pr-3 font-medium">2FA</th>
-                  <th className="pb-2 pr-3 font-medium">State</th>
-                  <th className="pb-2 font-medium">Actions</th>
+                <tr className={table.head}>
+                  <th className={table.headCell}>Name</th>
+                  <th className={table.headCell}>Role</th>
+                  <th className={table.headCell}>Applications</th>
+                  <th className={table.headCell}>2FA</th>
+                  <th className={table.headCell}>State</th>
+                  <th className="pb-2 font-semibold">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className={table.body}>
                 {users.data!.data.map((user) => (
-                  <tr key={user.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 pr-3 align-top">
+                  <tr key={user.id} className={table.row}>
+                    <td className="py-3 pr-3 align-top">
                       <span className="block font-medium text-slate-900">{user.name}</span>
                       <span className="block text-xs text-slate-500">{user.email}</span>
                     </td>
-                    <td className="py-2.5 pr-3 align-top text-slate-700">
+                    <td className="py-3 pr-3 align-top text-slate-700">
                       {roleLabel(user.role)}
                     </td>
-                    <td className="max-w-[14rem] py-2.5 pr-3 align-top text-xs text-slate-600">
+                    <td className="max-w-[14rem] py-3 pr-3 align-top text-xs text-slate-600">
                       {user.role === 'user'
                         ? user.applications.map((a) => a.name).join(', ') || (
                             <span className="text-amber-700">none attached</span>
                           )
                         : 'all'}
                     </td>
-                    <td className="py-2.5 pr-3 align-top">
+                    <td className="py-3 pr-3 align-top">
                       {user.twoFactorEnabled ? (
-                        <span className="text-xs font-medium text-emerald-700">on</span>
+                        <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-[#dcfce7] text-[#166534]">on</span>
                       ) : (
-                        <span className="text-xs text-slate-400">off</span>
+                        <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-500">off</span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-3 align-top">
+                    <td className="py-3 pr-3 align-top">
                       {user.status === 'inactive' ? (
-                        <span className="text-xs font-medium text-slate-500">inactive</span>
+                        <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-500">inactive</span>
                       ) : user.pendingInvite ? (
-                        <span className="text-xs font-medium text-amber-700">invite pending</span>
+                        <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-[#ffedd5] text-[#9a3412]">invite pending</span>
                       ) : (
-                        <span className="text-xs font-medium text-emerald-700">active</span>
+                        <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-[#dcfce7] text-[#166534]">active</span>
                       )}
                     </td>
-                    <td className="py-2.5 align-top">
+                    <td className="py-3 align-top">
                       <div className="flex flex-wrap gap-1">
                         <button
                           type="button"
                           onClick={() => setEditing(user)}
-                          className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                          className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                         >
                           Edit
                         </button>
@@ -247,7 +237,7 @@ function UsersSection() {
                           <button
                             type="button"
                             onClick={() => resetPassword.mutate(user)}
-                            className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                            className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                           >
                             Reset password
                           </button>
@@ -265,7 +255,7 @@ function UsersSection() {
                                 setStatus.mutate({ id: user.id, status: next });
                               }
                             }}
-                            className="rounded px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                            className="rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                           >
                             {user.status === 'active' ? 'Deactivate' : 'Reactivate'}
                           </button>
@@ -506,9 +496,10 @@ function ApplicationPicker({
             }
             className={clsx(
               'rounded-full px-3 py-1 text-xs font-medium transition',
+              focusRing,
               active
-                ? 'bg-brand-600 text-white'
-                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+                ? 'bg-[#171717] text-white'
+                : 'border border-[#E3E8EB] bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
             )}
           >
             {application.name}
@@ -559,10 +550,11 @@ function ApplicationsSection() {
                 )
               }
               className={clsx(
-                'rounded-full px-3 py-1.5 text-sm font-medium transition',
+                'rounded-full px-3.5 py-1.5 text-sm font-medium transition',
+                focusRing,
                 registering?.id === application.id
-                  ? 'bg-brand-600 text-white'
-                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+                  ? 'bg-[#171717] text-white'
+                  : 'border border-[#E3E8EB] bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
               )}
             >
               {application.name}
@@ -684,9 +676,9 @@ function NamedListSection<T extends { id: number; name: string; active: boolean 
         ) : (list.data?.data ?? []).length === 0 ? (
           <EmptyState title={`No ${title.toLowerCase()} yet`} />
         ) : (
-          <ul className="-mx-4 divide-y divide-slate-100">
+          <ul className="-mx-5 divide-y divide-[#E3E8EB]">
             {list.data!.data.map((item) => (
-              <li key={item.id} className="flex items-center gap-3 px-4 py-2.5">
+              <li key={item.id} className="flex items-center gap-3 px-5 py-3">
                 {editingId === item.id ? (
                   <form
                     onSubmit={(event) => {
@@ -725,14 +717,14 @@ function NamedListSection<T extends { id: number; name: string; active: boolean 
                         setEditingId(item.id);
                         setEditName(item.name);
                       }}
-                      className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                      className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                     >
                       Rename
                     </button>
                     <button
                       type="button"
                       onClick={() => setActive.mutate({ id: item.id, active: !item.active })}
-                      className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                      className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                     >
                       {item.active ? 'Deactivate' : 'Reactivate'}
                     </button>
@@ -855,9 +847,9 @@ function ManualsSection() {
             Add the reporting guide first — it is the one most people need.
           </EmptyState>
         ) : (
-          <ul className="-mx-4 divide-y divide-slate-100">
+          <ul className="-mx-5 divide-y divide-[#E3E8EB]">
             {items.map((manual, index) => (
-              <li key={manual.id} className="flex items-center gap-3 px-4 py-2.5">
+              <li key={manual.id} className="flex items-center gap-3 px-5 py-3">
                 <span className="w-8 shrink-0 text-xs text-slate-400">#{manual.sequence}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-slate-900">
@@ -871,7 +863,7 @@ function ManualsSection() {
                   onClick={() =>
                     reorder.mutate({ id: manual.id, sequence: Math.max(0, manual.sequence - 1) })
                   }
-                  className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 disabled:opacity-30"
                 >
                   Up
                 </button>
@@ -879,7 +871,7 @@ function ManualsSection() {
                   type="button"
                   disabled={index === items.length - 1}
                   onClick={() => reorder.mutate({ id: manual.id, sequence: manual.sequence + 1 })}
-                  className="rounded px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 disabled:opacity-30"
                 >
                   Down
                 </button>
@@ -888,7 +880,7 @@ function ManualsSection() {
                   onClick={() => {
                     if (window.confirm(`Remove "${manual.title}"?`)) remove.mutate(manual.id);
                   }}
-                  className="rounded px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                 >
                   Remove
                 </button>

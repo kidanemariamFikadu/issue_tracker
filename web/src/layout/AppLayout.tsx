@@ -1,30 +1,186 @@
-import { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { useAuth } from '../auth/AuthContext';
 import { NotificationBell } from './NotificationBell';
 import { Avatar } from '../components/Avatar';
+import { focusRing } from '../components/design';
 import type { Permission } from '../lib/types';
 
-type NavItem = { to: string; label: string; permission?: Permission; end?: boolean };
+type NavItem = {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  permission?: Permission;
+  end?: boolean;
+};
+
+/** One shared stroke style, so the five icons read as a set. */
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {children}
+    </svg>
+  );
+}
 
 const NAV: NavItem[] = [
-  { to: '/', label: 'Dashboard', end: true },
-  { to: '/issues', label: 'Issues' },
-  { to: '/reports', label: 'Reports', permission: 'report.view' },
-  { to: '/settings', label: 'Settings', permission: 'settings.manage' },
-  { to: '/manuals', label: 'Manuals', permission: 'manual.read' },
+  {
+    to: '/',
+    label: 'Dashboard',
+    end: true,
+    icon: (
+      <Icon>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </Icon>
+    ),
+  },
+  {
+    to: '/issues',
+    label: 'Issues',
+    icon: (
+      <Icon>
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="2" fill="currentColor" />
+      </Icon>
+    ),
+  },
+  {
+    to: '/reports',
+    label: 'Reports',
+    permission: 'report.view',
+    icon: (
+      <Icon>
+        <path d="M4 20V11M10 20V4M16 20v-7M2 20h20" />
+      </Icon>
+    ),
+  },
+  {
+    to: '/settings',
+    label: 'Settings',
+    permission: 'settings.manage',
+    icon: (
+      <Icon>
+        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+        <circle cx="16" cy="7" r="2" />
+        <circle cx="8" cy="17" r="2" />
+      </Icon>
+    ),
+  },
+  {
+    to: '/manuals',
+    label: 'Manuals',
+    permission: 'manual.read',
+    icon: (
+      <Icon>
+        <path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z" />
+        <path d="M5 17a3 3 0 0 1 3-3h10" />
+      </Icon>
+    ),
+  },
 ];
 
 const ROLE_LABELS = { admin: 'Administrator', dev: 'Developer', user: 'Reporter' } as const;
 
+/** The product mark and name. Used by the sidebar and the mobile bar. */
+function Brand() {
+  return (
+    <Link
+      to="/"
+      className={clsx('flex items-center gap-2.5 font-bold tracking-tight', focusRing)}
+    >
+      <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-[#171717] text-xs font-bold text-white">
+        IT
+      </span>
+      <span>Issue Tracker</span>
+    </Link>
+  );
+}
+
+/**
+ * The vertical navigation. One component serves the desktop sidebar and the
+ * mobile drawer, so the two can never drift apart.
+ */
+function SideNav({ items, canCreate }: { items: NavItem[]; canCreate: boolean }) {
+  return (
+    <div className="flex h-full flex-col gap-6 p-4">
+      <div className="px-2 pt-1">
+        <Brand />
+      </div>
+
+      {canCreate && (
+        <Link
+          to="/issues/new"
+          className={clsx(
+            'inline-flex items-center justify-center rounded-full bg-[#171717] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#2b2b2b]',
+            focusRing,
+          )}
+        >
+          New issue
+        </Link>
+      )}
+
+      <nav aria-label="Main" className="flex flex-col gap-1">
+        {items.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) =>
+              clsx(
+                'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
+                focusRing,
+                isActive
+                  ? 'bg-[#171717] text-white'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-[#171717]',
+              )
+            }
+          >
+            {item.icon}
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
 export function AppLayout() {
   const { session, can, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const items = NAV.filter((item) => !item.permission || can(item.permission));
   const user = session!.user;
+
+  // Following a link in the drawer should dismiss it.
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  // Escape closes the drawer, as it would any dialog.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
 
   const signOut = async () => {
     await logout();
@@ -32,137 +188,147 @@ export function AppLayout() {
   };
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
-          <Link to="/" className="flex items-center gap-2 font-semibold text-slate-900">
-            <span className="grid h-7 w-7 place-items-center rounded bg-brand-600 text-xs font-bold text-white">
-              IT
-            </span>
-            <span className="hidden sm:inline">Issue Tracker</span>
-          </Link>
+    <div
+      className="min-h-screen bg-[#F7F8F9] text-[#171717] lg:flex"
+      style={{ fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif" }}
+    >
+      {/* The sidebar, from the lg breakpoint up. */}
+      <aside className="hidden w-64 shrink-0 border-r border-[#E3E8EB] bg-white lg:sticky lg:top-0 lg:block lg:h-screen">
+        <SideNav items={items} canCreate={can('issue.create')} />
+      </aside>
 
-          <nav className="ml-2 hidden items-center gap-1 md:flex">
-            {items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  clsx(
-                    'rounded-md px-3 py-1.5 text-sm font-medium transition',
-                    isActive
-                      ? 'bg-brand-50 text-brand-700'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-                  )
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+      {/* Below lg the same navigation becomes a slide-over drawer. */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div
+            className="absolute inset-0 bg-[#171717]/40"
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation"
+            className="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-[#E3E8EB] bg-white shadow-xl"
+          >
+            <SideNav items={items} canCreate={can('issue.create')} />
+          </aside>
+        </div>
+      )}
 
-          <div className="ml-auto flex items-center gap-2">
-            {can('issue.create') && (
-              <Link
-                to="/issues/new"
-                className="hidden rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 sm:inline-flex"
-              >
-                New issue
-              </Link>
-            )}
-
-            {/* FR-5.2 - unread count and a popup of recent notifications. */}
-            <NotificationBell />
-
-            <div className="relative">
+      <div className="min-w-0 flex-1">
+        {/*
+          The utility strip. The sidebar owns navigation, so this holds only
+          what belongs to the person rather than the product: notifications
+          and the account menu. No border — the page title below it should be
+          what the eye lands on, not a bar of chrome.
+        */}
+        <div className="sticky top-0 z-20 bg-[#F7F8F9]/90 backdrop-blur">
+          <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4">
+            <div className="flex items-center gap-2 lg:hidden">
               <button
                 type="button"
-                onClick={() => setMenuOpen((open) => !open)}
-                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100"
-                aria-expanded={menuOpen}
-                aria-haspopup="menu"
+                onClick={() => setDrawerOpen(true)}
+                className={clsx(
+                  'grid h-10 w-10 place-items-center rounded-full border border-[#E3E8EB] bg-white text-slate-600 transition hover:text-[#171717]',
+                  focusRing,
+                )}
+                aria-label="Open navigation"
+                aria-expanded={drawerOpen}
               >
-                <Avatar
-                  name={user.name}
-                  userId={user.id}
-                  hasPhoto={Boolean(user.profilePhoto)}
-                  size="sm"
-                  key={user.profilePhoto ?? 'none'}
-                />
-                <span className="hidden text-left leading-tight lg:block">
-                  <span className="block font-medium text-slate-800">{user.name}</span>
-                  <span className="block text-xs text-slate-500">{ROLE_LABELS[user.role]}</span>
-                </span>
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  aria-hidden
+                >
+                  <path d="M4 7h16M4 12h16M4 17h16" />
+                </svg>
               </button>
+              <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-[#171717] text-xs font-bold text-white">
+                IT
+              </span>
+            </div>
 
-              {menuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-10"
-                    onClick={() => setMenuOpen(false)}
-                    aria-hidden
+            <div className="ml-auto flex items-center gap-2">
+              {/* FR-5.2 - unread count and a popup of recent notifications. */}
+              <NotificationBell />
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((open) => !open)}
+                  className={clsx(
+                    'flex items-center gap-2 rounded-full py-1 pl-1 pr-3 transition hover:bg-white',
+                    focusRing,
+                  )}
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                >
+                  <Avatar
+                    name={user.name}
+                    userId={user.id}
+                    hasPhoto={Boolean(user.profilePhoto)}
+                    size="sm"
+                    key={user.profilePhoto ?? 'none'}
                   />
-                  <div
-                    role="menu"
-                    className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
-                  >
-                    <div className="border-b border-slate-100 px-3 py-2">
-                      <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
-                      <p className="truncate text-xs text-slate-500">{user.email}</p>
+                  <span className="hidden text-left leading-tight sm:block">
+                    <span className="block text-sm font-semibold">{user.name}</span>
+                    <span className="block text-xs text-slate-500">{ROLE_LABELS[user.role]}</span>
+                  </span>
+                </button>
+
+                {menuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setMenuOpen(false)}
+                      aria-hidden
+                    />
+                    <div
+                      role="menu"
+                      className="absolute right-0 z-20 mt-2 w-60 overflow-hidden rounded-[18px] border border-[#E3E8EB] bg-white py-1.5 shadow-lg"
+                    >
+                      <div className="border-b border-[#E3E8EB] px-4 py-2.5">
+                        <p className="truncate text-sm font-semibold">{user.name}</p>
+                        <p className="truncate text-xs text-slate-500">{user.email}</p>
+                      </div>
+                      <Link
+                        to="/profile"
+                        onClick={() => setMenuOpen(false)}
+                        className="block px-4 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-[#171717]"
+                      >
+                        My profile and security
+                      </Link>
+                      <Link
+                        to="/issues?mine=true"
+                        onClick={() => setMenuOpen(false)}
+                        className="block px-4 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-[#171717]"
+                      >
+                        My issues
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => void signOut()}
+                        className="block w-full border-t border-[#E3E8EB] px-4 py-2 text-left text-sm text-slate-600 transition hover:bg-slate-50 hover:text-[#171717]"
+                      >
+                        Sign out
+                      </button>
                     </div>
-                    <Link
-                      to="/profile"
-                      onClick={() => setMenuOpen(false)}
-                      className="block px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      My profile and security
-                    </Link>
-                    <Link
-                      to="/issues?mine=true"
-                      onClick={() => setMenuOpen(false)}
-                      className="block px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      My issues
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => void signOut()}
-                      className="block w-full border-t border-slate-100 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Sign out
-                    </button>
-                  </div>
-                </>
-              )}
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* NFR-4 - the same navigation at mobile widths. */}
-        <nav className="flex gap-1 overflow-x-auto border-t border-slate-100 px-4 py-2 md:hidden">
-          {items.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                clsx(
-                  'whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium',
-                  isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600',
-                )
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-      </header>
-
-      <main className="mx-auto max-w-7xl px-4 py-6">
-        <Outlet />
-      </main>
+        <main className="mx-auto max-w-7xl px-4 pb-10 pt-2">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }
-

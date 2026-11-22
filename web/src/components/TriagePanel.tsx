@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
-import { Button, Card, Field, inputClass } from './ui';
+import { Button, Field, inputClass } from './ui';
+import { Panel } from './design';
 import type { Application, Category, Issue, NamedRef, Priority } from '../lib/types';
 import { PRIORITY_HELP, PRIORITY_LABELS } from '../lib/types';
 
@@ -95,7 +96,7 @@ export function TriagePanel({
   const assignable = issue.status === 'open' || issue.status === 'in_progress';
 
   return (
-    <Card title="Triage">
+    <Panel title="Triage">
       <div className="space-y-4">
         {can('issue.triage') && (
           <>
@@ -160,7 +161,7 @@ export function TriagePanel({
 
         {/* FR-2.2 - assignment is an admin action. */}
         {can('issue.assign') && (
-          <div className="space-y-2 border-t border-slate-100 pt-4">
+          <div className="space-y-2 border-t border-[#E3E8EB] pt-4">
             <Field
               label="Assignee"
               hint={
@@ -198,7 +199,7 @@ export function TriagePanel({
 
         {/* FR-2.6 - close as a duplicate of another issue number. */}
         {can('issue.close.duplicate') && issue.status !== 'closed' && (
-          <div className="border-t border-slate-100 pt-4">
+          <div className="border-t border-[#E3E8EB] pt-4">
             {showDuplicate ? (
               <form
                 onSubmit={(event) => {
@@ -242,6 +243,6 @@ export function TriagePanel({
           </div>
         )}
       </div>
-    </Card>
+    </Panel>
   );
 }

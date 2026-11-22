@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, query } from '../lib/api';
 import { Alert, Button, Card, Field, StatusBadge, inputClass } from '../components/ui';
+import { Page, PageHeader } from '../components/design';
 import { AttachmentPicker } from '../components/AttachmentPicker';
 import type { Application, Category, Issue, IssueStatus } from '../lib/types';
 
@@ -98,167 +99,167 @@ export function IssueCreatePage() {
   const matches = similar.data?.data ?? [];
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Report an issue</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          The more of this you fill in, the sooner someone can act on it.
-        </p>
-      </div>
+    <Page>
+      <PageHeader
+        title="Report an issue"
+        subtitle="The more of this you fill in, the sooner someone can act on it."
+      />
 
-      {error && <Alert tone="error">{error}</Alert>}
+      <div className="max-w-3xl space-y-5">
+        {error && <Alert tone="error">{error}</Alert>}
 
-      <form onSubmit={(event) => void submit(event)} className="space-y-4">
-        <Card>
-          <div className="space-y-4">
-            <Field label="Application" error={fieldErrors.applicationId} required>
-              <select
-                className={inputClass}
-                value={applicationId}
-                onChange={(event) => setApplicationId(event.target.value)}
+        <form onSubmit={(event) => void submit(event)} className="space-y-5">
+          <Card>
+            <div className="space-y-4">
+              <Field label="Application" error={fieldErrors.applicationId} required>
+                <select
+                  className={inputClass}
+                  value={applicationId}
+                  onChange={(event) => setApplicationId(event.target.value)}
+                  required
+                >
+                  <option value="">Choose an application…</option>
+                  {(applications.data?.data ?? [])
+                    .filter((app) => app.active)
+                    .map((app) => (
+                      <option key={app.id} value={app.id}>
+                        {app.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+
+              <Field
+                label="Title"
+                hint="A short summary, 3 to 255 characters."
+                error={fieldErrors.issue}
                 required
               >
-                <option value="">Choose an application…</option>
-                {(applications.data?.data ?? [])
-                  .filter((app) => app.active)
-                  .map((app) => (
-                    <option key={app.id} value={app.id}>
-                      {app.name}
-                    </option>
-                  ))}
-              </select>
-            </Field>
+                <input
+                  type="text"
+                  className={inputClass}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  minLength={3}
+                  maxLength={255}
+                  required
+                />
+              </Field>
 
-            <Field
-              label="Title"
-              hint="A short summary, 3 to 255 characters."
-              error={fieldErrors.issue}
-              required
-            >
-              <input
-                type="text"
-                className={inputClass}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                minLength={3}
-                maxLength={255}
+              {/* FR-1.6 - the similar-issue warning, before the reporter submits. */}
+              {matches.length > 0 && (
+                <Alert tone="warning" title="These open issues look similar">
+                  <p className="mt-0.5 text-xs">
+                    If one of these is the same problem, add a comment there instead of filing a new
+                    issue.
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {matches.map((match) => (
+                      <li key={match.id} className="flex items-center gap-2 text-sm">
+                        <Link
+                          to={`/issues/${match.id}`}
+                          target="_blank"
+                          className="font-mono text-xs font-semibold text-indigo-600 hover:underline"
+                        >
+                          {match.issueNumber}
+                        </Link>
+                        <span className="min-w-0 flex-1 truncate">{match.issue}</span>
+                        <StatusBadge status={match.status} />
+                      </li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
+
+              <Field label="What happened?" error={fieldErrors.description} required>
+                <textarea
+                  className={inputClass}
+                  rows={4}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  placeholder="Describe the problem as you saw it."
+                  minLength={3}
+                  required
+                />
+              </Field>
+
+              <Field
+                label="Steps to reproduce"
+                hint="Number them if you can, so someone else can follow the same path."
+                error={fieldErrors.stepsToReproduce}
                 required
-              />
-            </Field>
-
-            {/* FR-1.6 - the similar-issue warning, before the reporter submits. */}
-            {matches.length > 0 && (
-              <Alert tone="warning" title="These open issues look similar">
-                <p className="mt-0.5 text-xs">
-                  If one of these is the same problem, add a comment there instead of filing a new
-                  issue.
-                </p>
-                <ul className="mt-2 space-y-1">
-                  {matches.map((match) => (
-                    <li key={match.id} className="flex items-center gap-2 text-sm">
-                      <Link
-                        to={`/issues/${match.id}`}
-                        target="_blank"
-                        className="font-mono text-xs font-semibold text-brand-700 hover:underline"
-                      >
-                        {match.issueNumber}
-                      </Link>
-                      <span className="min-w-0 flex-1 truncate">{match.issue}</span>
-                      <StatusBadge status={match.status} />
-                    </li>
-                  ))}
-                </ul>
-              </Alert>
-            )}
-
-            <Field label="What happened?" error={fieldErrors.description} required>
-              <textarea
-                className={inputClass}
-                rows={4}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Describe the problem as you saw it."
-                minLength={3}
-                required
-              />
-            </Field>
-
-            <Field
-              label="Steps to reproduce"
-              hint="Number them if you can, so someone else can follow the same path."
-              error={fieldErrors.stepsToReproduce}
-              required
-            >
-              <textarea
-                className={inputClass}
-                rows={4}
-                value={steps}
-                onChange={(event) => setSteps(event.target.value)}
-                placeholder={'1. Open…\n2. Tap…\n3. The screen shows…'}
-                required
-              />
-            </Field>
-
-            <Field
-              label="Expected and actual result"
-              hint="What should have happened, and what happened instead."
-              error={fieldErrors.expectedActual}
-              required
-            >
-              <textarea
-                className={inputClass}
-                rows={3}
-                value={expectedActual}
-                onChange={(event) => setExpectedActual(event.target.value)}
-                placeholder="Expected: … Actual: …"
-                required
-              />
-            </Field>
-
-            {/* FR-1.1 - an optional category at intake; triage can change it later. */}
-            <Field
-              label="Category (optional)"
-              hint="Leave this alone if you are not sure — triage will set it."
-            >
-              <select
-                className={inputClass}
-                value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
               >
-                <option value="">Not sure</option>
-                {(categories.data?.data ?? [])
-                  .filter((category) => category.active)
-                  .map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-              </select>
-            </Field>
+                <textarea
+                  className={inputClass}
+                  rows={4}
+                  value={steps}
+                  onChange={(event) => setSteps(event.target.value)}
+                  placeholder={'1. Open…\n2. Tap…\n3. The screen shows…'}
+                  required
+                />
+              </Field>
 
-            {/*
+              <Field
+                label="Expected and actual result"
+                hint="What should have happened, and what happened instead."
+                error={fieldErrors.expectedActual}
+                required
+              >
+                <textarea
+                  className={inputClass}
+                  rows={3}
+                  value={expectedActual}
+                  onChange={(event) => setExpectedActual(event.target.value)}
+                  placeholder="Expected: … Actual: …"
+                  required
+                />
+              </Field>
+
+              {/* FR-1.1 - an optional category at intake; triage can change it later. */}
+              <Field
+                label="Category (optional)"
+                hint="Leave this alone if you are not sure — triage will set it."
+              >
+                <select
+                  className={inputClass}
+                  value={categoryId}
+                  onChange={(event) => setCategoryId(event.target.value)}
+                >
+                  <option value="">Not sure</option>
+                  {(categories.data?.data ?? [])
+                    .filter((category) => category.active)
+                    .map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+
+              {/*
               The Lersha agent picker (FR-9.3) was removed in PRD v1.3: end
               users now report from inside their own app through the embedded
               module, which identifies them directly. Agent tags already on
               older issues stay visible on the issue page, read-only.
             */}
+            </div>
+          </Card>
+
+          {/* FR-1.2 - attachments, previewed before submission. */}
+          <Card>
+            <AttachmentPicker files={files} onChange={setFiles} />
+          </Card>
+
+          <div className="flex items-center justify-end gap-2 pb-6">
+            <Button type="button" onClick={() => navigate('/issues')} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy}>
+              {busy ? 'Filing…' : 'File this issue'}
+            </Button>
           </div>
-        </Card>
-
-        {/* FR-1.2 - attachments, previewed before submission. */}
-        <Card>
-          <AttachmentPicker files={files} onChange={setFiles} />
-        </Card>
-
-        <div className="flex items-center justify-end gap-2 pb-6">
-          <Button type="button" onClick={() => navigate('/issues')} disabled={busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? 'Filing…' : 'File this issue'}
-          </Button>
-        </div>
-      </form>
-    </div>
+        </form>
+      </div>
+    </Page>
   );
 }

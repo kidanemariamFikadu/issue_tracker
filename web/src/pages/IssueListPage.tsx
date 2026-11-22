@@ -8,7 +8,6 @@ import { useAuth } from '../auth/AuthContext';
 import {
   Alert,
   Button,
-  Card,
   EmptyState,
   IssueLink,
   PriorityBadge,
@@ -26,6 +25,7 @@ import type {
 } from '../lib/types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
 import { BulkTriageBar } from '../components/BulkTriageBar';
+import { Page, PageHeader, Panel, Pill, fieldLabel, focusRing, table } from '../components/design';
 
 type SortKey = 'issueNumber' | 'issue' | 'status' | 'priority' | 'createdAt' | 'updatedAt';
 
@@ -158,38 +158,32 @@ export function IssueListPage() {
     .length;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">
-            {showingDeleted ? 'Deleted issues' : 'Issues'}
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500">
+    <Page>
+      <PageHeader
+        title={showingDeleted ? 'Deleted issues' : 'Issues'}
+        subtitle={
+          <>
             {issues.data ? `${issues.data.meta.total} matching` : 'Loading…'}
             {showingDeleted && ' · hidden from every other view, and from reports'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* FR-4.5 - admins export the current filtered result set. */}
-          {can('issue.export') && (
-            <a
-              href={`${import.meta.env.VITE_API_URL ?? '/api'}/issues/export${requestQuery}`}
-              className="inline-flex items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Export CSV
-            </a>
-          )}
-          {can('issue.create') && (
-            <Link
-              to="/issues/new"
-              className="inline-flex items-center rounded-md bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-            >
-              New issue
-            </Link>
-          )}
-        </div>
-      </div>
+          </>
+        }
+        actions={
+          <>
+            {/* FR-4.5 - admins export the current filtered result set. */}
+            {can('issue.export') && (
+              <a
+                href={`${import.meta.env.VITE_API_URL ?? '/api'}/issues/export${requestQuery}`}
+                className={clsx(
+                  'inline-flex items-center rounded-full border border-[#E3E8EB] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-900',
+                  focusRing,
+                )}
+              >
+                Export CSV
+              </a>
+            )}
+          </>
+        }
+      />
 
       {/* FR-4.3 - quick toggles. */}
       <div className="flex flex-wrap gap-2">
@@ -226,7 +220,10 @@ export function IssueListPage() {
           <button
             type="button"
             onClick={() => setParams(new URLSearchParams(), { replace: true })}
-            className="rounded-full px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100"
+            className={clsx(
+              'rounded-full px-3.5 py-2 text-sm text-slate-500 transition hover:bg-slate-100 hover:text-slate-900',
+              focusRing,
+            )}
           >
             Clear filters
           </button>
@@ -266,10 +263,10 @@ export function IssueListPage() {
       )}
 
       {/* FR-4.1 / FR-4.2 - search and filters. */}
-      <Card>
+      <Panel>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <label className="lg:col-span-2">
-            <span className="mb-1 block text-xs font-medium text-slate-600">Search</span>
+            <span className={fieldLabel}>Search</span>
             <input
               type="search"
               className={inputClass}
@@ -330,10 +327,10 @@ export function IssueListPage() {
             ]}
           />
         </div>
-      </Card>
+      </Panel>
 
       {/* The list itself. */}
-      <Card className="overflow-hidden">
+      <Panel>
         {issues.isLoading ? (
           <Spinner label="Loading issues" />
         ) : !issues.data || issues.data.data.length === 0 ? (
@@ -342,15 +339,15 @@ export function IssueListPage() {
           </EmptyState>
         ) : (
           <>
-            <div className="table-scroll">
+            <div className={table.wrap}>
               <table className="w-full min-w-[56rem] text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className={table.head}>
                     {canBulk && (
-                      <th className="w-8 pb-2 pr-2">
+                      <th className="w-8 pb-2 pr-2 font-semibold">
                         <input
                           type="checkbox"
-                          className="h-4 w-4 rounded border-slate-300"
+                          className={clsx('h-4 w-4 rounded border-slate-300', focusRing)}
                           checked={allOnPageSelected}
                           onChange={toggleAllOnPage}
                           aria-label="Select every issue on this page"
@@ -358,18 +355,18 @@ export function IssueListPage() {
                       </th>
                     )}
                     {COLUMNS.map((column) => (
-                      <th key={column.label} className="pb-2 pr-3 font-medium">
+                      <th key={column.label} className={table.headCell}>
                         {column.key ? (
                           <button
                             type="button"
                             onClick={() => toggleSort(column.key!)}
-                            className="inline-flex items-center gap-1 hover:text-slate-800"
+                            className={clsx('inline-flex items-center gap-1 uppercase tracking-[0.08em] hover:text-slate-900', focusRing)}
                           >
                             {column.label}
                             <span
                               className={clsx(
                                 'text-[0.6rem]',
-                                sort === column.key ? 'text-brand-600' : 'text-slate-300',
+                                sort === column.key ? 'text-[#171717]' : 'text-slate-300',
                               )}
                             >
                               {sort === column.key ? (direction === 'asc' ? '▲' : '▼') : '▲'}
@@ -380,33 +377,33 @@ export function IssueListPage() {
                         )}
                       </th>
                     ))}
-                    {showingDeleted && <th className="pb-2 font-medium">Restore</th>}
+                    {showingDeleted && <th className="pb-2 font-semibold">Restore</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className={table.body}>
                   {issues.data.data.map((issue) => (
                     <tr
                       key={issue.id}
                       className={clsx(
-                        'hover:bg-slate-50',
-                        selected.includes(issue.id) && 'bg-brand-50/50',
+                        table.row,
+                        selected.includes(issue.id) && 'bg-slate-50',
                       )}
                     >
                       {canBulk && (
-                        <td className="py-2.5 pr-2 align-top">
+                        <td className="py-3 pr-2 align-top">
                           <input
                             type="checkbox"
-                            className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                            className={clsx('mt-0.5 h-4 w-4 rounded border-slate-300', focusRing)}
                             checked={selected.includes(issue.id)}
                             onChange={() => toggleRow(issue.id)}
                             aria-label={`Select ${issue.issueNumber}`}
                           />
                         </td>
                       )}
-                      <td className="py-2.5 pr-3 align-top">
+                      <td className={clsx(table.cell, 'whitespace-nowrap')}>
                         <IssueLink id={issue.id} issueNumber={issue.issueNumber} />
                       </td>
-                      <td className="max-w-sm py-2.5 pr-3 align-top">
+                      <td className={clsx(table.cell, 'max-w-sm')}>
                         <Link to={`/issues/${issue.id}`} className="hover:underline">
                           {issue.issue}
                         </Link>
@@ -418,36 +415,36 @@ export function IssueListPage() {
                           {issue.duplicateOfId && <span className="text-slate-500">duplicate</span>}
                         </span>
                       </td>
-                      <td className="py-2.5 pr-3 align-top text-slate-600">
+                      <td className={clsx(table.cell, 'text-slate-600')}>
                         {issue.application.name}
                       </td>
                       {/* FR-4.2 - staff-filed, or from inside a registered app. */}
-                      <td className="py-2.5 pr-3 align-top">
+                      <td className={clsx(table.cell, 'whitespace-nowrap')}>
                         {issue.source === 'embed' ? (
-                          <span className="inline-flex items-center rounded bg-violet-50 px-1.5 py-0.5 text-xs font-medium text-violet-700 ring-1 ring-inset ring-violet-200">
+                          <span className="inline-flex items-center rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-700 ring-1 ring-inset ring-violet-200">
                             In-app
                           </span>
                         ) : (
                           <span className="text-xs text-slate-400">Staff</span>
                         )}
                       </td>
-                      <td className="py-2.5 pr-3 align-top text-slate-600">
+                      <td className={clsx(table.cell, 'text-slate-600')}>
                         {issue.category?.name ?? <span className="text-slate-400">—</span>}
                       </td>
-                      <td className="py-2.5 pr-3 align-top">
+                      <td className={table.cell}>
                         <PriorityBadge priority={issue.priority} />
                       </td>
-                      <td className="py-2.5 pr-3 align-top">
+                      <td className={table.cell}>
                         <StatusBadge status={issue.status} />
                       </td>
-                      <td className="py-2.5 pr-3 align-top text-slate-600">
+                      <td className={clsx(table.cell, 'text-slate-600')}>
                         {issue.assignee?.name ?? <span className="text-amber-700">Unassigned</span>}
                       </td>
-                      <td className="py-2.5 align-top text-xs text-slate-500">
+                      <td className="whitespace-nowrap py-3 align-top text-xs text-slate-500">
                         {formatDistanceToNow(new Date(issue.createdAt), { addSuffix: true })}
                       </td>
                       {showingDeleted && (
-                        <td className="py-2.5 align-top">
+                        <td className="py-3 align-top">
                           <Button
                             size="sm"
                             onClick={() => restore.mutate(issue.id)}
@@ -464,11 +461,11 @@ export function IssueListPage() {
             </div>
 
             {/* FR-4.4 - pagination with a configurable page size. */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E3E8EB] pt-4">
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <span>Rows per page</span>
                 <select
-                  className="rounded border border-slate-300 px-1.5 py-1 text-xs"
+                  className={clsx('rounded-full border border-[#E3E8EB] bg-white px-2.5 py-1 text-xs', focusRing)}
                   value={perPage}
                   onChange={(event) => update({ perPage: event.target.value, page: '1' })}
                 >
@@ -503,7 +500,7 @@ export function IssueListPage() {
             </div>
           </>
         )}
-      </Card>
+      </Panel>
 
       {/* FR-2.9 - appears only once something is ticked. */}
       {canBulk && selected.length > 0 && (
@@ -514,7 +511,7 @@ export function IssueListPage() {
           onResult={setBulkResult}
         />
       )}
-    </div>
+    </Page>
   );
 }
 
@@ -530,19 +527,9 @@ function Toggle({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={clsx(
-        'rounded-full px-3 py-1.5 text-sm font-medium transition',
-        active
-          ? 'bg-brand-600 text-white'
-          : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-      )}
-    >
+    <Pill onClick={onClick} aria-pressed={active} active={active}>
       {children}
-    </button>
+    </Pill>
   );
 }
 
@@ -559,7 +546,7 @@ function Select({
 }) {
   return (
     <label>
-      <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>
+      <span className={fieldLabel}>{label}</span>
       <select
         className={inputClass}
         value={value}

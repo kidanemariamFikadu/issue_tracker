@@ -7,6 +7,7 @@ import { Alert, Button, EmptyState, Spinner, inputClass } from './ui';
 import { AttachmentPicker } from './AttachmentPicker';
 import { AttachmentList } from './AttachmentList';
 import { Avatar } from './Avatar';
+import { focusRing } from './design';
 import type { Comment } from '../lib/types';
 
 /** FR-3.1 .. FR-3.4 - the comment thread, in chronological order. */
@@ -100,7 +101,7 @@ export function CommentThread({
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="text-sm font-medium text-slate-900">{comment.author?.name ?? comment.externalReporter?.name ?? 'Unknown'}</span>
+                  <span className="text-sm font-semibold">{comment.author?.name ?? comment.externalReporter?.name ?? 'Unknown'}</span>
                   <time
                     className="text-xs text-slate-500"
                     dateTime={comment.createdAt}
@@ -120,15 +121,15 @@ export function CommentThread({
                   {isModuleFiled &&
                     !comment.removed &&
                     (comment.fromExternalReporter ? (
-                      <span className="rounded bg-violet-50 px-1.5 py-0.5 text-xs font-medium text-violet-700">
+                      <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-700">
                         from the reporter
                       </span>
                     ) : comment.visibleToReporter ? (
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-700">
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
                         reporter can see this
                       </span>
                     ) : (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
+                      <span className="rounded-full border border-[#E3E8EB] bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                         internal
                       </span>
                     ))}
@@ -184,7 +185,7 @@ export function CommentThread({
                             setEditingId(comment.id);
                             setEditDraft(comment.comment ?? '');
                           }}
-                          className="font-medium text-slate-500 hover:text-slate-800 hover:underline"
+                          className={`rounded font-medium text-slate-500 hover:text-slate-900 hover:underline ${focusRing}`}
                         >
                           Edit
                         </button>
@@ -195,7 +196,7 @@ export function CommentThread({
                               remove.mutate(comment.id);
                             }
                           }}
-                          className="font-medium text-slate-500 hover:text-red-700 hover:underline"
+                          className={`rounded font-medium text-slate-500 hover:text-red-700 hover:underline ${focusRing}`}
                         >
                           Delete
                         </button>
@@ -217,7 +218,7 @@ export function CommentThread({
             setError(null);
             post.mutate();
           }}
-          className="space-y-2 border-t border-slate-100 pt-4"
+          className="space-y-2 border-t border-[#E3E8EB] pt-4"
         >
           {error && <Alert tone="error">{error}</Alert>}
 
@@ -237,7 +238,7 @@ export function CommentThread({
               <button
                 type="button"
                 onClick={() => setShowFiles((v) => !v)}
-                className="text-xs font-medium text-slate-500 hover:text-slate-800 hover:underline"
+                className={`rounded text-xs font-medium text-slate-500 hover:text-slate-900 hover:underline ${focusRing}`}
               >
                 {showFiles ? 'Hide attachments' : 'Attach files'}
               </button>
@@ -247,7 +248,7 @@ export function CommentThread({
                 <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
                   <input
                     type="checkbox"
-                    className="h-3.5 w-3.5 rounded border-slate-300"
+                    className="h-3.5 w-3.5 rounded border-[#E3E8EB] accent-[#171717]"
                     checked={visibleToReporter}
                     onChange={(event) => setVisibleToReporter(event.target.checked)}
                   />

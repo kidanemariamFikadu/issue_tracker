@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow } from 'date-fns';
+import clsx from 'clsx';
 import { api } from '../lib/api';
+import { C, card, focusRing } from '../components/design';
 import type { Notification } from '../lib/types';
 
 /** FR-5.2 - the header shows an unread count and a popup of recent notifications. */
@@ -41,7 +43,10 @@ export function NotificationBell() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="relative rounded-md p-2 text-slate-600 hover:bg-slate-100"
+        className={clsx(
+          'relative rounded-full p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900',
+          focusRing,
+        )}
         aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
         aria-expanded={open}
       >
@@ -58,38 +63,44 @@ export function NotificationBell() {
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
-          <div className="absolute right-0 z-20 mt-1 w-80 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg sm:w-96">
-            <header className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-              <h3 className="text-sm font-semibold text-slate-900">Notifications</h3>
+          <div
+            className={clsx(card, 'absolute right-0 z-20 mt-2 w-80 overflow-hidden shadow-sm sm:w-96')}
+          >
+            <header className="flex items-center justify-between border-b border-[#E3E8EB] px-4 py-3">
+              <h3 className="text-sm font-bold tracking-tight text-[#171717]">Notifications</h3>
               {unread > 0 && (
                 <button
                   type="button"
                   onClick={() => markAll.mutate()}
                   disabled={markAll.isPending}
-                  className="text-xs font-medium text-brand-700 hover:underline disabled:opacity-50"
+                  className={clsx(
+                    'rounded text-xs font-medium hover:underline disabled:opacity-50',
+                    focusRing,
+                  )}
+                  style={{ color: C.indigo }}
                 >
                   Mark all as read
                 </button>
               )}
             </header>
 
-            <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
+            <ul className="max-h-80 divide-y divide-[#E3E8EB] overflow-y-auto">
               {(data?.recent ?? []).length === 0 && (
-                <li className="px-3 py-6 text-center text-sm text-slate-500">
-                  Nothing here yet.
-                </li>
+                <li className="px-4 py-6 text-center text-sm text-slate-500">Nothing here yet.</li>
               )}
               {(data?.recent ?? []).map((notification) => (
                 <li key={notification.id}>
                   <button
                     type="button"
                     onClick={() => openNotification(notification)}
-                    className={`block w-full px-3 py-2.5 text-left hover:bg-slate-50 ${
-                      notification.readAt ? '' : 'bg-brand-50/40'
-                    }`}
+                    className={clsx(
+                      'block w-full px-4 py-3 text-left transition hover:bg-slate-50/70',
+                      focusRing,
+                      !notification.readAt && 'bg-indigo-50/60',
+                    )}
                   >
                     <p className="text-sm text-slate-800">
-                      <span className="font-mono text-xs font-semibold text-brand-700">
+                      <span className="font-mono text-xs font-semibold" style={{ color: C.indigo }}>
                         {notification.data.issueNumber}
                       </span>{' '}
                       {describe(notification)}
@@ -105,11 +116,12 @@ export function NotificationBell() {
               ))}
             </ul>
 
-            <footer className="border-t border-slate-100 px-3 py-2 text-center">
+            <footer className="border-t border-[#E3E8EB] px-4 py-2.5 text-center">
               <Link
                 to="/notifications"
                 onClick={() => setOpen(false)}
-                className="text-xs font-medium text-brand-700 hover:underline"
+                className={clsx('rounded text-xs font-medium hover:underline', focusRing)}
+                style={{ color: C.indigo }}
               >
                 See all notifications
               </Link>

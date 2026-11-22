@@ -35,7 +35,7 @@ export function AttachmentList({
                 href={urlFor(attachment.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="group block overflow-hidden rounded-md border border-slate-200"
+                className="group block overflow-hidden rounded-xl border border-[#E3E8EB]"
                 title={attachment.originalName}
               >
                 <img
@@ -54,7 +54,7 @@ export function AttachmentList({
       )}
 
       {videos.map((attachment) => (
-        <figure key={attachment.id} className="overflow-hidden rounded-md border border-slate-200">
+        <figure key={attachment.id} className="overflow-hidden rounded-xl border border-[#E3E8EB]">
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
           <video controls preload="metadata" className="w-full bg-black">
             <source src={urlFor(attachment.id)} type={attachment.mimeType} />
@@ -66,10 +66,10 @@ export function AttachmentList({
       ))}
 
       {others.length > 0 && (
-        <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+        <ul className="divide-y divide-[#E3E8EB] rounded-xl border border-[#E3E8EB]">
           {others.map((attachment) => (
             <li key={attachment.id} className="flex items-center gap-3 px-3 py-2">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-slate-100 text-[0.6rem] font-semibold uppercase text-slate-500">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-[0.6rem] font-semibold uppercase text-slate-500">
                 {attachment.originalName.split('.').pop()?.slice(0, 4)}
               </span>
               <span className="min-w-0 flex-1">
@@ -87,7 +87,7 @@ export function AttachmentList({
               ) : (
                 <a
                   href={urlFor(attachment.id)}
-                  className="rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1"
                 >
                   Download
                 </a>

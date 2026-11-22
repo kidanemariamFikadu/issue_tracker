@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, formatBytes } from './ui';
+import { focusRing } from './design';
 
 /**
  * FR-1.2 - up to 10 files: images (PNG, JPG, WebP, GIF), videos (MP4, WebM,
@@ -111,14 +112,14 @@ export function AttachmentPicker({
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between">
-        <span className="text-sm font-medium text-slate-800">{label}</span>
+        <span className="text-sm font-semibold text-[#171717]">{label}</span>
         <span className="text-xs text-slate-500">
           {existingCount + files.length} of {MAX_FILES}
         </span>
       </div>
 
       <label
-        className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center transition hover:border-brand-400 hover:bg-brand-50/40"
+        className="flex cursor-pointer flex-col items-center justify-center rounded-[18px] border border-dashed border-[#E3E8EB] bg-slate-50/60 px-4 py-6 text-center transition hover:border-slate-400 hover:bg-slate-100/60"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
@@ -156,17 +157,17 @@ export function AttachmentPicker({
       )}
 
       {files.length > 0 && (
-        <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+        <ul className="divide-y divide-[#E3E8EB] rounded-xl border border-[#E3E8EB]">
           {files.map((file, index) => (
             <li key={`${file.name}-${file.size}`} className="flex items-center gap-3 px-3 py-2">
               {previews[index] ? (
                 <img
                   src={previews[index]!}
                   alt=""
-                  className="h-10 w-10 shrink-0 rounded object-cover"
+                  className="h-10 w-10 shrink-0 rounded-lg object-cover"
                 />
               ) : (
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded bg-slate-100 text-[0.6rem] font-semibold uppercase text-slate-500">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-[0.6rem] font-semibold uppercase text-slate-500">
                   {file.name.split('.').pop()?.slice(0, 4)}
                 </span>
               )}
@@ -177,7 +178,7 @@ export function AttachmentPicker({
               <button
                 type="button"
                 onClick={() => onChange(files.filter((_, i) => i !== index))}
-                className="rounded px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                className={`rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 ${focusRing}`}
               >
                 Remove
               </button>

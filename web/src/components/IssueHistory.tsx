@@ -75,12 +75,12 @@ export function IssueHistory({ issueId }: { issueId: string }) {
       {items.map((event) => (
         <li key={event.id} className="flex gap-3 text-sm">
           <span
-            className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300"
+            className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-indigo-600"
             aria-hidden
           />
           <div className="min-w-0 flex-1">
             <p className="text-slate-700">
-              <span className="font-medium text-slate-900">
+              <span className="font-semibold text-[#171717]">
                 {/* A null actor is the scheduled job (FR-2.5 auto-close). */}
                 {event.actor?.name ?? 'The system'}
               </span>{' '}

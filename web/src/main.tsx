@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
 import { AuthProvider } from './auth/AuthContext';
 import { ApiError } from './lib/api';
+// The dashboard's typeface, loaded once for every page.
+import '@fontsource-variable/geist';
 import './index.css';
 
 const queryClient = new QueryClient({

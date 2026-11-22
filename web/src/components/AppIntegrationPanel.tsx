@@ -188,7 +188,7 @@ export function AppIntegrationPanel({
           onSubmit={(values) => save.mutate(values)}
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E3E8EB] pt-4">
           <div>
             <p className="text-sm font-medium text-slate-800">
               Module is {integration.enabled ? 'enabled' : 'disabled'}
@@ -206,7 +206,7 @@ export function AppIntegrationPanel({
           </Button>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+        <div className="flex flex-wrap gap-2 border-t border-[#E3E8EB] pt-4">
           <Button
             size="sm"
             disabled={rotate.isPending}

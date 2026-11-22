@@ -16,13 +16,13 @@ import { api, query } from '../lib/api';
 import {
   Alert,
   Button,
-  Card,
   EmptyState,
   PriorityBadge,
   Spinner,
   StatusBadge,
   inputClass,
 } from '../components/ui';
+import { C, Page, PageHeader, Panel, card, fieldLabel, table } from '../components/design';
 import type { Application, IssueStatus, NamedRef, Priority } from '../lib/types';
 
 /* Validated categorical slots 1 and 3 (see the data-viz palette reference).
@@ -33,8 +33,8 @@ const SERIES = {
   resolved: '#1baf7a',
 } as const;
 
-const AXIS = '#64748b';
-const GRID = '#e2e8f0';
+const AXIS = C.axis;
+const GRID = '#E3E8EB';
 
 type Granularity = 'week' | 'month' | 'year';
 
@@ -116,19 +116,17 @@ export function ReportsPage() {
   });
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Reports</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Volume, throughput and triage health, per period and per application.
-        </p>
-      </div>
+    <Page>
+      <PageHeader
+        title="Reports"
+        subtitle="Volume, throughput and triage health, per period and per application."
+      />
 
       {/* Filters in one row above the charts. */}
-      <Card>
+      <Panel>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label>
-            <span className="mb-1 block text-xs font-medium text-slate-600">Report</span>
+            <span className={fieldLabel}>Report</span>
             <select
               className={inputClass}
               value={tab}
@@ -142,7 +140,7 @@ export function ReportsPage() {
 
           {tab !== 'triage' && (
             <label>
-              <span className="mb-1 block text-xs font-medium text-slate-600">Period</span>
+              <span className={fieldLabel}>Period</span>
               <select
                 className={inputClass}
                 value={granularity}
@@ -156,7 +154,7 @@ export function ReportsPage() {
           )}
 
           <label>
-            <span className="mb-1 block text-xs font-medium text-slate-600">Application</span>
+            <span className={fieldLabel}>Application</span>
             <select
               className={inputClass}
               value={applicationId}
@@ -173,7 +171,7 @@ export function ReportsPage() {
 
           {tab === 'user' && (
             <label>
-              <span className="mb-1 block text-xs font-medium text-slate-600">User</span>
+              <span className={fieldLabel}>User</span>
               <select
                 className={inputClass}
                 value={userId}
@@ -189,7 +187,7 @@ export function ReportsPage() {
             </label>
           )}
         </div>
-      </Card>
+      </Panel>
 
       {tab === 'general' && (
         <GeneralTab granularity={granularity} applicationId={applicationId} />
@@ -198,7 +196,7 @@ export function ReportsPage() {
         <UserTab granularity={granularity} applicationId={applicationId} userId={userId} />
       )}
       {tab === 'triage' && <TriageTab applicationId={applicationId} />}
-    </div>
+    </Page>
   );
 }
 
@@ -240,7 +238,7 @@ function GeneralTab({
     : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Issues created" value={data.totals.created} hint="in the selected range" />
         <Stat label="Issues resolved" value={data.totals.resolved} hint="in the selected range" />
@@ -256,7 +254,7 @@ function GeneralTab({
         />
       </div>
 
-      <Card
+      <Panel
         title="Created and resolved"
         action={
           <Button size="sm" onClick={() => setShowTable((v) => !v)}>
@@ -267,23 +265,23 @@ function GeneralTab({
         {chartData.length === 0 ? (
           <EmptyState title="Nothing in this range" />
         ) : showTable ? (
-          <div className="table-scroll">
+          <div className={table.wrap}>
             <table className="w-full min-w-[32rem] text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                  <th className="pb-2 pr-3 font-medium">Period</th>
-                  <th className="pb-2 pr-3 font-medium">Created</th>
-                  <th className="pb-2 pr-3 font-medium">Resolved</th>
-                  <th className="pb-2 font-medium">Median time to resolve</th>
+                <tr className={table.head}>
+                  <th className={table.headCell}>Period</th>
+                  <th className={table.headCell}>Created</th>
+                  <th className={table.headCell}>Resolved</th>
+                  <th className="pb-2 font-semibold">Median time to resolve</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className={table.body}>
                 {chartData.map((row) => (
-                  <tr key={row.label}>
-                    <td className="py-2 pr-3 text-slate-700">{row.label}</td>
-                    <td className="py-2 pr-3 font-medium text-slate-900">{row.Created}</td>
-                    <td className="py-2 pr-3 font-medium text-slate-900">{row.Resolved}</td>
-                    <td className="py-2 text-slate-700">
+                  <tr key={row.label} className={table.row}>
+                    <td className="py-3 pr-3 text-slate-700">{row.label}</td>
+                    <td className="py-3 pr-3 font-medium text-slate-900">{row.Created}</td>
+                    <td className="py-3 pr-3 font-medium text-slate-900">{row.Resolved}</td>
+                    <td className="py-3 text-slate-700">
                       {row.median == null ? '—' : formatHours(row.median)}
                     </td>
                   </tr>
@@ -312,8 +310,9 @@ function GeneralTab({
                 />
                 <Tooltip
                   contentStyle={{
-                    borderRadius: 8,
-                    border: '1px solid #e2e8f0',
+                    borderRadius: 12,
+                    border: '1px solid #E3E8EB',
+                    boxShadow: 'none',
                     fontSize: 12,
                   }}
                 />
@@ -340,11 +339,11 @@ function GeneralTab({
             </ResponsiveContainer>
           </div>
         )}
-      </Card>
+      </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2">
         {/* FR-7.1 - issues resolved per person. */}
-        <Card title="Resolved per person">
+        <Panel title="Resolved per person">
           {data.resolvedPerPerson.length === 0 ? (
             <EmptyState title="Nothing resolved in this range" />
           ) : (
@@ -378,10 +377,10 @@ function GeneralTab({
               })}
             </ul>
           )}
-        </Card>
+        </Panel>
 
         {/* FR-7.1 - open issues by age. */}
-        <Card title="Open issues by age">
+        <Panel title="Open issues by age">
           <ul className="space-y-3">
             {(
               [
@@ -414,7 +413,7 @@ function GeneralTab({
           <p className="mt-3 text-xs text-slate-500">
             Anything over 30 days is worth a second look — it is either stuck or no longer real.
           </p>
-        </Card>
+        </Panel>
       </div>
     </div>
   );
@@ -442,11 +441,11 @@ function UserTab({
 
   if (!userId) {
     return (
-      <Card>
+      <Panel>
         <EmptyState title="Choose a user">
           Pick someone above to see what they reported and what they resolved.
         </EmptyState>
-      </Card>
+      </Panel>
     );
   }
 
@@ -470,7 +469,7 @@ function UserTab({
   const chartData = [...periods.values()];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Reported" value={data.asReporter.total} hint="issues they created" />
         <Stat label="Resolved" value={data.asResolver.total} hint="issues they resolved" />
@@ -482,7 +481,7 @@ function UserTab({
         />
       </div>
 
-      <Card title={`${data.user.name} — created and resolved`}>
+      <Panel title={`${data.user.name} — created and resolved`}>
         {chartData.length === 0 ? (
           <EmptyState title="Nothing in this range for this user" />
         ) : (
@@ -505,7 +504,12 @@ function UserTab({
                   allowDecimals={false}
                 />
                 <Tooltip
-                  contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}
+                  contentStyle={{
+                    borderRadius: 12,
+                    border: '1px solid #E3E8EB',
+                    boxShadow: 'none',
+                    fontSize: 12,
+                  }}
                 />
                 <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
                 <Line
@@ -528,19 +532,19 @@ function UserTab({
             </ResponsiveContainer>
           </div>
         )}
-      </Card>
+      </Panel>
 
-      <Card title="As resolver, period by period">
-        <div className="table-scroll">
+      <Panel title="As resolver, period by period">
+        <div className={table.wrap}>
           <table className="w-full min-w-[28rem] text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                <th className="pb-2 pr-3 font-medium">Period</th>
-                <th className="pb-2 pr-3 font-medium">Resolved</th>
-                <th className="pb-2 font-medium">Median time to resolve</th>
+              <tr className={table.head}>
+                <th className={table.headCell}>Period</th>
+                <th className={table.headCell}>Resolved</th>
+                <th className="pb-2 font-semibold">Median time to resolve</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className={table.body}>
               {data.asResolver.series.length === 0 && (
                 <tr>
                   <td colSpan={3} className="py-4 text-center text-slate-500">
@@ -549,12 +553,12 @@ function UserTab({
                 </tr>
               )}
               {data.asResolver.series.map((row) => (
-                <tr key={row.period}>
-                  <td className="py-2 pr-3 text-slate-700">
+                <tr key={row.period} className={table.row}>
+                  <td className="py-3 pr-3 text-slate-700">
                     {periodLabel(row.period, granularity)}
                   </td>
-                  <td className="py-2 pr-3 font-medium text-slate-900">{row.resolved}</td>
-                  <td className="py-2 text-slate-700">
+                  <td className="py-3 pr-3 font-medium text-slate-900">{row.resolved}</td>
+                  <td className="py-3 text-slate-700">
                     {row.medianResolveHours == null ? '—' : formatHours(row.medianResolveHours)}
                   </td>
                 </tr>
@@ -562,7 +566,7 @@ function UserTab({
             </tbody>
           </table>
         </div>
-      </Card>
+      </Panel>
     </div>
   );
 }
@@ -584,7 +588,7 @@ function TriageTab({ applicationId }: { applicationId: string }) {
   const onTarget = summary.triagedWithinOneDayPct >= summary.target;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Stat label="Awaiting triage" value={summary.overdue} hint="over 1 working day old" />
         <Stat label="Open issues" value={summary.totalOpen} hint="open or in progress" />
@@ -621,37 +625,37 @@ function TriageTab({ applicationId }: { applicationId: string }) {
         </Alert>
       )}
 
-      <Card title="Issues without a priority or an assignee">
+      <Panel title="Issues without a priority or an assignee">
         {data.length === 0 ? (
           <EmptyState title="Nothing is waiting">
             Every open issue has a priority and an owner.
           </EmptyState>
         ) : (
-          <div className="table-scroll">
+          <div className={table.wrap}>
             <table className="w-full min-w-[48rem] text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                  <th className="pb-2 pr-3 font-medium">Issue</th>
-                  <th className="pb-2 pr-3 font-medium">Title</th>
-                  <th className="pb-2 pr-3 font-medium">Application</th>
-                  <th className="pb-2 pr-3 font-medium">Reporter</th>
-                  <th className="pb-2 pr-3 font-medium">Priority</th>
-                  <th className="pb-2 pr-3 font-medium">Assignee</th>
-                  <th className="pb-2 font-medium">Waiting</th>
+                <tr className={table.head}>
+                  <th className={table.headCell}>Issue</th>
+                  <th className={table.headCell}>Title</th>
+                  <th className={table.headCell}>Application</th>
+                  <th className={table.headCell}>Reporter</th>
+                  <th className={table.headCell}>Priority</th>
+                  <th className={table.headCell}>Assignee</th>
+                  <th className="pb-2 font-semibold">Waiting</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className={table.body}>
                 {data.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 pr-3 align-top">
+                  <tr key={row.id} className={table.row}>
+                    <td className="py-3 pr-3 align-top">
                       <Link
                         to={`/issues/${row.id}`}
-                        className="font-mono text-sm font-medium text-brand-700 hover:underline"
+                        className="font-mono text-sm font-medium text-indigo-600 hover:underline"
                       >
                         {row.issueNumber}
                       </Link>
                     </td>
-                    <td className="max-w-xs py-2.5 pr-3 align-top">
+                    <td className="max-w-xs py-3 pr-3 align-top">
                       <Link to={`/issues/${row.id}`} className="hover:underline">
                         {row.issue}
                       </Link>
@@ -659,15 +663,15 @@ function TriageTab({ applicationId }: { applicationId: string }) {
                         <StatusBadge status={row.status} />
                       </span>
                     </td>
-                    <td className="py-2.5 pr-3 align-top text-slate-600">{row.application}</td>
-                    <td className="py-2.5 pr-3 align-top text-slate-600">{row.creator}</td>
-                    <td className="py-2.5 pr-3 align-top">
+                    <td className="py-3 pr-3 align-top text-slate-600">{row.application}</td>
+                    <td className="py-3 pr-3 align-top text-slate-600">{row.creator}</td>
+                    <td className="py-3 pr-3 align-top">
                       <PriorityBadge priority={row.priority} />
                     </td>
-                    <td className="py-2.5 pr-3 align-top text-slate-600">
-                      {row.assignee ?? <span className="text-amber-700">Unassigned</span>}
+                    <td className="py-3 pr-3 align-top text-slate-600">
+                      {row.assignee ?? <span className="text-orange-600">Unassigned</span>}
                     </td>
-                    <td className="py-2.5 align-top text-slate-700">
+                    <td className="py-3 align-top text-slate-700">
                       {row.workingDaysOpen} working {row.workingDaysOpen === 1 ? 'day' : 'days'}
                     </td>
                   </tr>
@@ -676,7 +680,7 @@ function TriageTab({ applicationId }: { applicationId: string }) {
             </table>
           </div>
         )}
-      </Card>
+      </Panel>
     </div>
   );
 }
@@ -694,17 +698,14 @@ function Stat({
   hint?: string;
   tone?: 'good' | 'warn';
 }) {
+  const color = tone === 'good' ? C.green : tone === 'warn' ? C.orange : undefined;
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
-      <p
-        className={`mt-1 text-2xl font-semibold ${
-          tone === 'good' ? 'text-emerald-700' : tone === 'warn' ? 'text-amber-700' : 'text-slate-900'
-        }`}
-      >
+    <div className={`${card} p-4`}>
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-0.5 text-2xl font-bold tracking-tight" style={color ? { color } : undefined}>
         {value}
       </p>
-      {hint && <p className="text-xs text-slate-400">{hint}</p>}
+      {hint && <p className="mt-0.5 text-xs text-slate-400">{hint}</p>}
     </div>
   );
 }

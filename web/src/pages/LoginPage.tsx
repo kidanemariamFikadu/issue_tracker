@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../lib/api';
 import { Alert, Button, Field, inputClass } from '../components/ui';
+import { card } from '../components/design';
+
+const typeface = { fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif" };
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -37,20 +40,20 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+    <div
+      className="flex min-h-screen items-center justify-center bg-[#F7F8F9] px-4 py-10 text-[#171717]"
+      style={typeface}
+    >
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <span className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-lg bg-brand-600 text-sm font-bold text-white">
+          <span className="mx-auto mb-4 grid h-10 w-10 place-items-center rounded-[12px] bg-[#171717] text-sm font-bold text-white">
             IT
           </span>
-          <h1 className="text-xl font-semibold text-slate-900">Issue Tracker</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Issue Tracker</h1>
           <p className="mt-1 text-sm text-slate-500">Sign in to report and track issues.</p>
         </div>
 
-        <form
-          onSubmit={(event) => void submit(event)}
-          className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
-        >
+        <form onSubmit={(event) => void submit(event)} className={`${card} space-y-4 p-7`}>
           {error && <Alert tone="error">{error}</Alert>}
 
           <Field label="Email address" required>
