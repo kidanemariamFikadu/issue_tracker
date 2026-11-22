@@ -103,5 +103,13 @@ export function query(params: Record<string, unknown>): string {
 export const attachmentUrl = (id: string) => `${BASE}/attachments/${id}`;
 export const commentAttachmentUrl = (id: string) => `${BASE}/attachments/comments/${id}`;
 
+type AttachmentScope = 'issue' | 'comment';
+/** Download = the plain URL (PDF and text then force a download). */
+export const downloadUrl = (id: string, scope: AttachmentScope = 'issue') =>
+  scope === 'issue' ? attachmentUrl(id) : commentAttachmentUrl(id);
+/** View = inline; PDF and text need ?view=1, images and video ignore it. */
+export const viewUrl = (id: string, scope: AttachmentScope = 'issue') =>
+  `${downloadUrl(id, scope)}?view=1`;
+
 /** FR-10.1 - a user's profile photo, served from the private disk (NFR-3). */
 export const photoUrl = (userId: string) => `${BASE}/auth/users/${userId}/photo`;

@@ -113,6 +113,32 @@ export function renderModulePage(options: {
   .files { margin-top: 8px; }
   .files li { font-size: 0.875rem; color: var(--ink-soft); padding: 2px 0; }
   .thumb { max-width: 100%; border-radius: 8px; margin-top: 6px; display: block; }
+  .file-actions { display: inline-flex; gap: 6px; margin-inline-start: 8px; }
+  .file-actions button {
+    font: inherit; font-size: 0.8125rem; padding: 2px 10px; border-radius: 999px;
+    border: 1px solid var(--line, #e3e8eb); background: #fff; color: inherit; cursor: pointer;
+  }
+  .viewer {
+    position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+    background: rgba(17, 17, 17, 0.88);
+  }
+  .viewer-bar {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px; color: #fff;
+    flex-wrap: wrap;
+  }
+  .viewer-bar strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .viewer-bar button, .viewer-bar a {
+    font: inherit; font-size: 0.875rem; padding: 6px 14px; border-radius: 999px; border: 0;
+    background: #fff; color: #171717; cursor: pointer; text-decoration: none;
+  }
+  .viewer-body { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; }
+  .viewer-body img, .viewer-body video { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; }
+  .viewer-body iframe { width: 100%; height: 100%; border: 0; background: #fff; border-radius: 8px; }
+  .viewer-body pre {
+    width: 100%; height: 100%; margin: 0; overflow: auto; padding: 12px; border-radius: 8px;
+    background: #fff; color: #171717; font-size: 0.8125rem; white-space: pre-wrap; word-break: break-word;
+  }
+  .viewer-note { color: #fff; font-size: 0.875rem; padding: 0 12px 10px; }
   .hidden { display: none !important; }
   .spinner {
     width: 20px; height: 20px; border-radius: 50%;
@@ -394,8 +420,130 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
         : file.originalName;
       ul.appendChild(li);
       if (!file.purgedAt && /^image\\//.test(file.mimeType)) showImage(file.id, li);
+      if (!file.purgedAt) {
+        var actions = document.createElement('span');
+        actions.className = 'file-actions';
+        var view = document.createElement('button');
+        view.type = 'button';
+        view.textContent = t('viewFile');
+        view.onclick = function () { openViewer(file); };
+        var save = document.createElement('button');
+        save.type = 'button';
+        save.textContent = t('downloadFile');
+        save.onclick = function () { saveFile(file); };
+        actions.appendChild(view);
+        actions.appendChild(save);
+        li.appendChild(actions);
+      }
     });
     into.appendChild(ul);
+  }
+
+  /**
+   * Viewing and saving a file. The request needs the app key and the identity
+   * token, which a plain link cannot send, so the bytes are fetched and shown
+   * from a blob inside the page (an overlay, because a WebView often blocks a
+   * new tab). The server only serves a PDF or a text log inline when asked.
+   */
+  function fetchFile(file, view) {
+    return fetch(API + '/attachments/' + file.id + (view ? '?view=1' : ''), {
+      headers: { 'x-app-key': APP_KEY, authorization: 'Bearer ' + identityToken }
+    }).then(function (r) {
+      if (!r.ok) throw new Error(t('fileUnavailable'));
+      return r.blob();
+    });
+  }
+
+  function saveFile(file) {
+    fetchFile(file, false).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = file.originalName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    }).catch(function (error) { say(error.message); });
+  }
+
+  function openViewer(file) {
+    var opener = document.activeElement;
+    var overlay = document.createElement('div');
+    overlay.className = 'viewer';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', file.originalName);
+
+    var bar = document.createElement('div');
+    bar.className = 'viewer-bar';
+    var title = document.createElement('strong');
+    title.textContent = file.originalName;
+    var save = document.createElement('button');
+    save.type = 'button';
+    save.textContent = t('downloadFile');
+    save.onclick = function () { saveFile(file); };
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = t('closeViewer');
+    bar.appendChild(title);
+    bar.appendChild(save);
+    bar.appendChild(close);
+
+    var body = document.createElement('div');
+    body.className = 'viewer-body';
+    var spin = document.createElement('div');
+    spin.className = 'spinner';
+    body.appendChild(spin);
+    overlay.appendChild(bar);
+    overlay.appendChild(body);
+    document.body.appendChild(overlay);
+
+    var objectUrl = null;
+    function shut() {
+      document.removeEventListener('keydown', onKey);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      overlay.remove();
+      if (opener && opener.focus) opener.focus();
+    }
+    function onKey(event) { if (event.key === 'Escape') shut(); }
+    close.onclick = shut;
+    document.addEventListener('keydown', onKey);
+    close.focus();
+
+    fetchFile(file, true).then(function (blob) {
+      body.innerHTML = '';
+      var type = blob.type || file.mimeType || '';
+      var node;
+      if (type.indexOf('image/') === 0) {
+        objectUrl = URL.createObjectURL(blob);
+        node = document.createElement('img');
+        node.alt = file.originalName;
+        node.src = objectUrl;
+      } else if (type.indexOf('video/') === 0) {
+        objectUrl = URL.createObjectURL(blob);
+        node = document.createElement('video');
+        node.controls = true;
+        node.src = objectUrl;
+      } else if (type === 'application/pdf') {
+        objectUrl = URL.createObjectURL(blob);
+        node = document.createElement('iframe');
+        node.title = file.originalName;
+        node.src = objectUrl;
+      } else {
+        // A text log. Shown as text, never as markup, because it is untrusted.
+        node = document.createElement('pre');
+        node.textContent = t('loading');
+        blob.slice(0, 1048576).text().then(function (text) { node.textContent = text; });
+      }
+      body.appendChild(node);
+    }).catch(function (error) {
+      body.innerHTML = '';
+      var note = document.createElement('p');
+      note.className = 'viewer-note';
+      note.textContent = error.message;
+      body.appendChild(note);
+    });
   }
 
   /* --- screens ---------------------------------------------------------- */

@@ -7,7 +7,7 @@ import { notFound, unprocessable } from '../../lib/errors.js';
 import { uploadFiles } from '../../middleware/upload.js';
 import { nextIssueNumber } from '../../domain/issue-number.js';
 import { notify } from '../../domain/notifications.js';
-import { deleteStoredFile, isInline, resolveStoredPath, storeFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
+import { deleteStoredFile, fileHeaders, resolveStoredPath, storeFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
 import { canTransition } from '../../domain/lifecycle.js';
 import { parseIssueNumber } from '../../domain/issue-number.js';
 import {
@@ -89,6 +89,9 @@ embedRouter.get(
         "style-src 'unsafe-inline'",
         // Attachments are fetched as blobs and shown through object URLs.
         "img-src 'self' blob: data:",
+        // A reporter can view their own video and PDF from a blob (FR-12.7).
+        "media-src blob:",
+        "frame-src blob:",
         "connect-src 'self'",
         "form-action 'none'",
         "base-uri 'none'",
@@ -490,15 +493,10 @@ embedRouter.get(
     const absolute = resolveStoredPath(file.path);
     if (!fs.existsSync(absolute)) throw notFound('That file is missing.');
 
-    const safeName = file.originalName.replace(/["\\\r\n]/g, '_');
-    res.setHeader('Content-Type', file.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `${isInline(file.mimeType) ? 'inline' : 'attachment'}; filename="${safeName}"`,
-    );
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+    // Same rules as the staff route: PDFs and logs download unless ?view=1 asks to view them.
+    for (const [name, value] of Object.entries(fileHeaders(file.mimeType, file.originalName, req.query.view === '1'))) {
+      res.setHeader(name, value);
+    }
     fs.createReadStream(absolute).pipe(res);
   }),
 );

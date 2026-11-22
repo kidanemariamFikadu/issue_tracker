@@ -195,7 +195,8 @@ const usingTracker: Guide = {
       'Text logs (.txt, .log): up to 10 MB each.',
     ),
     note('The system checks what a file really is, not what its name says. A file renamed to look like something else is refused.'),
-    inShort('Attach up to 10 files of the listed types, within the size limits.'),
+    p('Every attachment has two actions. View opens the file right in the page: an image or video is shown, a PDF opens in a viewer, and a text log is shown as plain text (the first megabyte; download it for the rest). Use the arrows, or the left and right keys, to move between the attachments of the issue. Download saves the file to your device.'),
+    inShort('Attach up to 10 files of the listed types, within the size limits, and use View or Download on any of them.'),
 
     h('How an issue moves between statuses'),
     p('Status says where an issue is in its life. There are four: Open (waiting), In Progress (someone is working on it), Resolved (a fix is in) and Closed (finished). The diagram shows the usual path. The table lists every move that is allowed and who may make it. Any move not in the table is refused.'),

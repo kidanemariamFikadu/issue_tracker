@@ -1,10 +1,15 @@
-import { attachmentUrl, commentAttachmentUrl } from '../lib/api';
-import { formatBytes } from './ui';
+import { useRef, useState } from 'react';
+import { downloadUrl } from '../lib/api';
+import { kindOf } from '../lib/attachment-kind';
 import type { Attachment } from '../lib/types';
+import { AttachmentAction } from './AttachmentAction';
+import { AttachmentViewer } from './AttachmentViewer';
+import { focusRing } from './design';
+import { formatBytes } from './ui';
 
 /**
- * NFR-3 - files come from the authenticated route, images and videos inline,
- * PDFs and logs as downloads. NFR-7 - a purged file shows its retention notice
+ * NFR-3 - files come from the authenticated route. Every file can be viewed in
+ * the viewer and downloaded. NFR-7 - a purged file shows its retention notice
  * rather than a broken link.
  */
 export function AttachmentList({
@@ -14,40 +19,59 @@ export function AttachmentList({
   attachments: Attachment[];
   scope?: 'issue' | 'comment';
 }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   if (attachments.length === 0) return null;
 
-  const urlFor = (id: string) =>
-    scope === 'issue' ? attachmentUrl(id) : commentAttachmentUrl(id);
-
-  const images = attachments.filter((a) => !a.purgedAt && a.mimeType.startsWith('image/'));
-  const videos = attachments.filter((a) => !a.purgedAt && a.mimeType.startsWith('video/'));
+  const live = attachments.filter((a) => !a.purgedAt);
+  const images = live.filter((a) => kindOf(a.mimeType) === 'image');
+  const videos = live.filter((a) => kindOf(a.mimeType) === 'video');
   const others = attachments.filter(
-    (a) => a.purgedAt || (!a.mimeType.startsWith('image/') && !a.mimeType.startsWith('video/')),
+    (a) => a.purgedAt || !['image', 'video'].includes(kindOf(a.mimeType)),
   );
+  // The viewer follows the order on screen: images, videos, then the rest.
+  const ordered = [...images, ...videos, ...others.filter((a) => !a.purgedAt)];
+  const openIndex = ordered.findIndex((a) => a.id === openId);
+
+  const open = (id: string, event: React.MouseEvent<HTMLElement>) => {
+    opener.current = event.currentTarget;
+    setOpenId(id);
+  };
 
   return (
     <div className="space-y-3">
       {images.length > 0 && (
         <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {images.map((attachment) => (
-            <li key={attachment.id}>
-              <a
-                href={urlFor(attachment.id)}
-                target="_blank"
-                rel="noreferrer"
-                className="group block overflow-hidden rounded-xl border border-[#E3E8EB]"
+            <li key={attachment.id} className="overflow-hidden rounded-xl border border-[#E3E8EB]">
+              <button
+                type="button"
+                onClick={(event) => open(attachment.id, event)}
+                className={`group block w-full text-left ${focusRing}`}
                 title={attachment.originalName}
+                aria-label={`View ${attachment.originalName}`}
               >
                 <img
-                  src={urlFor(attachment.id)}
-                  alt={attachment.originalName}
+                  src={downloadUrl(attachment.id, scope)}
+                  alt=""
                   loading="lazy"
                   className="h-28 w-full bg-slate-100 object-cover transition group-hover:opacity-90"
                 />
-                <span className="block truncate px-2 py-1 text-xs text-slate-600">
+                <span className="block truncate px-2 pt-1 text-xs text-slate-600">
                   {attachment.originalName}
                 </span>
-              </a>
+              </button>
+              <div className="flex gap-1 px-1 pb-1">
+                <AttachmentAction onClick={(event) => open(attachment.id, event)}>
+                  View
+                </AttachmentAction>
+                <AttachmentAction
+                  href={downloadUrl(attachment.id, scope)}
+                  download={attachment.originalName}
+                >
+                  Download
+                </AttachmentAction>
+              </div>
             </li>
           ))}
         </ul>
@@ -57,10 +81,19 @@ export function AttachmentList({
         <figure key={attachment.id} className="overflow-hidden rounded-xl border border-[#E3E8EB]">
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
           <video controls preload="metadata" className="w-full bg-black">
-            <source src={urlFor(attachment.id)} type={attachment.mimeType} />
+            <source src={downloadUrl(attachment.id, scope)} type={attachment.mimeType} />
           </video>
-          <figcaption className="px-2 py-1 text-xs text-slate-600">
-            {attachment.originalName} · {formatBytes(attachment.sizeBytes)}
+          <figcaption className="flex flex-wrap items-center gap-x-2 px-2 py-1 text-xs text-slate-600">
+            <span className="min-w-0 flex-1 truncate">
+              {attachment.originalName} · {formatBytes(attachment.sizeBytes)}
+            </span>
+            <AttachmentAction onClick={(event) => open(attachment.id, event)}>View</AttachmentAction>
+            <AttachmentAction
+              href={downloadUrl(attachment.id, scope)}
+              download={attachment.originalName}
+            >
+              Download
+            </AttachmentAction>
           </figcaption>
         </figure>
       ))}
@@ -68,11 +101,11 @@ export function AttachmentList({
       {others.length > 0 && (
         <ul className="divide-y divide-[#E3E8EB] rounded-xl border border-[#E3E8EB]">
           {others.map((attachment) => (
-            <li key={attachment.id} className="flex items-center gap-3 px-3 py-2">
+            <li key={attachment.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-[0.6rem] font-semibold uppercase text-slate-500">
                 {attachment.originalName.split('.').pop()?.slice(0, 4)}
               </span>
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 basis-32">
                 <span className="block truncate text-sm text-slate-800">
                   {attachment.originalName}
                 </span>
@@ -85,16 +118,32 @@ export function AttachmentList({
                   File removed after retention period
                 </span>
               ) : (
-                <a
-                  href={urlFor(attachment.id)}
-                  className="rounded-full px-3 py-1 text-xs font-medium text-secondary hover:bg-secondary-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
-                >
-                  Download
-                </a>
+                <span className="flex gap-1">
+                  <AttachmentAction onClick={(event) => open(attachment.id, event)}>
+                    View
+                  </AttachmentAction>
+                  <AttachmentAction
+                    href={downloadUrl(attachment.id, scope)}
+                    download={attachment.originalName}
+                  >
+                    Download
+                  </AttachmentAction>
+                </span>
               )}
             </li>
           ))}
         </ul>
+      )}
+
+      {openIndex >= 0 && (
+        <AttachmentViewer
+          items={ordered}
+          index={openIndex}
+          scope={scope}
+          returnFocusTo={opener.current}
+          onIndexChange={(i) => setOpenId(ordered[i]!.id)}
+          onClose={() => setOpenId(null)}
+        />
       )}
     </div>
   );

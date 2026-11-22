@@ -5,7 +5,7 @@ import { handler } from '../../lib/http.js';
 import { notFound } from '../../lib/errors.js';
 import { currentUser } from '../../middleware/auth.js';
 import { canViewIssue } from '../../domain/visibility.js';
-import { isInline, resolveStoredPath } from '../../domain/uploads.js';
+import { fileHeaders, resolveStoredPath } from '../../domain/uploads.js';
 
 export const attachmentsRouter = Router();
 
@@ -34,7 +34,7 @@ attachmentsRouter.get(
     if (!(await canViewIssue(user, attachment.issueReportId))) {
       throw notFound('That file does not exist.');
     }
-    send(res, attachment);
+    send(res, req.query.view === '1', attachment);
   }),
 );
 
@@ -59,12 +59,13 @@ attachmentsRouter.get(
     if (!(await canViewIssue(user, attachment.comment.issueReportId))) {
       throw notFound('That file does not exist.');
     }
-    send(res, attachment);
+    send(res, req.query.view === '1', attachment);
   }),
 );
 
 function send(
   res: import('express').Response,
+  view: boolean,
   attachment: {
     path: string;
     originalName: string;
@@ -89,19 +90,10 @@ function send(
     return;
   }
 
-  // NFR-3 - images and videos inline; PDFs and logs as downloads.
-  const disposition = isInline(attachment.mimeType) ? 'inline' : 'attachment';
-  const safeName = attachment.originalName.replace(/["\\\r\n]/g, '_');
-
-  res.setHeader('Content-Type', attachment.mimeType);
-  res.setHeader(
-    'Content-Disposition',
-    `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(attachment.originalName)}`,
-  );
-  // Never let a stored file be interpreted as a document in the viewer's origin.
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-  res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
+  // NFR-3 - images and videos inline; PDFs and logs download, or open in the viewer with ?view=1.
+  for (const [name, value] of Object.entries(fileHeaders(attachment.mimeType, attachment.originalName, view))) {
+    res.setHeader(name, value);
+  }
 
   fs.createReadStream(absolute).pipe(res);
 }

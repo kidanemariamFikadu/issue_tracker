@@ -64,6 +64,52 @@ export function isInline(mimeType: string): boolean {
   return kind === 'image' || kind === 'video';
 }
 
+/**
+ * NFR-3 - what a stored file may be opened as in the browser. Images and videos
+ * always display inline. A PDF or a text log is a download unless the caller
+ * asks to view it (`?view=1`), so a plain link still saves the file and the
+ * viewer opts in. Nothing else is ever inline.
+ */
+export function isViewable(mimeType: string): boolean {
+  const spec = ALLOWED[mimeType];
+  if (!spec) return false;
+  return isInline(mimeType) || mimeType === 'application/pdf' || spec.kind === 'log';
+}
+
+export function dispositionFor(mimeType: string, view: boolean): 'inline' | 'attachment' {
+  if (isInline(mimeType)) return 'inline';
+  return view && isViewable(mimeType) ? 'inline' : 'attachment';
+}
+
+/**
+ * The response headers for a stored file. Everything keeps the sandboxed,
+ * script-free policy and nosniff, so a file can never run as a page in the app's
+ * origin. The one exception is a PDF shown in a frame: Chromium refuses to draw
+ * a PDF whose response is sandboxed, so it gets the same lockdown minus
+ * `sandbox`, framable by the app itself only. The bytes were sniffed as a real
+ * PDF at upload (validateUpload), and the viewer runs a PDF's scripts in its own
+ * sandbox.
+ */
+export function fileHeaders(
+  mimeType: string,
+  originalName: string,
+  view: boolean,
+): Record<string, string> {
+  const disposition = dispositionFor(mimeType, view);
+  const safeName = originalName.replace(/["\\\r\n]/g, '_');
+  const pdfInline = disposition === 'inline' && mimeType === 'application/pdf';
+  return {
+    'Content-Type': ALLOWED[mimeType]?.kind === 'log' ? `${mimeType}; charset=utf-8` : mimeType,
+    'Content-Disposition': `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(originalName)}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': pdfInline
+      ? "default-src 'none'; frame-ancestors 'self'"
+      : "default-src 'none'; sandbox",
+    ...(pdfInline ? { 'X-Frame-Options': 'SAMEORIGIN' } : {}),
+    'Cache-Control': 'private, max-age=0, must-revalidate',
+  };
+}
+
 export type StoredFile = {
   path: string;
   originalName: string;

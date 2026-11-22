@@ -245,7 +245,9 @@ matching UI action (FR-11.2).
 **Comments** — `GET|POST /issues/:issueId/comments`,
 `PATCH|DELETE /comments/:id`
 
-**Attachments** — `GET /attachments/:id`, `GET /attachments/comments/:id`
+**Attachments** — `GET /attachments/:id`, `GET /attachments/comments/:id` (images and
+videos are always shown inline; a PDF or text log downloads unless `?view=1` asks to view it,
+which is what the in-app viewer and the module's View button send)
 
 **Notifications** — `GET /notifications`, `GET /notifications/summary`,
 `PATCH /notifications/:id/read`, `POST /notifications/read-all`

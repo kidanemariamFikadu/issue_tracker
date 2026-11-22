@@ -187,3 +187,13 @@ and use `ormFilter` / `sqlFilter` in the query — never rebuild a filter by han
 report, or two reports will quietly disagree. A custom range is whole UTC days with both ends
 included; dates are checked by reading them back, because `Date.parse` rolls 31 February over
 to March.
+
+## Viewing attachments
+
+Files are served only by `GET /api/attachments/...` (and the module's `/embed/attachments/:id`),
+and **`fileHeaders` in `domain/uploads.ts` is the only place their headers are decided**. Images
+and videos are inline; a PDF or text log is a download unless the request has `?view=1`; nothing
+else is ever inline. Every file keeps `nosniff` and `default-src 'none'; sandbox`, with one
+deliberate exception: a PDF opened for viewing drops `sandbox` (Chromium will not draw a sandboxed
+PDF) and is framable by our own origin only. Do not widen that to other types. The viewer shows a
+text log as React text, never HTML, because log content is untrusted.
