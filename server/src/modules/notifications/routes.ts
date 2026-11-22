@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { booleanParam } from '../../lib/params.js';
 import { prisma } from '../../prisma.js';
 import { handler, paginated } from '../../lib/http.js';
 import { currentUser } from '../../middleware/auth.js';
@@ -15,7 +16,7 @@ notificationsRouter.get(
       .object({
         page: z.coerce.number().int().positive().default(1),
         perPage: z.coerce.number().int().min(5).max(100).default(20),
-        unread: z.coerce.boolean().optional(),
+        unread: booleanParam().optional(),
       })
       .parse(req.query);
 

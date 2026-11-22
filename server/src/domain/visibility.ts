@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma, notDeleted } from '../prisma.js';
 import type { AuthUser } from '../middleware/auth.js';
+import { can } from './permissions.js';
 
 /**
  * Q2 / Chapter 2 - a reporter sees their own issues plus issues for the
@@ -38,4 +39,17 @@ export async function canViewIssue(user: AuthUser, issueId: string): Promise<boo
     select: { id: true },
   });
   return found !== null;
+}
+
+/**
+ * FR-3.6 - which comments a viewer may read. Staff (issue.view.all) read the
+ * whole thread. Anyone else is, on a module-filed issue, a stand-in for the
+ * reporter and sees only comments marked visible to the reporter; internal
+ * staff notes stay hidden. Issues filed by staff have no such split.
+ */
+export function commentVisibilityFilter(user: AuthUser): Prisma.IssueCommentWhereInput {
+  if (can(user.role, 'issue.view.all')) return {};
+  return {
+    OR: [{ issue: { source: { not: 'embed' } } }, { visibleToReporter: true }],
+  };
 }

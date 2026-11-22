@@ -3,7 +3,6 @@ import { MulterError } from 'multer';
 import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { AppError } from '../lib/errors.js';
-import { env } from '../env.js';
 import { AVATAR_MAX_BYTES, MAX_FILES, MAX_UPLOAD_BYTES } from '../domain/uploads.js';
 
 export function notFoundHandler(_req: Request, res: Response) {
@@ -71,7 +70,9 @@ export function errorHandler(
       });
       return;
     }
-    if (error.code === 'P2025' || error.code === 'P2003') {
+    // P2023 - inconsistent column data, e.g. `/api/issues/not-a-uuid`. The id
+    // cannot name a record, so it is a 404 and not a server fault.
+    if (error.code === 'P2025' || error.code === 'P2003' || error.code === 'P2023') {
       res
         .status(404)
         .json({ error: { code: 'not_found', message: 'That record no longer exists.' } });
@@ -84,7 +85,6 @@ export function errorHandler(
     error: {
       code: 'server_error',
       message: 'Something went wrong on our side.',
-      ...(env.isProduction ? {} : { details: String(error) }),
     },
   });
 }

@@ -153,10 +153,24 @@ export function verifyIdentityToken(
     throw unauthorized('That identity token is valid for longer than an hour.');
   }
 
-  const externalUserId = String(claims.sub ?? '').trim();
-  const name = String(claims.name ?? '').trim();
-  const email = claims.email?.trim() || null;
-  const phone = claims.phone?.trim() || null;
+  // Claims come from the app's backend, but a signed token can still carry
+  // the wrong types or absurd sizes; reject those cleanly rather than throwing.
+  const text = (value: unknown, label: string, max: number, required: boolean): string | null => {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string') throw unauthorized(`That identity token has an invalid ${label}.`);
+    const trimmed = value.trim();
+    if (trimmed.length > max) throw unauthorized(`That identity token has a ${label} that is too long.`);
+    return required || trimmed ? trimmed : null;
+  };
+
+  if (claims.iat > now.getTime() / 1000 + 60) {
+    throw unauthorized('That identity token was issued in the future.');
+  }
+
+  const externalUserId = text(claims.sub, 'user id', 200, true) ?? '';
+  const name = text(claims.name, 'name', 120, true) ?? '';
+  const email = text(claims.email, 'email address', 254, false);
+  const phone = text(claims.phone, 'phone number', 40, false);
 
   if (!externalUserId) throw unauthorized('That identity token carries no user id.');
   if (!name) throw unauthorized('That identity token carries no name.');
@@ -202,8 +216,16 @@ export function normaliseOrigin(value: string): string {
   } catch {
     throw unprocessable(`"${value}" is not a valid origin. Use the form https://app.example.com`);
   }
+  // Only web origins: a `javascript://localhost/...` URL parses, has the
+  // hostname "localhost" and an origin of the string "null".
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw unprocessable(`"${value}" must be an http or https address.`);
+  }
   if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
     throw unprocessable(`"${value}" must use https, except for localhost during development.`);
+  }
+  if (!url.origin || url.origin === 'null') {
+    throw unprocessable(`"${value}" is not a valid origin. Use the form https://app.example.com`);
   }
   return url.origin;
 }

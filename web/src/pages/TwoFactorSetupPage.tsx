@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
@@ -19,12 +19,32 @@ export function TwoFactorSetupPage() {
   const navigate = useNavigate();
 
   const [code, setCode] = useState('');
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
 
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [currentCode, setCurrentCode] = useState('');
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const alreadyEnabled = session?.user.twoFactorEnabled ?? false;
+
+  // Starting (or re-starting) enrolment needs the password, and a current code when
+  // two-factor is already on, so a stolen session cannot swap the authenticator.
   const start = useMutation({
-    mutationFn: () => api.post<{ secret: string; qrCode: string }>('/auth/two-factor/start'),
+    mutationFn: () =>
+      api.post<{ secret: string; qrCode: string }>('/auth/two-factor/start', {
+        currentPassword,
+        ...(alreadyEnabled ? { code: currentCode.trim() } : {}),
+      }),
+    onSuccess: () => {
+      setCurrentPassword('');
+      setCurrentCode('');
+    },
   });
+
+  useEffect(() => {
+    if (start.isError) passwordRef.current?.focus();
+  }, [start.isError]);
 
   const confirm = useMutation({
     mutationFn: () =>
@@ -48,8 +68,10 @@ export function TwoFactorSetupPage() {
           </h1>
           <div className={`${card} mt-5 p-7`}>
             <p className="text-sm text-slate-600">
-              Save these recovery codes somewhere safe. Each one can be used once if you lose access
-              to your authenticator app. They are not shown again.
+              Save these recovery codes somewhere safe. They are not shown again.
+            </p>
+            <p className="mt-2 text-sm text-slate-600">
+              Each recovery code works once. Store them somewhere safe.
             </p>
             <ul className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-[#E3E8EB] bg-[#F7F8F9] p-4 font-mono text-sm">
               {recoveryCodes.map((recoveryCode) => (
@@ -59,8 +81,22 @@ export function TwoFactorSetupPage() {
               ))}
             </ul>
             <Button
+              className="mt-4 w-full"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(recoveryCodes.join('\n'))
+                  .then(() => setCopied(true))
+                  .catch(() => setCopied(false));
+              }}
+            >
+              Copy
+            </Button>
+            <p aria-live="polite" className="mt-1 text-xs text-slate-500">
+              {copied ? 'Copied to the clipboard.' : ''}
+            </p>
+            <Button
               variant="primary"
-              className="mt-6 w-full"
+              className="mt-4 w-full"
               onClick={() => navigate('/', { replace: true })}
             >
               I have saved them, continue
@@ -82,16 +118,53 @@ export function TwoFactorSetupPage() {
         </p>
 
         {!start.data ? (
-          <div className={`${card} mt-6 space-y-3 p-7`}>
-            <Button variant="primary" onClick={() => start.mutate()} disabled={start.isPending}>
-              {start.isPending ? 'Preparing…' : 'Start setup'}
-            </Button>
+          <form
+            className={`${card} mt-6 space-y-4 p-7`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              start.mutate();
+            }}
+          >
             {start.isError && (
               <Alert tone="error">
                 {start.error instanceof ApiError ? start.error.message : 'Could not start setup.'}
               </Alert>
             )}
-          </div>
+            <Field label="Confirm your password" required>
+              <input
+                ref={passwordRef}
+                type="password"
+                className={inputClass}
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </Field>
+            {alreadyEnabled && (
+              <Field
+                label="Current authenticator code"
+                hint="A code from your authenticator app, or one of your recovery codes."
+                required
+              >
+                <input
+                  type="text"
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className={inputClass}
+                  value={currentCode}
+                  onChange={(event) => setCurrentCode(event.target.value)}
+                  maxLength={20}
+                  required
+                />
+              </Field>
+            )}
+            <Button type="submit" variant="primary" disabled={start.isPending}>
+              {start.isPending ? 'Checking…' : 'Start setup'}
+            </Button>
+          </form>
         ) : (
           <div className={`${card} mt-6 space-y-5 p-7`}>
             <div>

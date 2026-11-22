@@ -212,3 +212,22 @@ text log as React text, never HTML, because log content is untrusted.
   two-factor secrets.
 - `TRUST_PROXY_HOPS` must match the real proxy count, or the rate limits can be dodged by a
   forged `X-Forwarded-For`.
+
+## Account security (do not weaken)
+
+- **A reset or invite link never signs an existing user in** (`POST /auth/invite/:token`): it
+  would skip their second factor. Only first-time setup (`passwordHash == null`) gets a session.
+- **The second factor is checked only through `checkSecondFactor`** (`modules/auth/two-factor.ts`):
+  it records the used time step (no replay) and consumes recovery codes. Never call `otplib`'s
+  `verify` directly on a login path.
+- **Starting, confirming or disabling two-factor, changing the email or password, and creating
+  an API token** need `authenticate`, `notViaApiToken`, the `sensitiveLimiter`, and a re-check of
+  the current password (plus a current code where two-factor is on). The new secret stays in
+  `twoFactorPendingSecret` until confirmed. A stolen cookie or token must not be able to swap the
+  second factor.
+- **Auth routes other than `/me`, `/two-factor/*`, `/logout` and the invite/login pair carry
+  `requireTwoFactor`**, so a half-enrolled staff account cannot use them.
+- **Cookie-authenticated writes pass `sameOriginWrites`** (`middleware/csrf.ts`) — mounted on
+  `/api/auth` and on the guarded router, not on `/api/embed`.
+- Sign-in always does a password hash (`timingHash`) so response time does not reveal which emails
+  exist. Failed attempts count per account as well as per address (`modules/auth/limits.ts`).

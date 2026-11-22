@@ -11,6 +11,7 @@
  * else's page, so it must not reach out for scripts, styles or fonts.
  */
 import { ETHIOPIC_PAGE_SCRIPT } from '../../domain/ethiopic.js';
+import { escapeHtml, jsonForScript } from '../../lib/script-json.js';
 
 export function renderModulePage(options: {
   publicKey: string;
@@ -26,12 +27,12 @@ export function renderModulePage(options: {
   const { publicKey, apiBase, language, strings, meta, ethiopic } = options;
 
   return `<!doctype html>
-<html lang="${language}" dir="${meta[language]?.rtl ? 'rtl' : 'ltr'}">
+<html lang="${escapeHtml(language)}" dir="${meta[language]?.rtl ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>${(strings[language] && strings[language].reportProblem ? strings[language].reportProblem : 'Report a problem').replace(/[<>"&]/g, '')}</title>
+<title>${escapeHtml(strings[language]?.reportProblem || 'Report a problem')}</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -162,14 +163,14 @@ export function renderModulePage(options: {
 (function () {
   'use strict';
 
-  var API = ${JSON.stringify(apiBase)};
-  var APP_KEY = ${JSON.stringify(publicKey)};
+  var API = ${jsonForScript(apiBase)};
+  var APP_KEY = ${jsonForScript(publicKey)};
 
   /* --- FR-12.12 language ------------------------------------------------ */
 
-  var STRINGS = ${JSON.stringify(strings)};
-  var LANG_META = ${JSON.stringify(meta)};
-  var lang = ${JSON.stringify(language)};
+  var STRINGS = ${jsonForScript(strings)};
+  var LANG_META = ${jsonForScript(meta)};
+  var lang = ${jsonForScript(language)};
 
   /** Untranslated keys already fell back to English on the server. */
   function t(key, values) {
@@ -215,7 +216,7 @@ export function renderModulePage(options: {
 
   /* --- Q17 Ethiopian dates ---------------------------------------------- */
 
-  var ETHIOPIC = ${JSON.stringify(ethiopic)};
+  var ETHIOPIC = ${jsonForScript(ethiopic)};
 
 ${ETHIOPIC_PAGE_SCRIPT.split('\n')
   .map((line) => `  ${line}`)

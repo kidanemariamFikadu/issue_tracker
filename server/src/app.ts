@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { env } from './env.js';
 import { authenticate, requireTwoFactor } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { sameOriginWrites } from './middleware/csrf.js';
 import { authRouter } from './modules/auth/routes.js';
 import { issuesRouter } from './modules/issues/routes.js';
 import { commentsRouter } from './modules/comments/routes.js';
@@ -37,7 +38,8 @@ export function createApp() {
   });
 
   // The only unauthenticated surface: login and the invite screens (Chapter 2).
-  app.use('/api/auth', authRouter);
+  // A write from another site is refused (CSRF); see middleware/csrf.ts.
+  app.use('/api/auth', sameOriginWrites, authRouter);
 
   /**
    * FR-12 / NFR-9 - the embedded reporting module. Reachable by people with no
@@ -54,7 +56,7 @@ export function createApp() {
    * not the whole gate.
    */
   const guarded = express.Router();
-  guarded.use(authenticate, requireTwoFactor);
+  guarded.use(sameOriginWrites, authenticate, requireTwoFactor);
 
   guarded.use('/issues', issuesRouter);
   guarded.use('/issues', commentsRouter); // /issues/:issueId/comments

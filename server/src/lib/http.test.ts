@@ -35,6 +35,13 @@ describe('csvCell', () => {
     expect(csvCell('\r=1+1')).toBe('"\'\r=1+1"');
   });
 
+  it('neutralises a leading newline and a formula char after leading spaces', () => {
+    expect(csvCell('\n=1+1')).toBe('"\'\n=1+1"');
+    expect(csvCell(' =cmd')).toBe('"\' =cmd"');
+    expect(csvCell('   @SUM(A1)')).toBe('"\'   @SUM(A1)"');
+    expect(csvCell('  plain')).toBe('"  plain"');
+  });
+
   it('leaves a formula-looking value in the middle of text alone', () => {
     expect(csvCell('total =1+1')).toBe('"total =1+1"');
   });

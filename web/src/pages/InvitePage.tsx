@@ -46,10 +46,22 @@ export function InvitePage() {
     setFieldErrors({});
     setBusy(true);
     try {
-      const session = await api.post<Session>(`/auth/invite/${token}`, {
-        password,
-        passwordConfirmation: confirmation,
-      });
+      const result = await api.post<Session | { passwordSet: true; mustSignIn: true }>(
+        `/auth/invite/${token}`,
+        { password, passwordConfirmation: confirmation },
+      );
+      if ('mustSignIn' in result) {
+        // A reset creates no session; the user signs in again with the new password.
+        navigate('/login', {
+          replace: true,
+          state: {
+            notice:
+              'Your password has been changed. Sign in with your new password and your authenticator code.',
+          },
+        });
+        return;
+      }
+      const session = result;
       setSession(session);
       navigate(session.mustEnrollTwoFactor ? '/two-factor/setup' : '/', { replace: true });
     } catch (caught) {
@@ -101,7 +113,7 @@ export function InvitePage() {
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {isReset
-              ? 'Set a new password for your account.'
+              ? 'Set a new password for your account. Afterwards you will sign in again with your new password and your authenticator code.'
               : 'Set a password to finish setting up your account.'}
           </p>
           <p className="mt-2 text-sm font-medium text-slate-700">{info.email}</p>

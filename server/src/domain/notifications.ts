@@ -69,6 +69,7 @@ export async function notify(
       issue: true,
       status: true,
       priority: true,
+      source: true,
       createdById: true,
       assignedTo: true,
       application: { select: { id: true, name: true } },
@@ -123,6 +124,19 @@ export async function notify(
   });
   if (active.length === 0) return 0;
 
+  /**
+   * FR-3.6 - an internal note on a module-filed issue must not leak its text
+   * into a notification, whoever receives it.
+   */
+  const extra: Record<string, unknown> = { ...ctx.extra };
+  if (typeof extra.commentId === 'string' && issue.source === 'embed') {
+    const c = await client.issueComment.findUnique({
+      where: { id: extra.commentId },
+      select: { visibleToReporter: true },
+    });
+    if (!c?.visibleToReporter) delete extra.excerpt;
+  }
+
   const data = {
     issueId: issue.id,
     issueNumber: issue.issueNumber,
@@ -132,7 +146,7 @@ export async function notify(
     priority: issue.priority,
     actorId: ctx.actorId,
     actorName: ctx.actorName,
-    ...ctx.extra,
+    ...extra,
   };
 
   await client.notification.createMany({

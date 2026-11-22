@@ -44,6 +44,8 @@ export type Session = {
   user: CurrentUser;
   permissions: Permission[];
   mustEnrollTwoFactor: boolean;
+  /** Set only on a login that used a recovery code. */
+  recoveryCodesLeft?: number;
 };
 
 export type NamedRef = { id: string; name: string };

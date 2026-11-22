@@ -96,11 +96,14 @@ export function fileHeaders(
   view: boolean,
 ): Record<string, string> {
   const disposition = dispositionFor(mimeType, view);
-  const safeName = originalName.replace(/["\\\r\n]/g, '_');
+  // The quoted fallback must be ASCII: res.setHeader throws on anything outside
+  // Latin-1, which would turn a file named in Amharic into a 500. The real name
+  // travels in filename*, percent-encoded.
+  const safeName = originalName.replace(/[^\x20-\x7e]|["\\]/g, '_');
   const pdfInline = disposition === 'inline' && mimeType === 'application/pdf';
   return {
     'Content-Type': ALLOWED[mimeType]?.kind === 'log' ? `${mimeType}; charset=utf-8` : mimeType,
-    'Content-Disposition': `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(originalName)}`,
+    'Content-Disposition': `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodeRfc5987(originalName)}`,
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': pdfInline
       ? "default-src 'none'; frame-ancestors 'self'"
@@ -108,6 +111,11 @@ export function fileHeaders(
     ...(pdfInline ? { 'X-Frame-Options': 'SAMEORIGIN' } : {}),
     'Cache-Control': 'private, max-age=0, must-revalidate',
   };
+}
+
+/** RFC 5987 value-chars: encodeURIComponent leaves ' ( ) * unescaped. */
+function encodeRfc5987(value: string): string {
+  return encodeURIComponent(value).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 export type StoredFile = {

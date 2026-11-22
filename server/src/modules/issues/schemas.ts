@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanParam } from '../../lib/params.js';
 
 /** FR-1.1 - the required intake fields. All of these are required at intake (G2). */
 export const createIssueSchema = z.object({
@@ -76,10 +77,10 @@ export const listIssuesSchema = z.object({
   status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
   assignedTo: z.string().uuid().optional(),
   /** FR-4.3 - quick toggles. */
-  mine: z.coerce.boolean().optional(),
-  assignedToMe: z.coerce.boolean().optional(),
+  mine: booleanParam().optional(),
+  assignedToMe: booleanParam().optional(),
   /** FR-8.5 - admins can list deleted issues in order to restore one. */
-  deleted: z.coerce.boolean().optional(),
+  deleted: booleanParam().optional(),
   /** FR-4.2 - staff-filed, or from a registered app. */
   source: z.enum(['staff', 'embed']).optional(),
   /** FR-4.2 - every issue one external reporter has filed. */

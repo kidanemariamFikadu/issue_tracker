@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../lib/api';
 import { Alert, Button, Field, inputClass } from '../components/ui';
@@ -10,6 +10,7 @@ const typeface = { fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,7 +30,13 @@ export function LoginPage() {
         setNeedsCode(true);
         return;
       }
-      navigate(result.session.mustEnrollTwoFactor ? '/two-factor/setup' : '/', { replace: true });
+      navigate(result.session.mustEnrollTwoFactor ? '/two-factor/setup' : '/', {
+        replace: true,
+        state:
+          typeof result.recoveryCodesLeft === 'number'
+            ? { recoveryCodesLeft: result.recoveryCodesLeft }
+            : undefined,
+      });
     } catch (caught) {
       setError(
         caught instanceof ApiError ? caught.message : 'Could not sign in. Please try again.',
@@ -54,6 +61,7 @@ export function LoginPage() {
         </div>
 
         <form onSubmit={(event) => void submit(event)} className={`${card} space-y-4 p-7`}>
+          {notice && !needsCode && <Alert tone="success">{notice}</Alert>}
           {error && <Alert tone="error">{error}</Alert>}
 
           <Field label="Email address" required>
@@ -82,18 +90,20 @@ export function LoginPage() {
 
           {needsCode && (
             <Field
-              label="Two-factor code"
-              hint="The 6-digit code from your authenticator app."
+              label="Authenticator code or recovery code"
+              hint="Lost your phone? Enter one of your recovery codes instead. Each works once."
               required
             >
               <input
                 type="text"
-                inputMode="numeric"
+                inputMode="text"
                 autoComplete="one-time-code"
                 className={inputClass}
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
-                maxLength={6}
+                maxLength={20}
+                autoCapitalize="none"
+                spellCheck={false}
                 autoFocus
                 required
               />

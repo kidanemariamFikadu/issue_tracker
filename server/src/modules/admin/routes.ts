@@ -376,7 +376,14 @@ adminRouter.delete(
 
 const manualSchema = z.object({
   title: z.string().trim().min(1).max(200),
-  url: z.string().trim().url('Enter a valid document URL.'),
+  url: z
+    .string()
+    .trim()
+    .url('Enter a valid document URL.')
+    // A manual link is rendered as an href: javascript:, data: and file: must never get in.
+    .refine((v) => ['http:', 'https:'].includes(new URL(v).protocol), {
+      message: 'Use an http or https link.',
+    }),
   sequence: z.coerce.number().int().min(0).default(0),
 });
 

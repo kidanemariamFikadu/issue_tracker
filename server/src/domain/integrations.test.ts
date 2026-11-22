@@ -135,6 +135,52 @@ describe('verifyIdentityToken', () => {
     expect(result.email).toBeNull();
   });
 
+  describe('claim hygiene', () => {
+    const sign = (claims: Record<string, unknown>, extra: jwt.SignOptions = {}) =>
+      jwt.sign(claims, SECRET, {
+        algorithm: 'HS256',
+        subject: 'user-1',
+        audience: PUBLIC_KEY,
+        expiresIn: 300,
+        ...extra,
+      });
+
+    it('answers a non-string claim with a clean 401, not a crash', () => {
+      for (const claims of [
+        { name: { a: 1 }, email: 'a@example.com' },
+        { name: 'Almaz', email: ['a@example.com'] },
+        { name: 'Almaz', phone: 251911000000 },
+      ]) {
+        try {
+          verifyIdentityToken(sign(claims), integration());
+          expect.unreachable();
+        } catch (e) {
+          expect(e).toBeInstanceOf(AppError);
+          expect((e as AppError).status).toBe(401);
+        }
+      }
+    });
+
+    it('caps claim lengths', () => {
+      expect(() => verifyIdentityToken(sign({ name: 'n'.repeat(121), email: 'a@example.com' }), integration())).toThrow(AppError);
+      expect(() => verifyIdentityToken(sign({ name: 'n', email: `${'e'.repeat(250)}@x.co` }), integration())).toThrow(AppError);
+      expect(() => verifyIdentityToken(sign({ name: 'n', phone: '1'.repeat(41) }), integration())).toThrow(AppError);
+      expect(() => verifyIdentityToken(sign({ name: 'n', email: 'a@example.com' }, { subject: 's'.repeat(201) }), integration())).toThrow(AppError);
+      expect(verifyIdentityToken(sign({ name: 'n'.repeat(120), email: 'a@example.com' }), integration()).name).toHaveLength(120);
+    });
+
+    it('rejects an iat more than a minute in the future', () => {
+      const now = new Date();
+      const future = Math.floor(now.getTime() / 1000) + 600;
+      const token = jwt.sign({ name: 'n', email: 'a@example.com', iat: future, exp: future + 300 }, SECRET, {
+        algorithm: 'HS256',
+        subject: 'user-1',
+        audience: PUBLIC_KEY,
+      });
+      expect(() => verifyIdentityToken(token, integration(), now)).toThrow();
+    });
+  });
+
   describe('rotation (FR-12.1)', () => {
     const OLD = generateSecretKey();
     const NEW = generateSecretKey();
@@ -180,6 +226,12 @@ describe('allowed origins (FR-12.4)', () => {
   it('insists on https, except for local development', () => {
     expect(() => normaliseOrigin('http://app.example.com')).toThrow(/must use https/i);
     expect(normaliseOrigin('http://localhost:5173')).toBe('http://localhost:5173');
+  });
+
+  it('accepts only http(s) URLs and never returns "null"', () => {
+    for (const bad of ['javascript://localhost/%0aalert(1)', 'data://localhost/x', 'file://localhost/etc/passwd', 'ftp://localhost']) {
+      expect(() => normaliseOrigin(bad)).toThrow(AppError);
+    }
   });
 
   it('rejects nonsense', () => {

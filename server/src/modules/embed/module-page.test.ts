@@ -97,3 +97,40 @@ describe('what the page ships', () => {
     expect(html).toContain('<html lang="am"');
   });
 });
+
+describe('stored XSS in the inline script', () => {
+  const evil = 'x</script><script>window.x=1</script><!-- \u2028 \u2029 "q" & <b>';
+
+  it('keeps hostile translation text inside the JSON, as escaped data', () => {
+    const html = page({
+      strings: { en: { reportProblem: evil, other: evil } },
+      meta: { en: { name: evil, nativeName: evil, reviewed: true, rtl: false } },
+      ethiopic: { en: [evil] },
+      publicKey: evil,
+      apiBase: evil,
+    });
+
+    // Only the page's own two script blocks may exist.
+    const baseline = page().match(/<script/gi)!.length;
+    expect(html.match(/<script/gi)!.length).toBe(baseline);
+    expect(html.match(/<\/script/gi)!.length).toBe(baseline);
+    expect(html).not.toContain('window.x=1</script>');
+    expect(html).not.toContain('<!-- ');
+
+    // The embedded JSON still round-trips to the original text.
+    const m = /var STRINGS = (.*);\n/.exec(html);
+    expect(m).not.toBeNull();
+    expect(m![1]).not.toMatch(new RegExp('[' + String.fromCharCode(0x2028, 0x2029) + '<>&]'));
+    expect(JSON.parse(m![1]!).en.other).toBe(evil);
+    const key = /var APP_KEY = (.*);\n/.exec(html);
+    expect(JSON.parse(key![1]!)).toBe(evil);
+  });
+
+  it('escapes the document title and lang attribute', () => {
+    const html = page({
+      language: 'en"><script>1</script>',
+      strings: { 'en"><script>1</script>': { reportProblem: '</title><script>1</script>' } },
+    });
+    expect(html.match(/<script/gi)!.length).toBe(page().match(/<script/gi)!.length);
+  });
+});

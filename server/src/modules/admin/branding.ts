@@ -82,8 +82,9 @@ const manage = requirePermission('settings.manage');
 const updateSchema = z.object({
   productName: z.string().trim().min(1, 'Enter a name.').max(40, 'Keep the name to 40 characters.').optional(),
   /** null puts the shipped default back. */
-  primaryColor: z.string().trim().nullable().optional(),
-  secondaryColor: z.string().trim().nullable().optional(),
+  // An empty string means reset, the same as null; it must never be stored as "".
+  primaryColor: z.string().trim().nullable().optional().transform((v) => (v === undefined ? undefined : v || null)),
+  secondaryColor: z.string().trim().nullable().optional().transform((v) => (v === undefined ? undefined : v || null)),
 });
 
 brandingRouter.put(

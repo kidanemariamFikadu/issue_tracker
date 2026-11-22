@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler, paginated, csvRow } from '../../lib/http.js';
 import { badRequest, forbidden, notFound, unprocessable } from '../../lib/errors.js';
-import { currentUser, requirePermission } from '../../middleware/auth.js';
+import { currentUser, requirePermission, type AuthUser } from '../../middleware/auth.js';
 import { uploadFiles } from '../../middleware/upload.js';
 import { canViewIssue, issueVisibilityFilter } from '../../domain/visibility.js';
 import { nextIssueNumber } from '../../domain/issue-number.js';
@@ -168,7 +168,7 @@ issuesRouter.get(
     const query = z
       .object({
         applicationId: z.coerce.number().int().positive(),
-        title: z.string().trim().min(1),
+        title: z.string().trim().min(1).max(255),
         excludeId: z.string().uuid().optional(),
       })
       .parse(req.query);
@@ -193,12 +193,7 @@ issuesRouter.post(
     await assertApplicationUsable(body.applicationId);
 
     // Reporters can only file against applications they are attached to (Q2).
-    if (user.role === 'user') {
-      const attached = await prisma.applicationUser.findUnique({
-        where: { applicationId_userId: { applicationId: body.applicationId, userId: user.id } },
-      });
-      if (!attached) throw forbidden('You are not attached to that application.');
-    }
+    await assertReporterAttached(user, body.applicationId);
 
     // Validate and write every file before the transaction, so a rejected
     // upload never leaves a half-created issue behind.
@@ -351,6 +346,8 @@ issuesRouter.patch(
 
     if (body.applicationId && body.applicationId !== issue.applicationId) {
       await assertApplicationUsable(body.applicationId);
+      // Q2 - moving an issue is filing against the new application.
+      await assertReporterAttached(user, body.applicationId);
     }
 
     const removeIds = body.removeAttachmentIds ?? [];
@@ -1012,6 +1009,15 @@ async function assertApplicationUsable(id: number) {
   const app = await prisma.application.findUnique({ where: { id }, select: { active: true } });
   if (!app) throw unprocessable('That application does not exist.');
   if (!app.active) throw unprocessable('That application is no longer accepting issues.');
+}
+
+/** Q2 - a reporter (role `user`) may only use applications they are attached to. */
+async function assertReporterAttached(user: AuthUser, applicationId: number) {
+  if (user.role !== 'user') return;
+  const attached = await prisma.applicationUser.findUnique({
+    where: { applicationId_userId: { applicationId, userId: user.id } },
+  });
+  if (!attached) throw forbidden('You are not attached to that application.');
 }
 
 async function assertCategoryUsable(id: number) {

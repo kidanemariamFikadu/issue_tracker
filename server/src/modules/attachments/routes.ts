@@ -4,7 +4,7 @@ import { prisma } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { notFound } from '../../lib/errors.js';
 import { currentUser } from '../../middleware/auth.js';
-import { canViewIssue } from '../../domain/visibility.js';
+import { canViewIssue, commentVisibilityFilter } from '../../domain/visibility.js';
 import { fileHeaders, resolveStoredPath } from '../../domain/uploads.js';
 
 export const attachmentsRouter = Router();
@@ -44,8 +44,13 @@ attachmentsRouter.get(
   handler(async (req, res) => {
     const user = currentUser(req);
 
-    const attachment = await prisma.commentAttachment.findUnique({
-      where: { id: req.params.id! },
+    // A removed comment's files go with it, and a non-staff viewer of a
+    // module-filed issue only reaches files on comments the reporter can read.
+    const attachment = await prisma.commentAttachment.findFirst({
+      where: {
+        id: req.params.id!,
+        comment: { deletedAt: null, AND: [commentVisibilityFilter(user)] },
+      },
       select: {
         path: true,
         originalName: true,

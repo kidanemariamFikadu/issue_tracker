@@ -38,15 +38,36 @@ declare global {
 
 /**
  * NFR-9 - rate limits. The module is public-facing, so the limits are applied
- * before any database work. 600 requests per app per minute; new issues are
- * limited separately, per reporter, in the route.
+ * before any database work, in this order:
+ *
+ *  1. per client address (300/min) - first, so one address cannot spray random
+ *     app keys and get a fresh bucket for each;
+ *  2. per app key *and* address (600/min) - keyed on both so that anyone who
+ *     knows an app's public key (it is public by design) cannot use it to
+ *     exhaust that app's budget for everybody else;
+ *  3. new issues (20/hour) and comments (60/hour), per reporter, in the routes.
  */
+export const ipLimiterKey = (req: Request): string => `ip:${req.ip ?? 'unknown'}`;
+export const appLimiterKey = (req: Request): string =>
+  `app:${appKeyOf(req) ?? '-'}:${req.ip ?? 'unknown'}`;
+
+export const embedIpLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: env.isTest ? 100_000 : 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: ipLimiterKey,
+  message: {
+    error: { code: 'rate_limited', message: 'Too many requests. Try again shortly.' },
+  },
+});
+
 export const embedAppLimiter = rateLimit({
   windowMs: 60_000,
   limit: env.isTest ? 100_000 : 600,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => appKeyOf(req) ?? req.ip ?? 'unknown',
+  keyGenerator: appLimiterKey,
   message: {
     error: { code: 'rate_limited', message: 'Too many requests from this app. Try again shortly.' },
   },
@@ -63,6 +84,21 @@ export const embedCreateLimiter = rateLimit({
     error: {
       code: 'rate_limited',
       message: 'You have reported a lot of issues in the last hour. Please try again later.',
+    },
+  },
+});
+
+/** NFR-9 - 60 comments per external reporter per hour. */
+export const embedCommentLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: env.isTest ? 100_000 : 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `comment:${req.embed?.reporter.id ?? req.ip ?? 'unknown'}`,
+  message: {
+    error: {
+      code: 'rate_limited',
+      message: 'You have posted a lot of comments in the last hour. Please try again later.',
     },
   },
 });

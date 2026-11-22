@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { EmptyState, Spinner } from '../components/ui';
 import { C, Chip, Page, PageHeader, Panel, focusRing } from '../components/design';
 import { GUIDES } from '../content/guides';
+import { isSafeHttpUrl } from '../lib/safe-url';
 import type { UserManual } from '../lib/types';
 
 /** FR-8.4 - all authenticated users can read the user manuals, in sequence. */
@@ -57,12 +58,13 @@ export function ManualsPage() {
           <ol className="-mx-5 divide-y divide-[#E3E8EB]">
             {items.map((manual, index) => (
               <li key={manual.id}>
-                <a
-                  href={manual.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="flex items-center gap-3 rounded-lg px-5 py-3.5 transition hover:bg-slate-50/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
-                >
+                {isSafeHttpUrl(manual.url) ? (
+                  <a
+                    href={manual.url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="flex items-center gap-3 rounded-lg px-5 py-3.5 transition hover:bg-slate-50/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
+                  >
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
                     {index + 1}
                   </span>
@@ -78,7 +80,17 @@ export function ManualsPage() {
                   >
                     Open →
                   </span>
-                </a>
+                  </a>
+                ) : (
+                  <div className="flex items-center gap-3 px-5 py-3.5">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
+                      {index + 1}
+                    </span>
+                    <span className="min-w-0 flex-1 text-sm font-medium text-[#171717]">
+                      {manual.title} <span className="font-normal text-slate-500">(invalid link)</span>
+                    </span>
+                  </div>
+                )}
               </li>
             ))}
           </ol>

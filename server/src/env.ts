@@ -20,12 +20,15 @@ for (const candidate of [
 }
 
 const schema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // Production unless said otherwise: forgetting to set it must fail safe (stricter
+  // secrets, no error details), not fail open.
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   WEB_ORIGIN: z.string().default('http://localhost:5173'),
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
-  JWT_TTL: z.string().default('12h'),
+  // Matches the one-day session in modules/auth (SESSION_DAYS).
+  JWT_TTL: z.string().default('24h'),
   STORAGE_ROOT: z.string().default('./storage/attachments'),
   /**
    * FR-12.1 - encrypts app integration secrets at rest. 32 bytes of hex.

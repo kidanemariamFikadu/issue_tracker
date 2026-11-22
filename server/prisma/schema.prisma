@@ -65,6 +65,10 @@ model User {
   twoFactorSecret        String?   @map("two_factor_secret")
   twoFactorConfirmedAt   DateTime? @map("two_factor_confirmed_at")
   twoFactorRecoveryCodes String?   @map("two_factor_recovery_codes")
+  /// A secret being enrolled. The active secret is untouched until a code from this one is confirmed.
+  twoFactorPendingSecret String?   @map("two_factor_pending_secret")
+  /// The last TOTP time step accepted, so a code cannot be used twice.
+  twoFactorLastStep      Int?      @map("two_factor_last_step")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")

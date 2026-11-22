@@ -652,3 +652,37 @@ names such as `.local` and `.internal`. A redirect is never followed; it counts 
 attempt. `localhost` is accepted only outside production, to develop a receiver. One window
 remains, DNS rebinding between the check and the connection: run the scheduler on a host with
 no route to internal services to close it.
+
+## Account security
+
+- **Two-factor** (admins and developers must have it; reporters may). A six-digit code is
+  accepted **once**: the time step is recorded, so a watched or phished code cannot be replayed.
+  Each account gets eight single-use **recovery codes** when it enrols; entering one in place of a
+  code signs you in and uses it up, so losing the phone does not mean editing the database.
+- **A reset link never signs you in.** For an existing user it sets the new password and sends
+  them to sign in, authenticator code included; only a brand-new account (no password yet) is
+  signed in, so it can enrol. A reset also revokes sessions and API tokens.
+- **Sensitive changes need the password.** Starting two-factor setup, turning it off, changing
+  the email, changing the password and creating an API token all re-check the current password
+  (and a current code where two-factor is on). The new authenticator secret is held as
+  "pending" and replaces the active one only when a code from it is confirmed. A **personal API
+  token can do none of these**.
+- **Brute force.** Sign-in is limited per client address (10 / 15 min) **and** per account (10
+  failures / 15 min, wherever they come from); the sensitive routes above are limited per user.
+  The counters are in the API process's memory: a restart clears them and two instances count
+  separately, so put a shared store behind them before scaling out.
+- **Cross-site writes are refused.** A write (`POST`/`PUT`/`PATCH`/`DELETE`) whose `Origin` is not
+  `WEB_ORIGIN` gets 403, on top of the `SameSite=Lax` session cookie. Requests with no `Origin`
+  (API tokens, scripts, tests) are unaffected. `/api/embed` is separate.
+- **Sessions** last one day; the session token is signed and verified with HS256 only.
+  `NODE_ENV` defaults to `production`, so forgetting to set it fails safe.
+- A half-enrolled admin or developer can reach `/me` and the two-factor setup, nothing else.
+
+### Known dependency advisories
+
+`npm audit` still lists advisories that are **not reachable in production** or **not exploitable
+here**: `vite`/`esbuild` (dev server only; it is bound to localhost, never use `--host` on a
+shared network), the `vitest` family (test runner only; do not run its UI or API server on a
+shared network), and `react-router` 6.x (open redirects need an attacker-controlled path passed to
+a link or `navigate`; no call site does, and `zod` is covered below). Upgrade them when the major
+versions are scheduled; none blocks release.

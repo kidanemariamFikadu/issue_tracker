@@ -14,6 +14,8 @@ import {
   authenticateEmbed,
   clientContextSchema,
   embedAppLimiter,
+  embedCommentLimiter,
+  embedIpLimiter,
   embedContext,
   embedCreateLimiter,
 } from './context.js';
@@ -40,6 +42,7 @@ export const embedRouter = Router();
  */
 embedRouter.get(
   '/module',
+  embedIpLimiter,
   embedAppLimiter,
   handler(async (req, res) => {
     const publicKey = z
@@ -109,7 +112,7 @@ embedRouter.get(
   }),
 );
 
-embedRouter.use(embedAppLimiter, authenticateEmbed);
+embedRouter.use(embedIpLimiter, embedAppLimiter, authenticateEmbed);
 
 /** What an external reporter is allowed to see of an issue (FR-12.7). */
 const issueView = {
@@ -356,6 +359,10 @@ embedRouter.get(
 /** POST /api/embed/issues/:number/comments - FR-12.8 */
 embedRouter.post(
   '/issues/:number/comments',
+  (req, res, next) => {
+    // Keyed on the reporter, so it runs after authentication.
+    void embedCommentLimiter(req, res, next);
+  },
   uploadFiles,
   handler(async (req, res) => {
     const ctx = embedContext(req);

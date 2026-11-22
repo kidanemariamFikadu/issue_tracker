@@ -2,7 +2,7 @@ import type { Prisma, Role } from '@prisma/client';
 import { prisma, notDeleted } from '../../prisma.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { can } from '../../domain/permissions.js';
-import { issueVisibilityFilter } from '../../domain/visibility.js';
+import { commentVisibilityFilter, issueVisibilityFilter } from '../../domain/visibility.js';
 import { parseIssueNumber } from '../../domain/issue-number.js';
 import type { ListIssuesQuery } from './schemas.js';
 
@@ -40,6 +40,7 @@ export async function buildIssueWhere(
   if (q.search) {
     const term = q.search;
     const numeric = parseIssueNumber(term);
+    const staff = can(user.role, 'issue.view.all');
     clauses.push({
       OR: [
         { issueNumber: { contains: term, mode: 'insensitive' } },
@@ -50,22 +51,36 @@ export async function buildIssueWhere(
         { description: { contains: term, mode: 'insensitive' } },
         { stepsToReproduce: { contains: term, mode: 'insensitive' } },
         { expectedActual: { contains: term, mode: 'insensitive' } },
-        { comments: { some: { comment: { contains: term, mode: 'insensitive' }, ...notDeleted } } },
+        // FR-3.6 - a non-staff viewer can only match text they could read.
+        {
+          comments: {
+            some: {
+              comment: { contains: term, mode: 'insensitive' },
+              ...notDeleted,
+              AND: [commentVisibilityFilter(user)],
+            },
+          },
+        },
         /**
          * FR-4.1 - on a module-filed issue, the external reporter's own details
          * are searchable too, so support can find "every report from this
-         * phone number" without knowing the issue number.
+         * phone number" without knowing the issue number. FR-12.11 - only for
+         * staff, otherwise a search would reveal the hidden contact details.
          */
-        {
-          externalReporter: {
-            OR: [
-              { name: { contains: term, mode: 'insensitive' } },
-              { email: { contains: term, mode: 'insensitive' } },
-              { phone: { contains: term } },
-              { externalUserId: { contains: term } },
-            ],
-          },
-        },
+        ...(staff
+          ? [
+              {
+                externalReporter: {
+                  OR: [
+                    { name: { contains: term, mode: 'insensitive' as const } },
+                    { email: { contains: term, mode: 'insensitive' as const } },
+                    { phone: { contains: term } },
+                    { externalUserId: { contains: term } },
+                  ],
+                },
+              },
+            ]
+          : []),
       ],
     });
   }
@@ -161,9 +176,11 @@ export async function similarIssues(params: {
   excludeId?: string;
 }) {
   const words = params.title
+    .slice(0, 255)
     .toLowerCase()
     .split(/[^a-z0-9]+/i)
-    .filter((w) => w.length >= 4);
+    .filter((w) => w.length >= 4)
+    .slice(0, 10);
   if (words.length === 0) return [];
 
   const visibility = await issueVisibilityFilter(params.user);
@@ -198,15 +215,35 @@ export async function similarIssues(params: {
  *
  * Applied to every issue leaving the API, so a new endpoint cannot forget it.
  */
-export function shapeIssue<T extends { externalReporter?: ExternalReporterShape | null }>(
-  issue: T,
-  role: Role,
-): T {
-  if (!issue.externalReporter) return issue;
+export function shapeIssue<
+  T extends {
+    externalReporter?: ExternalReporterShape | null;
+    agent?: { phone?: string | null } | null;
+    original?: { id: string; issueNumber: string } | null;
+    duplicates?: { id: string; issueNumber: string }[];
+  },
+>(issue: T, role: Role): T {
   if (can(role, 'issue.view.all')) return issue;
 
-  const { email: _email, phone: _phone, externalUserId: _id, ...rest } = issue.externalReporter;
-  return { ...issue, externalReporter: rest as ExternalReporterShape };
+  const shaped: T = { ...issue };
+
+  if (issue.externalReporter) {
+    const { email: _email, phone: _phone, externalUserId: _id, ...rest } = issue.externalReporter;
+    shaped.externalReporter = rest as ExternalReporterShape;
+  }
+  // A reporter has no need for the agent's phone number, nor for the titles of
+  // issues they may not otherwise be able to see.
+  if (issue.agent) {
+    const { phone: _p, ...agent } = issue.agent;
+    shaped.agent = agent as T['agent'];
+  }
+  if (issue.original) {
+    shaped.original = { id: issue.original.id, issueNumber: issue.original.issueNumber } as T['original'];
+  }
+  if (issue.duplicates) {
+    shaped.duplicates = issue.duplicates.map((d) => ({ id: d.id, issueNumber: d.issueNumber })) as T['duplicates'];
+  }
+  return shaped;
 }
 
 type ExternalReporterShape = {

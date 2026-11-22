@@ -36,6 +36,12 @@ export function ProfilePage() {
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
+  const [emailPassword, setEmailPassword] = useState('');
+  const [disabling, setDisabling] = useState(false);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+  const [disableError, setDisableError] = useState<string | null>(null);
+  const emailChanged = email.trim() !== user.email;
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
@@ -84,8 +90,10 @@ export function ProfilePage() {
       api.patch<unknown>('/auth/profile', {
         name: name.trim(),
         email: email.trim(),
+        ...(emailChanged ? { currentPassword: emailPassword } : {}),
       }),
     onSuccess: async () => {
+      setEmailPassword('');
       setProfileMessage('Saved.');
       await refresh();
     },
@@ -134,8 +142,21 @@ export function ProfilePage() {
   });
 
   const disableTwoFactor = useMutation({
-    mutationFn: () => api.delete<void>('/auth/two-factor'),
-    onSuccess: () => void refresh(),
+    mutationFn: () =>
+      api.post<void>('/auth/two-factor/disable', {
+        currentPassword: disablePassword,
+        code: disableCode.trim(),
+      }),
+    onSuccess: () => {
+      setDisabling(false);
+      setDisablePassword('');
+      setDisableCode('');
+      void refresh();
+    },
+    onError: (caught) =>
+      setDisableError(
+        caught instanceof ApiError ? caught.message : 'Could not turn off two-factor.',
+      ),
   });
 
   const twoFactorOptional = user.role === 'user';
@@ -254,11 +275,31 @@ export function ProfilePage() {
                 required
               />
             </Field>
+            {emailChanged && (
+              <Field
+                label="Current password"
+                hint="Needed to change your email address."
+                required
+              >
+                <input
+                  type="password"
+                  className={inputClass}
+                  value={emailPassword}
+                  onChange={(event) => setEmailPassword(event.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+              </Field>
+            )}
             <Button
               type="submit"
               variant="primary"
               size="sm"
-              disabled={saveProfile.isPending || (name === user.name && email === user.email)}
+              disabled={
+                saveProfile.isPending ||
+                (name === user.name && !emailChanged) ||
+                (emailChanged && emailPassword === '')
+              }
             >
               Save changes
             </Button>
@@ -326,19 +367,79 @@ export function ProfilePage() {
           {user.twoFactorEnabled ? (
             <div className="space-y-3">
               <Alert tone="success">Two-factor authentication is on for this account.</Alert>
+              <p className="text-sm text-slate-600">
+                Lost your recovery codes, or used some?{' '}
+                <Link to="/two-factor/setup" className="font-medium text-secondary hover:underline">
+                  Get new recovery codes
+                </Link>{' '}
+                (needs your password and a current code; it also replaces your authenticator).
+              </p>
               {twoFactorOptional ? (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() => {
-                    if (window.confirm('Turn off two-factor authentication?')) {
+                disabling ? (
+                  <form
+                    className="space-y-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      setDisableError(null);
                       disableTwoFactor.mutate();
-                    }
-                  }}
-                  disabled={disableTwoFactor.isPending}
-                >
-                  Turn it off
-                </Button>
+                    }}
+                  >
+                    {disableError && <Alert tone="error">{disableError}</Alert>}
+                    <Field label="Confirm your password" required>
+                      <input
+                        type="password"
+                        className={inputClass}
+                        value={disablePassword}
+                        onChange={(event) => setDisablePassword(event.target.value)}
+                        autoComplete="current-password"
+                        autoFocus
+                        required
+                      />
+                    </Field>
+                    <Field
+                      label="Current authenticator code"
+                      hint="A code from your authenticator app, or one of your recovery codes."
+                      required
+                    >
+                      <input
+                        type="text"
+                        inputMode="text"
+                        autoComplete="one-time-code"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        className={inputClass}
+                        value={disableCode}
+                        onChange={(event) => setDisableCode(event.target.value)}
+                        maxLength={20}
+                        required
+                      />
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        variant="danger"
+                        disabled={disableTwoFactor.isPending}
+                      >
+                        {disableTwoFactor.isPending ? 'Turning off…' : 'Turn off two-factor'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setDisabling(false);
+                          setDisableError(null);
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <Button size="sm" variant="danger" onClick={() => setDisabling(true)}>
+                    Turn it off
+                  </Button>
+                )
               ) : (
                 <p className="text-sm text-slate-600">
                   Your role requires it, so it cannot be turned off.

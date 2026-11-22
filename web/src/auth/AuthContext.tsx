@@ -12,7 +12,9 @@ type AuthState = {
     email: string,
     password: string,
     twoFactorCode?: string,
-  ) => Promise<{ twoFactorRequired: true } | { session: Session }>;
+  ) => Promise<
+    { twoFactorRequired: true } | { session: Session; recoveryCodesLeft?: number }
+  >;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setSession: (session: Session) => void;
@@ -51,8 +53,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if ('twoFactorRequired' in result) return { twoFactorRequired: true };
-    setSessionState(result);
-    return { session: result };
+    const { recoveryCodesLeft, ...rest } = result;
+    setSessionState(rest);
+    return {
+      session: rest,
+      ...(typeof recoveryCodesLeft === 'number' ? { recoveryCodesLeft } : {}),
+    };
   }, []);
 
   const logout = useCallback(async () => {

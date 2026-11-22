@@ -49,4 +49,12 @@ describe('viewing a stored file (NFR-3)', () => {
     expect(h['Content-Disposition']).not.toMatch(/[\r\n]/);
     expect(h['Content-Disposition']).toContain('filename="x_.pdf__Set-Cookie: a=b"');
   });
+
+  it('keeps the quoted filename ASCII and carries the real name in filename*', () => {
+    const name = '\u1230\u120b\u121d report.pdf';
+    const h = fileHeaders('application/pdf', name, false)['Content-Disposition']!;
+    expect(h).toMatch(/^[\x20-\x7e]*$/);
+    expect(h).toContain('filename="___ report.pdf"');
+    expect(h).toContain("filename*=UTF-8''%E1%88%B0%E1%88%8B%E1%88%9D%20report.pdf");
+  });
 });

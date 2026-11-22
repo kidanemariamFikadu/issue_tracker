@@ -29,7 +29,10 @@ declare global {
 export const AUTH_COOKIE = 'it_session';
 
 export function signSessionToken(payload: { sub: string; sid: string }): string {
-  return jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_TTL } as jwt.SignOptions);
+  return jwt.sign(payload, env.JWT_SECRET, {
+    algorithm: 'HS256',
+    expiresIn: env.JWT_TTL,
+  } as jwt.SignOptions);
 }
 
 export const hashToken = (raw: string) => crypto.createHash('sha256').update(raw).digest('hex');
@@ -68,7 +71,11 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     let claims: { sub: string; sid: string };
     try {
-      claims = jwt.verify(raw, env.JWT_SECRET) as { sub: string; sid: string };
+      // Pinned to HS256: never accept whatever algorithm the token claims.
+      claims = jwt.verify(raw, env.JWT_SECRET, { algorithms: ['HS256'] }) as {
+        sub: string;
+        sid: string;
+      };
     } catch {
       throw unauthorized('Your session has expired. Please sign in again.');
     }

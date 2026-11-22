@@ -45,6 +45,15 @@ async function setup() {
 }
 
 describe('GET /attachments/:id', () => {
+  it('serves a file whose name is not Latin-1 with a 200', async () => {
+    const { reporter, issue } = await setup();
+    const name = '\u1230\u120b\u121d.pdf';
+    const pdf = await store(name, PDF, 'application/pdf', issue.id);
+    const res = await (await signIn(reporter)).get(`/api/attachments/${pdf.id}`).expect(200);
+    expect(res.headers['content-disposition']).toContain(`filename*=UTF-8''%E1%88%B0`);
+    expect(res.headers['content-disposition']).toMatch(/^[\x20-\x7e]*$/);
+  });
+
   it('downloads a PDF by default and shows it inline with ?view=1', async () => {
     const { reporter, issue } = await setup();
     const pdf = await store('report.pdf', PDF, 'application/pdf', issue.id);

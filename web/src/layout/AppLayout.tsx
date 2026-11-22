@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { useAuth } from '../auth/AuthContext';
 import { NotificationBell } from './NotificationBell';
 import { Avatar } from '../components/Avatar';
+import { Alert } from '../components/ui';
 import { focusRing } from '../components/design';
 import type { Permission } from '../lib/types';
 import { REPORT_SECTIONS, SETTINGS_SECTIONS, type SectionDef } from '../lib/sections';
@@ -274,6 +275,37 @@ function SideNav({ items }: { items: NavItem[] }) {
   );
 }
 
+/** Shown after a sign-in with a recovery code; passed through navigate state. */
+function RecoveryNotice() {
+  const location = useLocation();
+  const left = (location.state as { recoveryCodesLeft?: number } | null)?.recoveryCodesLeft;
+  const [dismissed, setDismissed] = useState(false);
+  return (
+    <div aria-live="polite" className={typeof left === 'number' && !dismissed ? 'mb-3' : undefined}>
+      {typeof left === 'number' && !dismissed && (
+        <Alert tone="warning">
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              You signed in with a recovery code. {left} left. Generate new ones in your{' '}
+              <Link to="/profile" className="font-medium underline">
+                profile
+              </Link>
+              .
+            </span>
+            <button
+              type="button"
+              onClick={() => setDismissed(true)}
+              className="rounded-full px-3 py-1 text-xs font-medium hover:bg-amber-100"
+            >
+              Dismiss
+            </button>
+          </span>
+        </Alert>
+      )}
+    </div>
+  );
+}
+
 export function AppLayout() {
   const { session, can, logout } = useAuth();
   const navigate = useNavigate();
@@ -456,6 +488,7 @@ export function AppLayout() {
         </div>
 
         <main className="mx-auto max-w-7xl px-4 pb-10 pt-2">
+          <RecoveryNotice />
           <Outlet />
         </main>
       </div>

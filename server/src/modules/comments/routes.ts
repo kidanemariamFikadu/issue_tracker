@@ -5,7 +5,7 @@ import { handler } from '../../lib/http.js';
 import { forbidden, notFound, unprocessable } from '../../lib/errors.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
 import { uploadFiles } from '../../middleware/upload.js';
-import { canViewIssue } from '../../domain/visibility.js';
+import { canViewIssue, commentVisibilityFilter } from '../../domain/visibility.js';
 import { notify } from '../../domain/notifications.js';
 import { deleteStoredFile, storeFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
 import { can } from '../../domain/permissions.js';
@@ -66,7 +66,7 @@ commentsRouter.get(
     if (!visible) throw notFound('That issue does not exist, or you cannot see it.');
 
     const comments = await prisma.issueComment.findMany({
-      where: { issueReportId: req.params.issueId! },
+      where: { issueReportId: req.params.issueId!, AND: [commentVisibilityFilter(user)] },
       orderBy: { createdAt: 'asc' },
       select: commentSelect,
     });
@@ -176,9 +176,13 @@ commentsRouter.patch(
 
     const existing = await prisma.issueComment.findFirst({
       where: { id: req.params.id!, ...notDeleted },
-      select: { id: true, createdById: true, comment: true },
+      select: { id: true, createdById: true, comment: true, issueReportId: true },
     });
     if (!existing) throw notFound('That comment no longer exists.');
+    // The issue must still be visible to the editor and not soft-deleted.
+    if (!(await canViewIssue(user, existing.issueReportId))) {
+      throw notFound('That comment no longer exists.');
+    }
     if (existing.createdById !== user.id) throw forbidden('You can only edit your own comments.');
 
     const comment = await prisma.issueComment.update({
@@ -207,9 +211,12 @@ commentsRouter.delete(
     const user = currentUser(req);
     const existing = await prisma.issueComment.findFirst({
       where: { id: req.params.id!, ...notDeleted },
-      select: { id: true, createdById: true },
+      select: { id: true, createdById: true, issueReportId: true },
     });
     if (!existing) throw notFound('That comment no longer exists.');
+    if (!(await canViewIssue(user, existing.issueReportId))) {
+      throw notFound('That comment no longer exists.');
+    }
     if (existing.createdById !== user.id) throw forbidden('You can only delete your own comments.');
 
     await prisma.issueComment.update({

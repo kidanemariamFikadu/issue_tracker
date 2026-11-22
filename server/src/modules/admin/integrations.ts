@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { booleanParam } from '../../lib/params.js';
 import { env } from '../../env.js';
 import { assertSafeWebhookUrl } from '../../domain/outbound.js';
 import { prisma, notDeleted } from '../../prisma.js';
@@ -203,7 +204,7 @@ integrationsRouter.get(
       .object({
         page: z.coerce.number().int().positive().default(1),
         perPage: z.coerce.number().int().min(5).max(100).default(25),
-        failedOnly: z.coerce.boolean().optional(),
+        failedOnly: booleanParam().optional(),
       })
       .parse(req.query);
 
