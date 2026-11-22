@@ -18,10 +18,14 @@ export function rowToEntry(row: {
   strings: unknown;
   ethiopicMonths: unknown;
   ethiopicMonthsReviewed: boolean;
+  calendar: string | null;
+  gregorianMonths: unknown;
+  gregorianMonthsReviewed: boolean;
   rtl: boolean;
   note: string | null;
 }): LanguageEntry {
   const months = Array.isArray(row.ethiopicMonths) ? (row.ethiopicMonths as string[]) : undefined;
+  const gregorian = Array.isArray(row.gregorianMonths) ? (row.gregorianMonths as string[]) : undefined;
   return {
     name: row.name,
     nativeName: row.nativeName,
@@ -29,6 +33,9 @@ export function rowToEntry(row: {
     strings: (row.strings ?? {}) as Record<string, string>,
     ...(months ? { ethiopicMonths: months } : {}),
     ethiopicMonthsReviewed: row.ethiopicMonthsReviewed,
+    ...(row.calendar === 'gregorian' || row.calendar === 'ethiopic' ? { calendar: row.calendar } : {}),
+    ...(gregorian ? { gregorianMonths: gregorian } : {}),
+    gregorianMonthsReviewed: row.gregorianMonthsReviewed,
     rtl: row.rtl,
     ...(row.note ? { note: row.note } : {}),
   };

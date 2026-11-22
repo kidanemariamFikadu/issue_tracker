@@ -491,6 +491,11 @@ model ModuleLanguage {
   strings                Json      @default("{}")
   ethiopicMonths         Json?     @map("ethiopic_months")
   ethiopicMonthsReviewed Boolean   @default(false) @map("ethiopic_months_reviewed")
+  /// "gregorian" or "ethiopic": which calendar dates are shown in. Null = the default for the language.
+  calendar               String?
+  /// Twelve month names for Gregorian dates, for languages the device cannot format.
+  gregorianMonths        Json?     @map("gregorian_months")
+  gregorianMonthsReviewed Boolean  @default(false) @map("gregorian_months_reviewed")
   rtl                    Boolean   @default(false)
   note                   String?
   reviewedById           String?   @map("reviewed_by_id")

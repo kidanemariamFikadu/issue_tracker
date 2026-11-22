@@ -108,13 +108,14 @@ describe('editing translations', () => {
     await a.put('/api/admin/module-languages/en').send({ strings: {} }).expect(404);
   });
 
-  it('only accepts Ethiopian months on Amharic and Tigrinya, and exactly thirteen', async () => {
+  it('accepts Ethiopian month names for any language, and exactly thirteen', async () => {
     const a = await admin();
     await a
       .post('/api/admin/module-languages')
       .send({ code: 'ar', name: 'Arabic', nativeName: 'العربية' });
     const months = Array.from({ length: 13 }, (_, i) => `M${i + 1}`);
-    await a.put('/api/admin/module-languages/ar').send({ ethiopicMonths: months }).expect(422);
+    await a.put('/api/admin/module-languages/ar').send({ ethiopicMonths: months }).expect(200);
+    await a.put('/api/admin/module-languages/om').send({ ethiopicMonths: months }).expect(200);
     await a.put('/api/admin/module-languages/am').send({ ethiopicMonths: months.slice(1) }).expect(422);
     await a.put('/api/admin/module-languages/am').send({ ethiopicMonths: months }).expect(200);
   });

@@ -20,16 +20,59 @@ import { usesEthiopicCalendar } from './ethiopic.js';
 
 export const SOURCE_LANGUAGE = 'en';
 
+export type CalendarKind = 'gregorian' | 'ethiopic';
+
+/**
+ * Which calendar a language shows dates in. A language may be set either way;
+ * until someone sets it, Amharic and Tigrinya use the Ethiopian calendar (Q17)
+ * and every other language the Gregorian one.
+ */
+export function calendarOf(code: string, entry?: { calendar?: CalendarKind } | undefined): CalendarKind {
+  if (entry?.calendar === 'gregorian' || entry?.calendar === 'ethiopic') return entry.calendar;
+  return usesEthiopicCalendar(code) ? 'ethiopic' : 'gregorian';
+}
+
+export const ETHIOPIC_MONTH_COUNT = 13;
+export const GREGORIAN_MONTH_COUNT = 12;
+
+/**
+ * What a translator sees beside each box: the English name of the month. These
+ * are reference labels, never offered to users as a translation, and the
+ * Ethiopian ones are the usual English spellings of the Ge'ez names.
+ */
+export const GREGORIAN_MONTH_REFERENCE = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+export const ETHIOPIC_MONTH_REFERENCE = [
+  'Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit', 'Megabit',
+  'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume',
+] as const;
+
+/** A list of exactly `count` non-blank names. */
+export function isCompleteMonthList(value: unknown, count: number): value is string[] {
+  return Array.isArray(value) && value.length === count && value.every((v) => typeof v === 'string' && v.trim() !== '');
+}
+
 export type LanguageEntry = {
   name: string;
   nativeName: string;
   reviewed: boolean;
   note?: string;
   strings: Record<string, string>;
-  /** Q17 - the thirteen Ethiopian month names, on Amharic and Tigrinya only. */
+  /** Q17 - the thirteen Ethiopian month names. Any language may have them. */
   ethiopicMonths?: string[];
   /** Reviewed separately from the interface text: see `showsEthiopicDates`. */
   ethiopicMonthsReviewed?: boolean;
+  /**
+   * Which calendar dates are shown in. Absent means the default for the
+   * language: Ethiopian for Amharic and Tigrinya, Gregorian for the rest.
+   */
+  calendar?: CalendarKind;
+  /** The twelve Gregorian month names, for a language the device cannot format. */
+  gregorianMonths?: string[];
+  /** Reviewed separately, like the Ethiopian ones. */
+  gregorianMonthsReviewed?: boolean;
   /** Right-to-left script; the module page sets its direction from this. */
   rtl?: boolean;
 };
@@ -203,10 +246,18 @@ export function isOfferableInProduction(code: string): boolean {
 
 /** Q17 - the same question for Ethiopian dates, which need both reviews. */
 export function showsEthiopicDatesInProduction(code: string): boolean {
-  if (!usesEthiopicCalendar(code)) return false;
   const entry = loadLanguages().languages[code];
-  if (!entry?.ethiopicMonths || entry.ethiopicMonths.length !== 13) return false;
-  return isOfferableInProduction(code) && entry.ethiopicMonthsReviewed === true;
+  if (calendarOf(code, entry) !== 'ethiopic') return false;
+  if (!isCompleteMonthList(entry?.ethiopicMonths, ETHIOPIC_MONTH_COUNT)) return false;
+  return isOfferableInProduction(code) && entry!.ethiopicMonthsReviewed === true;
+}
+
+/** The same question for translated Gregorian month names. */
+export function showsGregorianMonthNamesInProduction(code: string): boolean {
+  const entry = loadLanguages().languages[code];
+  if (calendarOf(code, entry) !== 'gregorian') return false;
+  if (!isCompleteMonthList(entry?.gregorianMonths, GREGORIAN_MONTH_COUNT)) return false;
+  return isOfferableInProduction(code) && entry!.gregorianMonthsReviewed === true;
 }
 
 export function isOfferable(code: string, allowUnreviewed: boolean): boolean {
@@ -232,14 +283,28 @@ export function isOfferable(code: string, allowUnreviewed: boolean): boolean {
  * dates, which are at least unambiguous.
  */
 export function showsEthiopicDates(code: string, allowUnreviewed: boolean): boolean {
-  if (!usesEthiopicCalendar(code)) return false;
-
   const entry = loadLanguages().languages[code];
-  if (!entry?.ethiopicMonths || entry.ethiopicMonths.length !== 13) return false;
+  if (calendarOf(code, entry) !== 'ethiopic') return false;
+  if (!isCompleteMonthList(entry?.ethiopicMonths, ETHIOPIC_MONTH_COUNT)) return false;
   if (!isOfferable(code, allowUnreviewed)) return false;
 
   if (allowUnreviewed || !env.isProduction) return true;
-  return entry.reviewed === true && entry.ethiopicMonthsReviewed === true;
+  return entry!.reviewed === true && entry!.ethiopicMonthsReviewed === true;
+}
+
+/**
+ * Whether the page writes Gregorian dates with this language's own month names
+ * instead of leaving it to the device, which may not know the language and then
+ * falls back to English. Needs the same two reviews as the Ethiopian names.
+ */
+export function showsGregorianMonthNames(code: string, allowUnreviewed: boolean): boolean {
+  const entry = loadLanguages().languages[code];
+  if (calendarOf(code, entry) !== 'gregorian') return false;
+  if (!isCompleteMonthList(entry?.gregorianMonths, GREGORIAN_MONTH_COUNT)) return false;
+  if (!isOfferable(code, allowUnreviewed)) return false;
+
+  if (allowUnreviewed || !env.isProduction) return true;
+  return entry!.reviewed === true && entry!.gregorianMonthsReviewed === true;
 }
 
 /**
@@ -251,6 +316,8 @@ export function stringTable(allowUnreviewed: boolean): {
   meta: Record<string, { name: string; nativeName: string; reviewed: boolean; rtl: boolean }>;
   /** Q17 - month names only for languages actually showing Ethiopian dates. */
   ethiopic: Record<string, string[]>;
+  /** Translated Gregorian month names, only for languages cleared to use them. */
+  gregorian: Record<string, string[]>;
 } {
   const file = loadLanguages();
   const english = file.languages[SOURCE_LANGUAGE]?.strings ?? {};
@@ -258,6 +325,7 @@ export function stringTable(allowUnreviewed: boolean): {
   const strings: Record<string, Record<string, string>> = { [SOURCE_LANGUAGE]: english };
   const meta: Record<string, { name: string; nativeName: string; reviewed: boolean; rtl: boolean }> = {};
   const ethiopic: Record<string, string[]> = {};
+  const gregorian: Record<string, string[]> = {};
 
   for (const [code, entry] of Object.entries(file.languages)) {
     meta[code] = {
@@ -274,9 +342,12 @@ export function stringTable(allowUnreviewed: boolean): {
     if (showsEthiopicDates(code, allowUnreviewed)) {
       ethiopic[code] = entry.ethiopicMonths!;
     }
+    if (showsGregorianMonthNames(code, allowUnreviewed)) {
+      gregorian[code] = entry.gregorianMonths!;
+    }
   }
 
-  return { strings, meta, ethiopic };
+  return { strings, meta, ethiopic, gregorian };
 }
 
 /** Surfaced to admins, the way the holiday config warnings are. */
@@ -298,9 +369,21 @@ export function languageWarnings(): string[] {
       warnings.push(
         `${entry.name} (${code}) has no translated text yet and is not offered. ${entry.note ?? 'It needs a translator.'}`,
       );
-    } else if (entry.reviewed === true && entry.ethiopicMonths && entry.ethiopicMonthsReviewed !== true) {
+    } else if (
+      entry.reviewed === true &&
+      calendarOf(code, entry) === 'ethiopic' &&
+      entry.ethiopicMonthsReviewed !== true
+    ) {
       warnings.push(
-        `${entry.name} (${code}) is reviewed, but its Ethiopian month names are not, so it shows Gregorian dates. Check the month names and set "ethiopicMonthsReviewed": true.`,
+        `${entry.name} (${code}) is set to the Ethiopian calendar and is reviewed, but its month names are not, so it shows Gregorian dates for now. Check the month names and mark them reviewed.`,
+      );
+    } else if (
+      entry.reviewed === true &&
+      isCompleteMonthList(entry.gregorianMonths, GREGORIAN_MONTH_COUNT) &&
+      entry.gregorianMonthsReviewed !== true
+    ) {
+      warnings.push(
+        `${entry.name} (${code}) has Gregorian month names that no native speaker has checked, so dates use the device's names for now. Check them and mark them reviewed.`,
       );
     } else if (entry.reviewed !== true) {
       warnings.push(

@@ -5,12 +5,25 @@ import clsx from 'clsx';
 import { ApiError, api } from '../lib/api';
 import { Alert, Button, Card, EmptyState, Field, Spinner, inputClass } from './ui';
 import { Chip, focusRing } from './design';
+import {
+  CalendarEditor,
+  ETHIOPIC_COUNT,
+  GREGORIAN_COUNT,
+  calendarLabel,
+  monthNamesNote,
+  monthsChanged,
+  monthsFilled,
+  monthsToForm,
+  type CalendarInfo,
+  type CalendarKind,
+  type CalendarReference,
+} from './CalendarEditor';
 
 /* FR-12.12 - module languages. The server owns every rule (review gate, placeholder
  * check, who reviewed); this screen only edits text and asks for those transitions.
  * Nothing here fills in or translates text. */
 
-type LanguageSummary = {
+type LanguageSummary = CalendarInfo & {
   code: string;
   name: string;
   nativeName: string;
@@ -19,10 +32,6 @@ type LanguageSummary = {
   translated: number;
   totalKeys: number;
   offeredInProduction: boolean;
-  ethiopicDatesInProduction: boolean;
-  usesEthiopicCalendar: boolean;
-  ethiopicMonths: string[] | null;
-  ethiopicMonthsReviewed: boolean;
   note: string | null;
   custom: boolean;
   edited: boolean;
@@ -41,28 +50,12 @@ type LanguageDetail = LanguageSummary & {
   strings: Record<string, string>;
   source: Record<string, string>;
   problems: Problem[];
+  reference?: CalendarReference;
 };
 
 const LIST_KEY = ['admin', 'module-languages'];
 const PATH = '/admin/module-languages';
 const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
-// Hints only: the admin types the real names. Nothing is pre-filled.
-const MONTH_HINTS = [
-  'Meskerem',
-  'Tikimt',
-  'Hidar',
-  'Tahsas',
-  'Tir',
-  'Yekatit',
-  'Megabit',
-  'Miazia',
-  'Ginbot',
-  'Sene',
-  'Hamle',
-  'Nehase',
-  'Pagume',
-];
-
 const placeholders = (text: string): string[] =>
   [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1] ?? ""))].sort();
 
@@ -243,6 +236,12 @@ function LanguageList({ onOpen }: { onOpen: (code: string) => void }) {
               <div className="mt-4">
                 <StatusChips language={language} />
               </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <Chip>Calendar: {calendarLabel(language.calendar)}</Chip>
+                {monthNamesNote(language) && (
+                  <span className="text-xs text-slate-500">{monthNamesNote(language)}</span>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -386,8 +385,12 @@ function EditorBody({ detail, onGone }: { detail: LanguageDetail; onGone: () => 
   const [nativeName, setNativeName] = useState(detail.nativeName);
   const [rtl, setRtl] = useState(detail.rtl);
   const [strings, setStrings] = useState<Record<string, string>>(detail.strings);
-  const [months, setMonths] = useState<string[]>(
-    Array.from({ length: 13 }, (_, i) => detail.ethiopicMonths?.[i] ?? ''),
+  const [calendar, setCalendar] = useState<CalendarKind>(detail.calendar);
+  const [gregorian, setGregorian] = useState<string[]>(
+    monthsToForm(detail.gregorianMonths, GREGORIAN_COUNT),
+  );
+  const [ethiopic, setEthiopic] = useState<string[]>(
+    monthsToForm(detail.ethiopicMonths, ETHIOPIC_COUNT),
   );
   const [onlyUntranslated, setOnlyUntranslated] = useState(false);
   const [search, setSearch] = useState('');
@@ -396,8 +399,10 @@ function EditorBody({ detail, onGone }: { detail: LanguageDetail; onGone: () => 
 
   const keys = useMemo(() => Object.keys(detail.source), [detail.source]);
 
-  const monthsFilled = months.every((m) => m.trim() !== '');
-  const monthsDirty = months.some((m, i) => m !== (detail.ethiopicMonths?.[i] ?? ''));
+  const calendarDirty = calendar !== detail.calendar;
+  const gregorianDirty = monthsChanged(gregorian, detail.gregorianMonths);
+  const ethiopicDirty = monthsChanged(ethiopic, detail.ethiopicMonths);
+  const monthsDirty = calendarDirty || gregorianDirty || ethiopicDirty;
   const stringsDirty = !sameStrings(nonEmpty(strings), nonEmpty(detail.strings));
   const metaDirty = name !== detail.name || nativeName !== detail.nativeName || rtl !== detail.rtl;
   const dirty = stringsDirty || metaDirty || monthsDirty;
@@ -436,8 +441,12 @@ function EditorBody({ detail, onGone }: { detail: LanguageDetail; onGone: () => 
         rtl,
         strings: nonEmpty(strings),
       };
-      if (detail.usesEthiopicCalendar && monthsDirty && monthsFilled) {
-        body.ethiopicMonths = months.map((m) => m.trim());
+      if (calendarDirty) body.calendar = calendar;
+      if (gregorianDirty && monthsFilled(gregorian)) {
+        body.gregorianMonths = gregorian.map((m) => m.trim());
+      }
+      if (ethiopicDirty && monthsFilled(ethiopic)) {
+        body.ethiopicMonths = ethiopic.map((m) => m.trim());
       }
       return api.put<LanguageSummary & { reviewCleared: boolean }>(
         `${PATH}/${encodeURIComponent(code)}`,
@@ -461,15 +470,20 @@ function EditorBody({ detail, onGone }: { detail: LanguageDetail; onGone: () => 
   });
 
   const review = useMutation({
-    mutationFn: (body: { reviewed?: boolean; ethiopicMonthsReviewed?: boolean }) =>
+    mutationFn: (body: {
+      reviewed?: boolean;
+      ethiopicMonthsReviewed?: boolean;
+      gregorianMonthsReviewed?: boolean;
+    }) =>
       api.post<LanguageSummary>(`${PATH}/${encodeURIComponent(code)}/review`, body),
     onSuccess: (_result, body) => {
       setServerProblems([]);
+      const monthFlag = body.ethiopicMonthsReviewed ?? body.gregorianMonthsReviewed;
       setStatus({
         tone: 'success',
         text:
-          body.ethiopicMonthsReviewed !== undefined
-            ? body.ethiopicMonthsReviewed
+          monthFlag !== undefined
+            ? monthFlag
               ? 'Month names marked as reviewed.'
               : 'Month names review withdrawn.'
             : body.reviewed
@@ -606,53 +620,20 @@ function EditorBody({ detail, onGone }: { detail: LanguageDetail; onGone: () => 
         </div>
       </Card>
 
-      {detail.usesEthiopicCalendar && (
-        <Card title="Ethiopian month names">
-          <div className="space-y-3">
-            <p className="text-sm text-slate-600">
-              Used to show dates on the Ethiopian calendar. These are checked separately from the
-              buttons and messages: someone who reviewed the text has not necessarily checked the
-              months. Type each name yourself; nothing is filled in for you.
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {months.map((value, index) => (
-                <Field key={index} label={`Month ${index + 1}`} hint={MONTH_HINTS[index]}>
-                  <input
-                    className={inputClass}
-                    dir={rtl ? 'rtl' : undefined}
-                    value={value}
-                    onChange={(event) =>
-                      setMonths((current) =>
-                        current.map((m, i) => (i === index ? event.target.value : m)),
-                      )
-                    }
-                  />
-                </Field>
-              ))}
-            </div>
-            {monthsDirty && !monthsFilled && (
-              <p className="text-xs text-amber-700">
-                All 13 names are needed. Month names are not saved until every box is filled.
-              </p>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                aria-pressed={detail.ethiopicMonthsReviewed}
-                disabled={busy || dirty || !detail.ethiopicMonths}
-                onClick={() =>
-                  review.mutate({ ethiopicMonthsReviewed: !detail.ethiopicMonthsReviewed })
-                }
-              >
-                {detail.ethiopicMonthsReviewed
-                  ? 'Month names reviewed - withdraw'
-                  : 'Mark month names reviewed'}
-              </Button>
-              {dirty && <span className="text-xs text-slate-500">Save your changes first.</span>}
-            </div>
-          </div>
-        </Card>
-      )}
+      <CalendarEditor
+        info={detail}
+        reference={detail.reference}
+        rtl={rtl}
+        calendar={calendar}
+        onCalendar={setCalendar}
+        gregorian={gregorian}
+        onGregorian={setGregorian}
+        ethiopic={ethiopic}
+        onEthiopic={setEthiopic}
+        unsaved={dirty}
+        busy={busy}
+        onReview={(body) => review.mutate(body)}
+      />
 
       <Card
         title="Translations"

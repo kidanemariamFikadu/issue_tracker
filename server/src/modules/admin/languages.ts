@@ -5,8 +5,14 @@ import { handler } from '../../lib/http.js';
 import { conflict, notFound, unprocessable } from '../../lib/errors.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
 import {
+  ETHIOPIC_MONTH_COUNT,
+  ETHIOPIC_MONTH_REFERENCE,
+  GREGORIAN_MONTH_COUNT,
+  GREGORIAN_MONTH_REFERENCE,
   SOURCE_LANGUAGE,
   availableLanguages,
+  calendarOf,
+  isCompleteMonthList,
   checkTranslation,
   cleanStrings,
   fileLanguages,
@@ -15,9 +21,9 @@ import {
   languageWarnings,
   loadLanguages,
   showsEthiopicDatesInProduction,
+  showsGregorianMonthNamesInProduction,
   stringsChanged,
 } from '../../domain/languages.js';
-import { usesEthiopicCalendar } from '../../domain/ethiopic.js';
 import { refreshLanguageOverlay } from './language-store.js';
 
 /**
@@ -52,9 +58,14 @@ function describe(code: string) {
     totalKeys: Object.keys(source).length,
     offeredInProduction: isOfferableInProduction(code),
     ethiopicDatesInProduction: showsEthiopicDatesInProduction(code),
-    usesEthiopicCalendar: usesEthiopicCalendar(code),
+    /** The calendar this language's dates use (the default for the language unless set). */
+    calendar: calendarOf(code, entry),
+    calendarIsDefault: entry.calendar === undefined,
     ethiopicMonths: entry.ethiopicMonths ?? null,
     ethiopicMonthsReviewed: entry.ethiopicMonthsReviewed === true,
+    gregorianMonths: entry.gregorianMonths ?? null,
+    gregorianMonthsReviewed: entry.gregorianMonthsReviewed === true,
+    gregorianNamesInProduction: showsGregorianMonthNamesInProduction(code),
     note: entry.note ?? null,
     /** Added by an admin; the JSON file does not know it. */
     custom: !(code in fileLanguages()),
@@ -98,6 +109,11 @@ languagesRouter.get(
       edited: (await editedCodes()).has(code),
       strings: entry.strings ?? {},
       source: englishStrings(),
+      /** English names beside each month box. A reference for the translator, not a translation. */
+      reference: {
+        gregorianMonths: [...GREGORIAN_MONTH_REFERENCE],
+        ethiopicMonths: [...ETHIOPIC_MONTH_REFERENCE],
+      },
       problems: checkTranslation(englishStrings(), entry.strings ?? {}),
     });
   }),
@@ -137,7 +153,8 @@ languagesRouter.post(
   }),
 );
 
-const MONTHS = z.array(z.string().trim().min(1).max(40)).length(13);
+const ETHIOPIC_MONTHS = z.array(z.string().trim().min(1).max(40)).length(ETHIOPIC_MONTH_COUNT);
+const GREGORIAN_MONTHS = z.array(z.string().trim().min(1).max(40)).length(GREGORIAN_MONTH_COUNT);
 
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
@@ -145,7 +162,10 @@ const updateSchema = z.object({
   rtl: z.boolean().optional(),
   note: z.string().trim().max(500).nullable().optional(),
   strings: z.record(z.string().max(2000)).optional(),
-  ethiopicMonths: MONTHS.optional(),
+  ethiopicMonths: ETHIOPIC_MONTHS.optional(),
+  /** Which calendar dates are shown in; any language may be set either way. */
+  calendar: z.enum(['gregorian', 'ethiopic']).optional(),
+  gregorianMonths: GREGORIAN_MONTHS.optional(),
 });
 
 languagesRouter.put(
@@ -156,10 +176,6 @@ languagesRouter.put(
     const current = loadLanguages().languages[code];
     if (!current || code === SOURCE_LANGUAGE) throw notFound('That language does not exist.');
     const body = updateSchema.parse(req.body);
-
-    if (body.ethiopicMonths && !usesEthiopicCalendar(code)) {
-      throw unprocessable('Ethiopian month names apply to Amharic and Tigrinya only.');
-    }
 
     let strings = current.strings ?? {};
     let textChanged = false;
@@ -175,9 +191,14 @@ languagesRouter.put(
       body.ethiopicMonths !== undefined &&
       JSON.stringify(body.ethiopicMonths) !== JSON.stringify(current.ethiopicMonths ?? null);
 
+    const gregorianChanged =
+      body.gregorianMonths !== undefined &&
+      JSON.stringify(body.gregorianMonths) !== JSON.stringify(current.gregorianMonths ?? null);
+
     // Edited words have not been checked by anyone: drop the review.
     const reviewed = textChanged ? false : current.reviewed === true;
     const monthsReviewed = monthsChanged ? false : current.ethiopicMonthsReviewed === true;
+    const gregorianReviewed = gregorianChanged ? false : current.gregorianMonthsReviewed === true;
 
     const data = {
       name: body.name ?? current.name,
@@ -186,8 +207,11 @@ languagesRouter.put(
       note: body.note === undefined ? (current.note ?? null) : body.note,
       strings,
       ethiopicMonths: body.ethiopicMonths ?? current.ethiopicMonths ?? undefined,
+      calendar: body.calendar ?? current.calendar ?? null,
+      gregorianMonths: body.gregorianMonths ?? current.gregorianMonths ?? undefined,
       reviewed,
       ethiopicMonthsReviewed: monthsReviewed,
+      gregorianMonthsReviewed: gregorianReviewed,
       // Clearing the review clears who gave it.
       ...(reviewed ? {} : { reviewedById: null, reviewedAt: null }),
       updatedById: currentUser(req).id,
@@ -199,7 +223,8 @@ languagesRouter.put(
       edited: true,
       reviewCleared:
         (textChanged && current.reviewed === true) ||
-        (monthsChanged && current.ethiopicMonthsReviewed === true),
+        (monthsChanged && current.ethiopicMonthsReviewed === true) ||
+        (gregorianChanged && current.gregorianMonthsReviewed === true),
     });
   }),
 );
@@ -207,6 +232,7 @@ languagesRouter.put(
 const reviewSchema = z.object({
   reviewed: z.boolean().optional(),
   ethiopicMonthsReviewed: z.boolean().optional(),
+  gregorianMonthsReviewed: z.boolean().optional(),
 });
 
 /**
@@ -233,13 +259,19 @@ languagesRouter.post(
       }
     }
     if (body.ethiopicMonthsReviewed === true) {
-      if (!usesEthiopicCalendar(code) || current.ethiopicMonths?.length !== 13) {
-        throw unprocessable('There are no Ethiopian month names to review for this language.');
+      if (!isCompleteMonthList(current.ethiopicMonths, ETHIOPIC_MONTH_COUNT)) {
+        throw unprocessable('Fill in all thirteen Ethiopian month names before marking them reviewed.');
+      }
+    }
+    if (body.gregorianMonthsReviewed === true) {
+      if (!isCompleteMonthList(current.gregorianMonths, GREGORIAN_MONTH_COUNT)) {
+        throw unprocessable('Fill in all twelve Gregorian month names before marking them reviewed.');
       }
     }
 
     const reviewed = body.reviewed ?? current.reviewed === true;
     const monthsReviewed = body.ethiopicMonthsReviewed ?? current.ethiopicMonthsReviewed === true;
+    const gregorianReviewed = body.gregorianMonthsReviewed ?? current.gregorianMonthsReviewed === true;
     const data = {
       name: current.name,
       nativeName: current.nativeName,
@@ -247,8 +279,11 @@ languagesRouter.post(
       note: current.note ?? null,
       strings,
       ethiopicMonths: current.ethiopicMonths ?? undefined,
+      calendar: current.calendar ?? null,
+      gregorianMonths: current.gregorianMonths ?? undefined,
       reviewed,
       ethiopicMonthsReviewed: monthsReviewed,
+      gregorianMonthsReviewed: gregorianReviewed,
       reviewedById: reviewed ? currentUser(req).id : null,
       reviewedAt: reviewed ? new Date() : null,
       updatedById: currentUser(req).id,

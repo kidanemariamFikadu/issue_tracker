@@ -231,3 +231,28 @@ text log as React text, never HTML, because log content is untrusted.
   `/api/auth` and on the guarded router, not on `/api/embed`.
 - Sign-in always does a password hash (`timingHash`) so response time does not reveal which emails
   exist. Failed attempts count per account as well as per address (`modules/auth/limits.ts`).
+
+Calendar names follow the same review gate as the interface text, for **every** language:
+`calendarOf`, `showsEthiopicDates*` and `showsGregorianMonthNames*` in `domain/languages.ts`
+are the only place that decides whether a month name reaches a user. A list needs all 12 (or
+13) names and, in production, its own reviewed flag plus the language's. Never prefill the
+month boxes; the English reference names are labels only.
+
+## Adding a string to the module (do this every time)
+
+The module's text lives in `docs/translations/module-strings-draft.json`, English first, and is
+shown through `t('key')` in `modules/embed/module-page.ts`. When a new component needs text:
+
+1. Add the English key.
+2. **Add a draft for `am`, `om`, `ti` and `so` in the same change.** Use the wording a human already
+   entered for a language in Settings → Languages when there is one (read it with
+   `npm --workspace server run translations:missing`); otherwise write a plain, polite draft in the
+   style of the neighbouring strings. Drafts stay `reviewed: false` in the file; a native speaker
+   reviews them in Settings. **Never fill Sidamo** (`sid`), and never edit a language that has already
+   been reviewed in Settings — a new string in a reviewed language is unreviewed text, so tell the
+   owner to review it instead of slipping it in.
+3. Run `npm --workspace server run translations:missing` (add `-- --file` to skip the database).
+
+`domain/languages.coverage.test.ts` fails when a `t('key')` has no English entry, or when a drafted
+language lacks an English key, so forgetting step 2 fails `npm test`. The tracker's own screens
+(everything outside the module) are English only; this rule is about the module.

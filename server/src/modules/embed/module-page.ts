@@ -23,8 +23,10 @@ export function renderModulePage(options: {
   meta: Record<string, { name: string; nativeName: string; reviewed: boolean; rtl: boolean }>;
   /** Q17 - month names per language, only where Ethiopian dates are cleared. */
   ethiopic: Record<string, string[]>;
+  /** Translated Gregorian month names, only for languages cleared to use them. */
+  gregorian: Record<string, string[]>;
 }): string {
-  const { publicKey, apiBase, language, strings, meta, ethiopic } = options;
+  const { publicKey, apiBase, language, strings, meta, ethiopic, gregorian } = options;
 
   return `<!doctype html>
 <html lang="${escapeHtml(language)}" dir="${meta[language]?.rtl ? 'rtl' : 'ltr'}">
@@ -217,6 +219,7 @@ export function renderModulePage(options: {
   /* --- Q17 Ethiopian dates ---------------------------------------------- */
 
   var ETHIOPIC = ${jsonForScript(ethiopic)};
+  var GREGORIAN = ${jsonForScript(gregorian)};
 
 ${ETHIOPIC_PAGE_SCRIPT.split('\n')
   .map((line) => `  ${line}`)
@@ -283,12 +286,30 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     return status;
   }
 
+  /**
+   * A Gregorian date written with the language's own month names, when the
+   * server cleared them (reviewed). Absent means leave it to the device.
+   */
+  function gregorianNamedDate(iso) {
+    var names = GREGORIAN[lang];
+    if (!names) return null;
+    try {
+      var d = new Date(iso);
+      var name = names[d.getMonth()];
+      return name ? name + ' ' + d.getDate() + ', ' + d.getFullYear() : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
   function when(iso) {
     // FR-12.12 - in the chosen language where the device supports it; the
     // catch covers a runtime that does not know the tag.
     // Q17 - an Ethiopian date when the language is cleared for one.
     var ethiopian = ethiopicDate(iso);
     if (ethiopian) return ethiopian;
+    var named = gregorianNamedDate(iso);
+    if (named) return named;
 
     try { return new Date(iso).toLocaleDateString(localeFor()); } catch (e) {
       try { return new Date(iso).toLocaleDateString(); } catch (e2) { return ''; }

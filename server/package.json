@@ -18,6 +18,7 @@
     "prisma:reset": "dotenv -e ../.env -- prisma migrate reset",
     "verify:jobs": "tsx src/commands/verify-jobs.ts",
     "totp": "tsx src/commands/totp.ts",
+    "translations:missing": "tsx src/commands/missing-translations.ts",
     "db:reset": "dotenv -e ../.env -- prisma migrate reset --force",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:all": "npm run test && npm run test:integration",

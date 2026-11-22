@@ -17,6 +17,7 @@ const page = (overrides: Partial<Parameters<typeof renderModulePage>[0]> = {}) =
     strings: { en: { reportProblem: 'Report a problem' } },
     meta: { en: { name: 'English', nativeName: 'English', reviewed: true, rtl: false } },
     ethiopic: {},
+    gregorian: {},
     ...overrides,
   });
 

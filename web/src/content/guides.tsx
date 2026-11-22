@@ -335,7 +335,7 @@ const usingTracker: Guide = {
       'Applications: the apps people can report issues against, including registering the embedded reporting module.',
       'Categories: the list of issue categories.',
       'User manuals: links to extra manuals, shown under More manuals.',
-      'Languages: translate the reporting widget or add a language.',
+      'Languages: translate the reporting widget or add a language. Every language can also have its month names translated (Gregorian and Ethiopian) and choose which calendar its dates use.',
       'Branding: the product name, logo and colours (see the next section).',
     ),
     inShort('Settings is where administrators manage people, apps, categories, manuals, languages and branding.'),

@@ -686,3 +686,32 @@ shared network), the `vitest` family (test runner only; do not run its UI or API
 shared network), and `react-router` 6.x (open redirects need an attacker-controlled path passed to
 a link or `navigate`; no call site does, and `zod` is covered below). Upgrade them when the major
 versions are scheduled; none blocks release.
+
+## Calendar translation (every language)
+
+In **Settings → Languages**, every language — not only Amharic and Tigrinya — has a
+**Calendar and month names** card:
+
+- **Calendar** — which calendar the language's dates use. Until someone chooses, Amharic and
+  Tigrinya use the Ethiopian calendar and every other language the Gregorian one.
+- **Gregorian month names (12)** and **Ethiopian month names (13)** — both can be filled in for
+  any language, with the English names beside each box as a reference (never pre-filled). They
+  are reviewed separately from the interface text and from each other.
+- A list is used only when it is **complete**, and in production only when both it and the
+  interface text are **reviewed**. Until then dates use the device's own month names (Gregorian)
+  or Gregorian dates (Ethiopian). Editing a list clears only that list's review.
+- Nothing is machine-translated for you: the boxes stay empty until a person fills them.
+
+### Finding missing translations
+
+```bash
+npm --workspace server run translations:missing            # draft file + edits made in Settings
+npm --workspace server run translations:missing -- --file  # draft file only, no database
+```
+
+It lists, per language, the strings English has that the language lacks, and which month-name
+lists are still empty. It exits 1 if a drafted language is missing a string (Sidamo is listed but
+never fails the run: it is undrafted on purpose). The same rule runs in `npm test`
+(`languages.coverage.test.ts`), so a new module string without drafts in Amharic, Afaan Oromo,
+Tigrinya and Somali fails the build. Drafts are machine-written and stay unreviewed until a native
+speaker marks them reviewed in Settings → Languages.
