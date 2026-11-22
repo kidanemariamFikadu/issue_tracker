@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { useAuth } from '../auth/AuthContext';
@@ -6,6 +6,7 @@ import { NotificationBell } from './NotificationBell';
 import { Avatar } from '../components/Avatar';
 import { focusRing } from '../components/design';
 import type { Permission } from '../lib/types';
+import { REPORT_SECTIONS, SETTINGS_SECTIONS, type SectionDef } from '../lib/sections';
 import {
   DEFAULT_PRODUCT_NAME,
   logoUrl,
@@ -20,6 +21,12 @@ type NavItem = {
   icon: ReactNode;
   permission?: Permission;
   end?: boolean;
+  /**
+   * A page with sections (tabs) becomes an expandable group: `to` is its base
+   * path and each child is one section's route. Adding a tabbed page is one
+   * more entry here plus a list in lib/sections.ts.
+   */
+  children?: SectionDef[];
 };
 
 /** One shared stroke style, so the five icons read as a set. */
@@ -68,6 +75,7 @@ const NAV: NavItem[] = [
     to: '/reports',
     label: 'Reports',
     permission: 'report.view',
+    children: REPORT_SECTIONS,
     icon: (
       <Icon>
         <path d="M4 20V11M10 20V4M16 20v-7M2 20h20" />
@@ -78,6 +86,7 @@ const NAV: NavItem[] = [
     to: '/settings',
     label: 'Settings',
     permission: 'settings.manage',
+    children: SETTINGS_SECTIONS,
     icon: (
       <Icon>
         <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
@@ -152,6 +161,80 @@ function Brand() {
 }
 
 /**
+ * An expandable sidebar group. Open automatically while the path is inside the
+ * group; otherwise the button toggles it. The same component serves the
+ * desktop sidebar and the mobile drawer.
+ */
+function NavGroup({ item, sections }: { item: NavItem; sections: SectionDef[] }) {
+  const { pathname } = useLocation();
+  const inside = pathname === item.to || pathname.startsWith(`${item.to}/`);
+  const [manual, setManual] = useState(false);
+  const listId = useId();
+  const open = inside || manual;
+
+  // Leaving the group collapses it again, so it re-opens only on a click.
+  useEffect(() => {
+    if (!inside) setManual(false);
+  }, [inside]);
+
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        // Inside the group the section is always shown; the button then just points at it.
+        onClick={() => setManual((value) => !value)}
+        className={clsx(
+          'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition',
+          focusRing,
+          inside ? 'text-[#171717]' : 'text-slate-500 hover:bg-slate-100 hover:text-[#171717]',
+        )}
+      >
+        {item.icon}
+        <span className="flex-1">{item.label}</span>
+        <svg
+          viewBox="0 0 24 24"
+          className={clsx('h-4 w-4 shrink-0 transition-transform', open && 'rotate-180')}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      <ul
+        id={listId}
+        hidden={!open}
+        className="mt-1 space-y-0.5 border-l border-[#E3E8EB] pl-3 ml-5"
+      >
+        {sections.map((child) => (
+          <li key={child.key}>
+            <NavLink
+              to={`${item.to}/${child.key}`}
+              className={({ isActive }) =>
+                clsx(
+                  'block rounded-lg px-3 py-2 text-sm font-medium transition',
+                  focusRing,
+                  isActive
+                    ? 'bg-primary text-primary-fg'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-[#171717]',
+                )
+              }
+            >
+              {child.label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * The vertical navigation. One component serves the desktop sidebar and the
  * mobile drawer, so the two can never drift apart.
  */
@@ -163,25 +246,29 @@ function SideNav({ items }: { items: NavItem[] }) {
       </div>
 
       <nav aria-label="Main" className="flex flex-col gap-1">
-        {items.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              clsx(
-                'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
-                focusRing,
-                isActive
-                  ? 'bg-primary text-primary-fg'
-                  : 'text-slate-500 hover:bg-slate-100 hover:text-[#171717]',
-              )
-            }
-          >
-            {item.icon}
-            {item.label}
-          </NavLink>
-        ))}
+        {items.map((item) =>
+          item.children ? (
+            <NavGroup key={item.to} item={item} sections={item.children} />
+          ) : (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                clsx(
+                  'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
+                  focusRing,
+                  isActive
+                    ? 'bg-primary text-primary-fg'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-[#171717]',
+                )
+              }
+            >
+              {item.icon}
+              {item.label}
+            </NavLink>
+          ),
+        )}
       </nav>
     </div>
   );

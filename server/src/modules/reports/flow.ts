@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { requirePermission } from '../../middleware/auth.js';
-import { windowFor } from '../dashboard/summary.js';
+import { filterShape, ormFilter, refineRange, resolveWindow } from './filters.js';
 import {
   backlogSeries,
   hoursBetween,
@@ -28,26 +28,40 @@ export const flowReportsRouter = Router();
 
 flowReportsRouter.use(requirePermission('report.view'));
 
-const querySchema = z.object({
-  period: z.enum(['week', 'month', 'year']).default('week'),
-  applicationId: z.coerce.number().int().positive().optional(),
-});
+/**
+ * FR-7.8 - a period or a custom date range, plus the shared filters. The
+ * reopen report also takes the person who resolved the issue.
+ */
+const querySchema = z
+  .object({ ...filterShape, resolvedById: z.string().uuid().optional() })
+  .superRefine(refineRange);
 
 const PRIORITY_ORDER = ['high', 'medium', 'low', 'not_set'];
+
+/** What was applied, so a screen can show it and a shared link can be checked. */
+function echoFilters(q: z.infer<typeof querySchema>) {
+  return {
+    categoryId: q.categoryId ?? null,
+    priority: q.priority ?? null,
+    source: q.source ?? null,
+    assigneeId: q.assigneeId ?? null,
+    resolvedById: q.resolvedById ?? null,
+  };
+}
 
 /** GET /api/reports/response - FR-7.4 */
 flowReportsRouter.get(
   '/response',
   handler(async (req, res) => {
     const q = querySchema.parse(req.query);
-    const win = windowFor(q.period);
+    const win = resolveWindow(q);
     const now = new Date();
 
     const issues = await prisma.issueReport.findMany({
       where: {
         ...notDeleted,
         createdAt: { gte: win.since, lt: win.until },
-        ...(q.applicationId ? { applicationId: q.applicationId } : {}),
+        ...ormFilter(q),
       },
       select: {
         id: true,
@@ -131,8 +145,9 @@ flowReportsRouter.get(
       .sort((a, b) => b.issues - a.issues || a.application.localeCompare(b.application));
 
     res.json({
-      period: q.period,
+      period: win.period,
       applicationId: q.applicationId ?? null,
+      filters: echoFilters(q),
       range: { since: win.since, until: win.until },
       ...timings(rows),
       byPriority,
@@ -146,14 +161,15 @@ flowReportsRouter.get(
   '/reopens',
   handler(async (req, res) => {
     const q = querySchema.parse(req.query);
-    const win = windowFor(q.period);
+    const win = resolveWindow(q);
 
     const resolutions = await prisma.issueEvent.findMany({
       where: {
         field: 'status',
         newValue: 'resolved',
         createdAt: { gte: win.since, lt: win.until },
-        issue: { ...notDeleted, ...(q.applicationId ? { applicationId: q.applicationId } : {}) },
+        ...(q.resolvedById ? { actorId: q.resolvedById } : {}),
+        issue: { ...notDeleted, ...ormFilter(q) },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {
@@ -238,8 +254,9 @@ flowReportsRouter.get(
     }
 
     res.json({
-      period: q.period,
+      period: win.period,
       applicationId: q.applicationId ?? null,
+      filters: echoFilters(q),
       range: { since: win.since, until: win.until },
       totals: {
         resolutions: rows.length,
@@ -261,13 +278,13 @@ flowReportsRouter.get(
   '/backlog',
   handler(async (req, res) => {
     const q = querySchema.parse(req.query);
-    const win = windowFor(q.period);
+    const win = resolveWindow(q);
 
     const issues = await prisma.issueReport.findMany({
       where: {
         ...notDeleted,
         createdAt: { lt: win.buckets[win.buckets.length - 1]!.end },
-        ...(q.applicationId ? { applicationId: q.applicationId } : {}),
+        ...ormFilter(q),
         // Skip what was out of the backlog for the whole window: resolved or
         // closed now, and no status change since the window began.
         OR: [
@@ -301,9 +318,10 @@ flowReportsRouter.get(
     const last = steps[steps.length - 1];
 
     res.json({
-      period: q.period,
+      period: win.period,
       granularity: win.granularity,
       applicationId: q.applicationId ?? null,
+      filters: echoFilters(q),
       range: { since: win.since, until: win.until },
       steps,
       summary: {

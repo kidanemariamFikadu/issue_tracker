@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { format } from 'date-fns';
 import {
   CartesianGrid,
   Line,
@@ -10,16 +9,16 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { api, query } from '../lib/api';
+import { api } from '../lib/api';
+import { inclusiveRangeText } from '../lib/report-range';
 import { useBrandColors } from '../lib/branding';
 import { PRIORITY_LABELS } from '../lib/types';
 import type { Priority } from '../lib/types';
 import { Alert, EmptyState, IssueLink, Spinner } from '../components/ui';
 import { C, Panel, card, table } from '../components/design';
 
-export type FlowPeriod = 'week' | 'month' | 'year';
-
-type FlowProps = { period: FlowPeriod; applicationId: string };
+/** `queryString` is the full, already validated filter query (see useReportFilters). */
+type FlowProps = { queryString: string };
 
 const AXIS = C.axis;
 const GRID = '#E3E8EB';
@@ -62,15 +61,22 @@ function Note({ children }: { children: ReactNode }) {
   return <p className="text-xs text-slate-500">{children}</p>;
 }
 
+/** The range as people read it: until is exclusive, so show the day before. */
 function rangeText(range: { since: string; until: string }) {
-  return `${format(new Date(range.since), 'd MMM yyyy')} – ${format(new Date(range.until), 'd MMM yyyy')}`;
+  return inclusiveRangeText(range.since, range.until);
 }
 
+const utcFmt = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
+const DAY_LABEL = utcFmt({ weekday: 'short', day: 'numeric', month: 'short' });
+const MONTH_LABEL = utcFmt({ month: 'short', year: 'numeric' });
+const SHORT_DAY = utcFmt({ day: 'numeric', month: 'short' });
+
 /** Fetches one flow report. */
-function useFlow<T>(name: string, { period, applicationId }: FlowProps) {
+function useFlow<T>(name: string, { queryString }: FlowProps) {
   return useQuery({
-    queryKey: ['reports', name, period, applicationId],
-    queryFn: () => api.get<T>(`/reports/${name}${query({ period, applicationId })}`),
+    queryKey: ['reports', name, queryString],
+    queryFn: () => api.get<T>(`/reports/${name}${queryString}`),
     placeholderData: (previous) => previous,
   });
 }
@@ -502,11 +508,19 @@ function BacklogBody({ data }: { data: BacklogReport }) {
     );
   }
 
-  const label = (iso: string) =>
-    data.granularity === 'month'
-      ? format(new Date(iso), 'MMM yyyy')
-      : format(new Date(iso), 'EEE d MMM');
-  const rows = data.steps.map((step) => ({ ...step, label: label(step.start) }));
+  const label = (step: { start: string; end: string }) => {
+    if (data.granularity === 'day') return DAY_LABEL.format(new Date(step.start));
+    // A month bucket cut short by the range says which days it covers.
+    const start = new Date(step.start);
+    const lastDay = new Date(new Date(step.end).getTime() - 86_400_000);
+    const nextMonth = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1);
+    const partial = start.getUTCDate() !== 1 || new Date(step.end).getTime() < nextMonth;
+    const month = MONTH_LABEL.format(start);
+    return partial
+      ? `${month} (${SHORT_DAY.format(start)} – ${SHORT_DAY.format(lastDay)})`
+      : month;
+  };
+  const rows = data.steps.map((step) => ({ ...step, label: label(step) }));
   const change = summary.endBacklog - summary.startBacklog;
   const firstColumn = data.granularity === 'month' ? 'Month' : 'Date';
 

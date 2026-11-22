@@ -180,3 +180,10 @@ good as that history: **write an event for every status or assignee change**, th
 existing services, or these reports drift. A reopen is a status event whose next move is
 back to Open; the module's reopen records no actor, which is how it is told from staff.
 Their arithmetic is pure and unit-tested in `modules/reports/flow-metrics.ts`.
+
+Every report takes its filters from `modules/reports/filters.ts` (custom date range,
+application, category, priority, source, assignee). **Add a new report filter there, once,**
+and use `ormFilter` / `sqlFilter` in the query — never rebuild a filter by hand in a
+report, or two reports will quietly disagree. A custom range is whole UTC days with both ends
+included; dates are checked by reading them back, because `Date.parse` rolls 31 February over
+to March.

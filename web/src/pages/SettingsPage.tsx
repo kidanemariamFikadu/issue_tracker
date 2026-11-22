@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
+import { SETTINGS_SECTIONS } from '../lib/sections';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import clsx from 'clsx';
@@ -14,7 +15,7 @@ import {
   Spinner,
   inputClass,
 } from '../components/ui';
-import { Page, PageHeader, Segmented, focusRing, table } from '../components/design';
+import { Page, PageHeader, focusRing, table } from '../components/design';
 import { AppIntegrationPanel } from '../components/AppIntegrationPanel';
 import { BrandingPanel } from '../components/BrandingPanel';
 import { LanguagesPanel } from '../components/LanguagesPanel';
@@ -27,49 +28,22 @@ import type {
   UserManual,
 } from '../lib/types';
 
-type Section = 'users' | 'applications' | 'categories' | 'manuals' | 'languages' | 'branding';
-
-const SECTIONS: { key: Section; label: string }[] = [
-  { key: 'users', label: 'Users' },
-  { key: 'applications', label: 'Applications' },
-  { key: 'categories', label: 'Categories' },
-  { key: 'manuals', label: 'User manuals' },
-  { key: 'languages', label: 'Languages' },
-  { key: 'branding', label: 'Branding' },
-];
-
-/** FR-8.1 .. FR-8.4 - administration. */
+/** FR-8.1 .. FR-8.4 - administration. The section comes from the route (/settings/:section). */
 export function SettingsPage() {
-  // The section lives in the URL so the Languages editor's ?lang= can sit beside it (FR-4.4).
-  const [params, setParams] = useSearchParams();
-  const requested = params.get('section');
-  const section: Section = SECTIONS.some((item) => item.key === requested)
-    ? (requested as Section)
-    : 'users';
-  const setSection = (next: Section) => setParams({ section: next });
+  const { section } = useParams();
+  const current = SETTINGS_SECTIONS.find((item) => item.key === section);
+  if (!current) return <Navigate to="/settings/users" replace />;
 
   return (
     <Page>
-      <PageHeader
-        title="Settings"
-        subtitle="Accounts, the products issues are filed against, the triage taxonomy and the manuals."
-      />
+      <PageHeader title={current.label} subtitle={current.description} />
 
-      <div className="overflow-x-auto">
-        <Segmented<Section>
-          label="Settings sections"
-          value={section}
-          options={SECTIONS.map((item) => ({ value: item.key, label: item.label }))}
-          onChange={setSection}
-        />
-      </div>
-
-      {section === 'users' && <UsersSection />}
-      {section === 'applications' && <ApplicationsSection />}
-      {section === 'categories' && <CategoriesSection />}
-      {section === 'manuals' && <ManualsSection />}
-      {section === 'languages' && <LanguagesPanel />}
-      {section === 'branding' && <BrandingPanel />}
+      {current.key === 'users' && <UsersSection />}
+      {current.key === 'applications' && <ApplicationsSection />}
+      {current.key === 'categories' && <CategoriesSection />}
+      {current.key === 'manuals' && <ManualsSection />}
+      {current.key === 'languages' && <LanguagesPanel />}
+      {current.key === 'branding' && <BrandingPanel />}
     </Page>
   );
 }

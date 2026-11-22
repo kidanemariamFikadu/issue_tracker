@@ -5,6 +5,7 @@ import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
 import { flowReportsRouter } from './flow.js';
+import { filterShape, ormFilter, refineRange, sqlFilter, windowForRange } from './filters.js';
 import { holidayDatesBetween, holidaysForYear, holidayWarnings } from '../../domain/holidays.js';
 
 export const reportsRouter = Router();
@@ -23,17 +24,25 @@ reportsRouter.use(requirePermission('report.view'));
 // FR-7.4 .. FR-7.7 - response time, reopen rate, backlog trend.
 reportsRouter.use(flowReportsRouter);
 
-const periodSchema = z.object({
-  granularity: z.enum(['week', 'month', 'year']).default('month'),
-  applicationId: z.coerce.number().int().positive().optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
-});
+/**
+ * FR-7.8 - the period (a grain over a window, or a custom inclusive date range)
+ * and the filters shared by every report.
+ */
+const { period: _period, ...sharedFilters } = filterShape;
+const periodSchema = z
+  .object({
+    granularity: z.enum(['week', 'month', 'year']).default('month'),
+    ...sharedFilters,
+  })
+  .superRefine(refineRange);
 
-/** Default window: the last 12 periods. */
+/** A custom range if given (inclusive days), else the last 12 periods. */
 function resolveRange(q: z.infer<typeof periodSchema>) {
-  const to = q.to ?? new Date();
-  if (q.from) return { from: q.from, to };
+  if (q.from && q.to) {
+    const w = windowForRange(q.from, q.to);
+    return { from: w.since, to: w.until };
+  }
+  const to = new Date();
   const from = new Date(to);
   if (q.granularity === 'week') from.setDate(from.getDate() - 7 * 12);
   else if (q.granularity === 'month') from.setMonth(from.getMonth() - 12);
@@ -47,9 +56,7 @@ reportsRouter.get(
   handler(async (req, res) => {
     const q = periodSchema.parse(req.query);
     const { from, to } = resolveRange(q);
-    const appFilter = q.applicationId
-      ? Prisma.sql`AND i.application_id = ${q.applicationId}`
-      : Prisma.empty;
+    const appFilter = sqlFilter(q);
 
     // Issues created and resolved per period, plus the median time to resolve.
     const series = await prisma.$queryRaw<
@@ -170,9 +177,7 @@ reportsRouter.get(
     const q = periodSchema.parse(req.query);
     const { from, to } = resolveRange(q);
     const userId = z.string().uuid().parse(req.params.id);
-    const appFilter = q.applicationId
-      ? Prisma.sql`AND i.application_id = ${q.applicationId}`
-      : Prisma.empty;
+    const appFilter = sqlFilter(q);
 
     const user = await prisma.user.findUniqueOrThrow({
       where: { id: userId },
@@ -243,19 +248,17 @@ reportsRouter.get(
 reportsRouter.get(
   '/triage',
   handler(async (req, res) => {
-    const q = z
-      .object({ applicationId: z.coerce.number().int().positive().optional() })
-      .parse(req.query);
-    const appFilter = q.applicationId
-      ? Prisma.sql`AND i.application_id = ${q.applicationId}`
-      : Prisma.empty;
+    // A snapshot of the queue as of now, so dates do not apply; the other filters do.
+    const { from: _f, to: _t, ...triageFilters } = sharedFilters;
+    const q = z.object(triageFilters).parse(req.query);
+    const appFilter = sqlFilter(q);
 
     // The oldest issue in the queue bounds how far back holidays matter.
     const oldest = await prisma.issueReport.findFirst({
       where: {
         ...notDeleted,
         status: { in: ['open', 'in_progress'] },
-        ...(q.applicationId ? { applicationId: q.applicationId } : {}),
+        ...ormFilter(q),
       },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
@@ -333,7 +336,7 @@ reportsRouter.get(
       where: {
         ...notDeleted,
         status: { in: ['open', 'in_progress'] },
-        ...(q.applicationId ? { applicationId: q.applicationId } : {}),
+        ...ormFilter(q),
       },
     });
 

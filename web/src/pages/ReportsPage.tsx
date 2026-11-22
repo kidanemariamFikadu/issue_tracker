@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import {
@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { api, query } from '../lib/api';
+import { api } from '../lib/api';
 import {
   Alert,
   Button,
@@ -20,12 +20,13 @@ import {
   PriorityBadge,
   Spinner,
   StatusBadge,
-  inputClass,
 } from '../components/ui';
-import { C, Page, PageHeader, Panel, Segmented, card, fieldLabel, table } from '../components/design';
+import { C, Page, PageHeader, Panel, card, table } from '../components/design';
+import { ReportFilters } from '../components/ReportFilters';
+import { useReportFilters, type ReportFiltersState } from '../lib/report-filters';
+import { REPORT_SECTIONS, type ReportSection } from '../lib/sections';
 import { BacklogTrendReport, ReopenRateReport, ResponseTimeReport } from './FlowReports';
-import type { FlowPeriod } from './FlowReports';
-import type { Application, IssueStatus, NamedRef, Priority } from '../lib/types';
+import type { IssueStatus, Priority } from '../lib/types';
 
 /* Validated categorical slots 1 and 3 (see the data-viz palette reference).
    Aqua sits below 3:1 on a light surface, so every chart here ships a table
@@ -96,147 +97,34 @@ type TriageReport = {
   };
 };
 
-type Tab = 'general' | 'user' | 'triage' | 'response' | 'reopens' | 'backlog';
-const TABS: Tab[] = ['general', 'user', 'triage', 'response', 'reopens', 'backlog'];
-const FLOW_PERIODS: FlowPeriod[] = ['week', 'month', 'year'];
-const FLOW_PERIOD_LABEL: Record<FlowPeriod, string> = { week: 'Week', month: 'Month', year: 'Year' };
+/** Shows the server's message (HTTP 422 for a bad range, say) instead of a blank page. */
+function QueryError({ error }: { error: unknown }) {
+  const message = error instanceof Error ? error.message : 'Something went wrong.';
+  return <Alert title="Could not build the report">{message}</Alert>;
+}
 
-/** FR-7.1 .. FR-7.3 - admin reporting. */
+/** FR-7.1 .. FR-7.3 - admin reporting. One route per report: /reports/:report. */
 export function ReportsPage() {
-  // Tab, application and flow period live in the URL so a view can be shared (FR-4.4).
-  const [params, setParams] = useSearchParams();
-  const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'general';
-  const applicationId = params.get('applicationId') ?? '';
-  const flowPeriod: FlowPeriod = FLOW_PERIODS.includes(params.get('period') as FlowPeriod)
-    ? (params.get('period') as FlowPeriod)
-    : 'week';
-  const isFlow = tab === 'response' || tab === 'reopens' || tab === 'backlog';
-  function setParam(key: string, value: string, fallback = '') {
-    const next = new URLSearchParams(params);
-    if (!value || value === fallback) next.delete(key);
-    else next.set(key, value);
-    setParams(next, { replace: true });
-  }
-  const setTab = (value: Tab) => setParam('tab', value, 'general');
-  const setApplicationId = (value: string) => setParam('applicationId', value);
-  const [granularity, setGranularity] = useState<Granularity>('month');
-  const [userId, setUserId] = useState('');
-
-  const applications = useQuery({
-    queryKey: ['applications'],
-    queryFn: () => api.get<{ data: Application[] }>('/applications'),
-    staleTime: 300_000,
-  });
-
-  const people = useQuery({
-    queryKey: ['users', 'lookup'],
-    queryFn: () => api.get<{ data: NamedRef[] }>('/users/lookup'),
-    staleTime: 300_000,
-  });
+  const { report } = useParams();
+  const section = REPORT_SECTIONS.find((item) => item.key === report);
+  const kind: ReportSection = section?.key ?? 'general';
+  // Every filter lives in the URL so a view can be shared (FR-4.4).
+  const filters = useReportFilters(kind);
+  if (!section) return <Navigate to="/reports/general" replace />;
 
   return (
     <Page>
-      <PageHeader
-        title="Reports"
-        subtitle="Volume, throughput and triage health, per period and per application."
-      />
+      <PageHeader title={section.label} subtitle={section.description} />
 
-      {/* Filters in one row above the charts. */}
-      <Panel>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label>
-            <span className={fieldLabel}>Report</span>
-            <select
-              className={inputClass}
-              value={tab}
-              onChange={(event) => setTab(event.target.value as Tab)}
-            >
-              <option value="general">General</option>
-              <option value="user">By user</option>
-              <option value="triage">Triage health</option>
-              <option value="response">Response time</option>
-              <option value="reopens">Reopen rate</option>
-              <option value="backlog">Backlog trend</option>
-            </select>
-          </label>
+      <ReportFilters state={filters} />
 
-          {(tab === 'general' || tab === 'user') && (
-            <label>
-              <span className={fieldLabel}>Period</span>
-              <select
-                className={inputClass}
-                value={granularity}
-                onChange={(event) => setGranularity(event.target.value as Granularity)}
-              >
-                <option value="week">Weekly</option>
-                <option value="month">Monthly</option>
-                <option value="year">Yearly</option>
-              </select>
-            </label>
-          )}
-
-          <label>
-            <span className={fieldLabel}>Application</span>
-            <select
-              className={inputClass}
-              value={applicationId}
-              onChange={(event) => setApplicationId(event.target.value)}
-            >
-              <option value="">All applications</option>
-              {(applications.data?.data ?? []).map((application) => (
-                <option key={application.id} value={application.id}>
-                  {application.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {isFlow && (
-            <div>
-              <span className={fieldLabel}>Period</span>
-              <Segmented
-                label="Time period"
-                value={flowPeriod}
-                options={FLOW_PERIODS.map((p) => ({ value: p, label: FLOW_PERIOD_LABEL[p] }))}
-                onChange={(p) => setParam('period', p, 'week')}
-              />
-            </div>
-          )}
-
-          {tab === 'user' && (
-            <label>
-              <span className={fieldLabel}>User</span>
-              <select
-                className={inputClass}
-                value={userId}
-                onChange={(event) => setUserId(event.target.value)}
-              >
-                <option value="">Choose a user…</option>
-                {(people.data?.data ?? []).map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      </Panel>
-
-      {tab === 'general' && (
-        <GeneralTab granularity={granularity} applicationId={applicationId} />
-      )}
-      {tab === 'user' && (
-        <UserTab granularity={granularity} applicationId={applicationId} userId={userId} />
-      )}
-      {tab === 'triage' && <TriageTab applicationId={applicationId} />}
-      {tab === 'response' && (
-        <ResponseTimeReport period={flowPeriod} applicationId={applicationId} />
-      )}
-      {tab === 'reopens' && <ReopenRateReport period={flowPeriod} applicationId={applicationId} />}
-      {tab === 'backlog' && (
-        <BacklogTrendReport period={flowPeriod} applicationId={applicationId} />
-      )}
+      {/* No request goes out until a custom range is complete and valid. */}
+      {filters.ready && kind === 'general' && <GeneralTab filters={filters} />}
+      {filters.ready && kind === 'user' && <UserTab filters={filters} />}
+      {kind === 'triage' && <TriageTab filters={filters} />}
+      {filters.ready && kind === 'response' && <ResponseTimeReport queryString={filters.queryString} />}
+      {filters.ready && kind === 'reopens' && <ReopenRateReport queryString={filters.queryString} />}
+      {filters.ready && kind === 'backlog' && <BacklogTrendReport queryString={filters.queryString} />}
     </Page>
   );
 }
@@ -245,21 +133,17 @@ export function ReportsPage() {
  * FR-7.1 - the general report
  * ------------------------------------------------------------------------- */
 
-function GeneralTab({
-  granularity,
-  applicationId,
-}: {
-  granularity: Granularity;
-  applicationId: string;
-}) {
+function GeneralTab({ filters }: { filters: ReportFiltersState }) {
   const [showTable, setShowTable] = useState(false);
+  const granularity: Granularity = filters.values.granularity || 'month';
 
   const report = useQuery({
-    queryKey: ['reports', 'general', granularity, applicationId],
-    queryFn: () =>
-      api.get<GeneralReport>(`/reports/general${query({ granularity, applicationId })}`),
+    queryKey: ['reports', 'general', filters.queryString],
+    queryFn: () => api.get<GeneralReport>(`/reports/general${filters.queryString}`),
+    placeholderData: (previous) => previous,
   });
 
+  if (report.error && !report.data) return <QueryError error={report.error} />;
   if (report.isLoading) return <Spinner label="Building the report" />;
   if (!report.data) return null;
 
@@ -464,32 +348,27 @@ function GeneralTab({
  * FR-7.2 - the same figures for one user
  * ------------------------------------------------------------------------- */
 
-function UserTab({
-  granularity,
-  applicationId,
-  userId,
-}: {
-  granularity: Granularity;
-  applicationId: string;
-  userId: string;
-}) {
+function UserTab({ filters }: { filters: ReportFiltersState }) {
+  const granularity: Granularity = filters.values.granularity || 'month';
+  const userId = filters.values.userId;
   const report = useQuery({
-    queryKey: ['reports', 'user', userId, granularity, applicationId],
-    queryFn: () =>
-      api.get<UserReport>(`/reports/users/${userId}${query({ granularity, applicationId })}`),
+    queryKey: ['reports', 'user', userId, filters.queryString],
+    queryFn: () => api.get<UserReport>(`/reports/users/${userId}${filters.queryString}`),
     enabled: Boolean(userId),
+    placeholderData: (previous) => previous,
   });
 
   if (!userId) {
     return (
       <Panel>
         <EmptyState title="Choose a user">
-          Pick someone above to see what they reported and what they resolved.
+          Pick someone in the filters above to see what they reported and what they resolved.
         </EmptyState>
       </Panel>
     );
   }
 
+  if (report.error && !report.data) return <QueryError error={report.error} />;
   if (report.isLoading) return <Spinner label="Building the report" />;
   if (!report.data) return null;
 
@@ -616,12 +495,14 @@ function UserTab({
  * FR-7.3 / G3 - triage health
  * ------------------------------------------------------------------------- */
 
-function TriageTab({ applicationId }: { applicationId: string }) {
+function TriageTab({ filters }: { filters: ReportFiltersState }) {
   const report = useQuery({
-    queryKey: ['reports', 'triage', applicationId],
-    queryFn: () => api.get<TriageReport>(`/reports/triage${query({ applicationId })}`),
+    queryKey: ['reports', 'triage', filters.queryString],
+    queryFn: () => api.get<TriageReport>(`/reports/triage${filters.queryString}`),
+    placeholderData: (previous) => previous,
   });
 
+  if (report.error && !report.data) return <QueryError error={report.error} />;
   if (report.isLoading) return <Spinner label="Checking the triage queue" />;
   if (!report.data) return null;
 

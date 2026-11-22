@@ -252,8 +252,8 @@ matching UI action (FR-11.2).
 
 **Dashboard and reports** — `GET /dashboard`, `GET /reports/general` (admin),
 `GET /reports/users/:id` (admin), `GET /reports/triage` (admin),
-`GET /reports/response`, `GET /reports/reopens`, `GET /reports/backlog` (admin; each
-takes `period=week|month|year` and `applicationId`), `GET /reports/holidays` (admin)
+`GET /reports/response`, `GET /reports/reopens`, `GET /reports/backlog` (admin; all
+reports share the filters under [Reports](#reports)), `GET /reports/holidays` (admin)
 
 **Embedded module** (FR-12, no staff session — app key + identity token) —
 `GET|POST /embed/issues`, `GET /embed/issues/:number`,
@@ -605,6 +605,29 @@ Admins see these under **Reports** (FR-7). The first four existed before v1.6:
   Month) or month (Year), rebuilt from the change history in `issue_events`, with
   created, left, reopened and net change.
 
-The three new reports use the dashboard's Week / Month / Year period and application
-filter, count days in UTC, leave out deleted issues, and never return an external
-reporter's contact details. The arithmetic is in `modules/reports/flow-metrics.ts`.
+In the sidebar, **Reports** and **Settings** expand into a sub-menu with one entry per
+report or settings section (`/settings/users`, `/applications`, `/categories`, `/manuals`,
+`/languages`, `/branding`). A tabbed page is one entry in `web/src/lib/sections.ts` plus
+one in the sidebar config, so a new section needs no new menu markup. The Reports entries
+each have their own address
+(`/reports/general`, `/user`, `/triage`, `/response`, `/reopens`, `/backlog`).
+
+**Filters (FR-7.8)** are the same on every report and live in the page address, so a view
+can be bookmarked or shared:
+
+| Filter | Query | Notes |
+|---|---|---|
+| Period | `period=week\|month\|year` | As on the dashboard |
+| Custom range | `from=YYYY-MM-DD&to=YYYY-MM-DD` | Both days included, UTC, up to 5 years; needs both ends. Up to about 3 months is drawn per day, longer per month |
+| Application, category | `applicationId`, `categoryId` | |
+| Priority | `priority=high\|medium\|low\|not_set` | |
+| Source | `source=staff\|embed` | Filed in the tracker, or through the module |
+| Assignee | `assigneeId` | The issue's current assignee |
+| Resolved by | `resolvedById` | Reopen report only |
+
+Filters apply to an issue's *current* attributes. **Triage** is a live snapshot of the
+queue, so it takes every filter except dates. A bad range (one end only, backwards, a date
+that does not exist such as 31 February, or over five years) is refused with a 422 and a
+message. The rules are in `modules/reports/filters.ts`; the three new reports count days in
+UTC, leave out deleted issues, and never return an external reporter's contact details. The
+arithmetic is in `modules/reports/flow-metrics.ts`.

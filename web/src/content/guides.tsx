@@ -132,7 +132,7 @@ const usingTracker: Guide = {
 
     h('Finding your way around'),
     bullets(
-      'The left menu holds Dashboard, Issues, Reports (administrators only), Settings (administrators only) and Manuals.',
+      'The left menu holds Dashboard, Issues, Reports (administrators only), Settings (administrators only) and Manuals. Reports and Settings open into a sub-menu with one entry for each report or settings section.',
       'On a small screen, use the menu button to open the left menu.',
       'The New issue button is always in the top-right bar, next to the notification bell.',
     ),
@@ -316,7 +316,16 @@ const usingTracker: Guide = {
     inShort('Pick a period, optionally an application, and read the totals, trend and your queue.'),
 
     h('Reports'),
-    p('Administrators have three kinds of report: general, per-user and triage.'),
+    p('Administrators have six reports, each its own entry under Reports in the left menu.'),
+    bullets(
+      'General: issues created and resolved over time, median time to resolve, resolved per person and open issues by age.',
+      'By user: the same figures for one person, as reporter and as resolver.',
+      'Triage health: the open issues still waiting for a priority or an assignee for more than one working day. It is a live view of the queue, so it has no date range.',
+      'Response time: how long reporters wait for a first assignment and a first reply they can read, with the median, the 90th percentile and the share answered within one working day.',
+      'Reopen rate: how many resolved issues came back, by application, category and the person who resolved them. An automatic close is not a reopen.',
+      'Backlog trend: how many issues were Open or In Progress at the end of each day or month, and whether the backlog is growing.',
+    ),
+    p('Every report can be narrowed by a period (Week, Month or Year) or a custom date range, and by application, category, priority, source (filed in the tracker or through the module) and assignee. The filters you choose are kept in the web address, so you can bookmark a view or send the link to a colleague. In a custom range both the first and the last day are included.'),
     inShort('Reports are for administrators.'),
 
     h('Settings (administrators)'),

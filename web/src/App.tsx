@@ -71,9 +71,10 @@ export function App() {
         <Route path="/manuals/:slug" element={<GuidePage />} />
         <Route path="/profile" element={<ProfilePage />} />
 
-        {/* FR-7 - admin only. */}
+        {/* FR-7 - admin only. Each report is its own route (a sidebar sub-menu entry). */}
+        <Route path="/reports" element={<Navigate to="/reports/general" replace />} />
         <Route
-          path="/reports"
+          path="/reports/:report"
           element={
             <RequirePermission permission="report.view">
               <Suspense fallback={<Spinner label="Loading reports" />}>
@@ -82,9 +83,10 @@ export function App() {
             </RequirePermission>
           }
         />
-        {/* FR-8 - admin only. */}
+        {/* FR-8 - admin only. Each section is its own route. */}
+        <Route path="/settings" element={<Navigate to="/settings/users" replace />} />
         <Route
-          path="/settings/*"
+          path="/settings/:section"
           element={
             <RequirePermission permission="settings.manage">
               <Suspense fallback={<Spinner label="Loading settings" />}>
