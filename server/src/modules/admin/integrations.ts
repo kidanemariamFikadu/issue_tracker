@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { env } from '../../env.js';
+import { assertSafeWebhookUrl } from '../../domain/outbound.js';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler, paginated } from '../../lib/http.js';
 import { conflict, notFound, unprocessable } from '../../lib/errors.js';
@@ -67,6 +69,9 @@ integrationsRouter.post(
     const application = await prisma.application.findUnique({ where: { id: applicationId } });
     if (!application) throw unprocessable('That application does not exist.');
 
+    // The server will call this from inside the network: refuse internal targets.
+    if (body.webhookUrl) await assertSafeWebhookUrl(body.webhookUrl, { allowLocal: !env.isProduction });
+
     const existing = await prisma.appIntegration.findUnique({ where: { applicationId } });
     if (existing) {
       throw conflict('That application is already registered. Rotate its secret instead.');
@@ -106,6 +111,8 @@ integrationsRouter.patch(
 
     const existing = await prisma.appIntegration.findUnique({ where: { applicationId } });
     if (!existing) throw notFound('That application is not registered for the module.');
+
+    if (body.webhookUrl) await assertSafeWebhookUrl(body.webhookUrl, { allowLocal: !env.isProduction });
 
     const integration = await prisma.appIntegration.update({
       where: { applicationId },

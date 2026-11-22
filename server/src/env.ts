@@ -2,6 +2,7 @@ import { z } from 'zod';
 import path from 'node:path';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
+import { productionSecretProblems } from './lib/secrets-check.js';
 
 /**
  * Configuration lives in a single `.env` at the repository root, so the API,
@@ -34,6 +35,13 @@ const schema = z.object({
     .string()
     .regex(/^[0-9a-fA-F]{64}$/, 'INTEGRATION_SECRET_KEY must be 64 hex characters (32 bytes)')
     .default('0'.repeat(64)),
+  /**
+   * How many reverse proxies sit in front of the API. The rate limiters key on
+   * the client address, which is only trustworthy if this matches reality: too
+   * high and a caller can forge X-Forwarded-For to dodge a limit; 0 if the API
+   * is reached directly.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -41,6 +49,14 @@ const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
   const details = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
   throw new Error(`Invalid environment configuration:\n${details}`);
+}
+
+// Development defaults must never reach production.
+if (parsed.data.NODE_ENV === 'production') {
+  const problems = productionSecretProblems(parsed.data);
+  if (problems.length > 0) {
+    throw new Error(`Unsafe production configuration:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+  }
 }
 
 export const env = {

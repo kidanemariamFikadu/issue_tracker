@@ -499,6 +499,12 @@ when `NODE_ENV=production`.
 directory your web server serves (NFR-3). Back up the database and that directory
 daily, keep 30 days, and test a restore quarterly (NFR-6).
 
+**The server refuses to start in production with the development secrets**: an
+`INTEGRATION_SECRET_KEY` that is a repeated character (the all-zero default), a
+`JWT_SECRET` under 32 characters or still a placeholder such as `change-me-…`, or the two
+being equal. Generate them with `openssl rand -hex 32`. The seed script also refuses to run
+when `NODE_ENV=production`.
+
 Before the first start set the secrets (see [Environment variables](#environment-variables)):
 `JWT_SECRET` and `INTEGRATION_SECRET_KEY`. **Back up `INTEGRATION_SECRET_KEY` with the
 database** — it encrypts every registered app's secret, and losing it forces every app
@@ -520,6 +526,7 @@ Copy `.env.example` to `.env`. The server reads these (`server/src/env.ts`):
 | `INTEGRATION_SECRET_KEY` | all zeros (development only) | 64 hex characters; encrypts app secrets (FR-12). Set it in production |
 | `TEST_DATABASE_URL` | — | Throwaway database for the integration tests; its name must end `_test` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | — | Used by `docker-compose.yml` |
+| `TRUST_PROXY_HOPS` | `1` | Reverse proxies in front of the API (`0` if reached directly). The rate limits key on the client address, so set it to the real number: too high lets a caller forge `X-Forwarded-For` |
 | `VITE_API_URL` | `/api` | Where the web app finds the API (build time) |
 
 The session row and cookie last one day (a constant in the auth module, not a
@@ -633,3 +640,15 @@ that does not exist such as 31 February, or over five years) is refused with a 4
 message. The rules are in `modules/reports/filters.ts`; the three new reports count days in
 UTC, leave out deleted issues, and never return an external reporter's contact details. The
 arithmetic is in `modules/reports/flow-metrics.ts`.
+
+## Outbound requests (webhooks)
+
+The server POSTs to the webhook URL an admin registers, from inside your network, so the URL
+is checked (`domain/outbound.ts`) when it is saved **and** before every delivery. It must be
+`https`, must not contain a user name or password, and every address its host name resolves
+to must be public: private ranges, loopback, link-local (including the cloud metadata address
+169.254.169.254), carrier-grade NAT and reserved ranges are refused, and so are internal
+names such as `.local` and `.internal`. A redirect is never followed; it counts as a failed
+attempt. `localhost` is accepted only outside production, to develop a receiver. One window
+remains, DNS rebinding between the check and the connection: run the scheduler on a host with
+no route to internal services to close it.

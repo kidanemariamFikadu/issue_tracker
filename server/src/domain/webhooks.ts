@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import type { IssueStatus } from '@prisma/client';
 import { prisma, type Tx } from '../prisma.js';
 import { decryptSecret } from './integrations.js';
+import { env } from '../env.js';
+import { assertSafeWebhookUrl, type OutboundOptions } from './outbound.js';
 
 /**
  * FR-12.10 - outbound webhooks.
@@ -148,6 +150,7 @@ export type DeliveryResult = {
 export async function deliverDueWebhooks(
   now = new Date(),
   fetchImpl: typeof fetch = fetch,
+  resolve?: OutboundOptions['resolve'],
 ): Promise<DeliveryResult> {
   const due = await prisma.webhookDelivery.findMany({
     where: { deliveredAt: null, nextAttemptAt: { lte: now } },
@@ -191,7 +194,14 @@ export async function deliverDueWebhooks(
     let status: string;
     let ok = false;
     try {
+      // The URL was checked when it was saved; DNS can change since, so look again
+      // right before sending, and never follow a redirect to somewhere unchecked.
+      await assertSafeWebhookUrl(integration.webhookUrl, {
+        allowLocal: !env.isProduction,
+        ...(resolve ? { resolve } : {}),
+      });
       const response = await fetchImpl(integration.webhookUrl, {
+        redirect: 'manual',
         method: 'POST',
         headers: {
           'content-type': 'application/json',

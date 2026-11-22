@@ -19,6 +19,13 @@ import { formatIssueNumber } from '../src/domain/issue-number.js';
 import { LOG_SAMPLES, makeLog, makePng } from './demo-files.js';
 import { encryptSecret } from '../src/domain/integrations.js';
 
+// The seed wipes the tables it owns and creates accounts with a known password,
+// known two-factor secrets and fixed demo app keys. It must never run against
+// production, whatever the command line says.
+if (env.isProduction) {
+  throw new Error('Refusing to seed: NODE_ENV is production. The seed is for development databases only.');
+}
+
 /**
  * Development seed.
  *

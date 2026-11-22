@@ -197,3 +197,18 @@ else is ever inline. Every file keeps `nosniff` and `default-src 'none'; sandbox
 deliberate exception: a PDF opened for viewing drops `sandbox` (Chromium will not draw a sandboxed
 PDF) and is framable by our own origin only. Do not widen that to other types. The viewer shows a
 text log as React text, never HTML, because log content is untrusted.
+
+## Outbound requests and production secrets
+
+- **Any server-side request to an admin- or user-supplied URL goes through
+  `assertSafeWebhookUrl` (`domain/outbound.ts`)** — at save time and again just before the
+  call — and never follows a redirect (`redirect: 'manual'`). Do not call `fetch` on such a URL
+  directly. Webhooks are the only outbound call today; a new one (an import, a "test this
+  URL" button) must use the same guard.
+- **Production refuses development secrets** (`lib/secrets-check.ts`, run from `env.ts`): the
+  all-zero `INTEGRATION_SECRET_KEY`, a short or placeholder `JWT_SECRET`. Do not add a default
+  for a new secret that would also be acceptable in production.
+- **The seed refuses `NODE_ENV=production`.** It wipes tables and creates known passwords and
+  two-factor secrets.
+- `TRUST_PROXY_HOPS` must match the real proxy count, or the rate limits can be dodged by a
+  forged `X-Forwarded-For`.
