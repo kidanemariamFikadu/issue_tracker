@@ -1,9 +1,15 @@
 import fs from 'node:fs';
 import { Router } from 'express';
 import { z } from 'zod';
+import {
+  DEFAULT_PRIMARY,
+  DEFAULT_SECONDARY,
+  checkPrimary,
+  checkSecondary,
+} from '../../domain/brand-colors.js';
 import { prisma } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, unprocessable } from '../../lib/errors.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
 import { uploadAvatar } from '../../middleware/upload.js';
 import {
@@ -31,8 +37,17 @@ async function current() {
   return prisma.branding.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
 }
 
-function view(row: { productName: string; logoPath: string | null; updatedAt: Date }) {
+function view(row: {
+  productName: string;
+  logoPath: string | null;
+  primaryColor: string | null;
+  secondaryColor: string | null;
+  updatedAt: Date;
+}) {
   return {
+    primaryColor: row.primaryColor ?? DEFAULT_PRIMARY,
+    secondaryColor: row.secondaryColor ?? DEFAULT_SECONDARY,
+    customColors: row.primaryColor !== null || row.secondaryColor !== null,
     productName: row.productName,
     hasLogo: row.logoPath !== null,
     // Changes whenever the branding does, so the browser refetches the image.
@@ -64,19 +79,39 @@ brandingRouter.get(
 
 const manage = requirePermission('settings.manage');
 
-const nameSchema = z.object({
-  productName: z.string().trim().min(1, 'Enter a name.').max(40, 'Keep the name to 40 characters.'),
+const updateSchema = z.object({
+  productName: z.string().trim().min(1, 'Enter a name.').max(40, 'Keep the name to 40 characters.').optional(),
+  /** null puts the shipped default back. */
+  primaryColor: z.string().trim().nullable().optional(),
+  secondaryColor: z.string().trim().nullable().optional(),
 });
 
 brandingRouter.put(
   '/admin/branding',
   manage,
   handler(async (req, res) => {
-    const { productName } = nameSchema.parse(req.body);
+    const body = updateSchema.parse(req.body);
+    const fieldErrors: Record<string, string> = {};
+    if (body.primaryColor) {
+      const problem = checkPrimary(body.primaryColor);
+      if (problem) fieldErrors.primaryColor = problem;
+    }
+    if (body.secondaryColor) {
+      const problem = checkSecondary(body.secondaryColor);
+      if (problem) fieldErrors.secondaryColor = problem;
+    }
+    if (Object.keys(fieldErrors).length) {
+      throw unprocessable('Those colours would make the app hard to read.', { fieldErrors });
+    }
     await current();
     const row = await prisma.branding.update({
       where: { id: 1 },
-      data: { productName, updatedById: currentUser(req).id },
+      data: {
+        ...(body.productName !== undefined ? { productName: body.productName } : {}),
+        ...(body.primaryColor !== undefined ? { primaryColor: body.primaryColor?.toLowerCase() ?? null } : {}),
+        ...(body.secondaryColor !== undefined ? { secondaryColor: body.secondaryColor?.toLowerCase() ?? null } : {}),
+        updatedById: currentUser(req).id,
+      },
     });
     res.json(view(row));
   }),

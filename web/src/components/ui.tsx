@@ -26,13 +26,13 @@ export function Button({
       {...rest}
       className={clsx(
         'inline-flex items-center justify-center gap-2 rounded-full font-medium transition',
-        'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1',
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
         'disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm',
         // Near-black at the shared 50% disabled opacity lands on a solid mid-grey
         // that reads as a filled button; 35% makes it plainly inert.
         variant === 'primary' &&
-          'bg-[#171717] text-white hover:bg-[#2b2b2b] disabled:opacity-[0.35] disabled:hover:bg-[#171717]',
+          'bg-primary text-primary-fg hover:bg-primary-hover disabled:opacity-[0.35] disabled:hover:bg-primary',
         variant === 'secondary' &&
           'border border-[#E3E8EB] bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900',
         variant === 'danger' && 'bg-[#e11d48] text-white hover:bg-[#be123c]',
@@ -104,7 +104,7 @@ export function Field({
 export const inputClass =
   'block w-full rounded-xl border border-[#E3E8EB] bg-white px-3.5 py-2.5 text-sm text-[#171717] ' +
   'placeholder:text-slate-400 transition focus:border-slate-400 focus:outline-none ' +
-  'focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 ' +
+  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ' +
   'disabled:bg-slate-50 disabled:text-slate-500';
 
 export function Alert({
@@ -123,7 +123,7 @@ export function Alert({
         'rounded-xl border px-4 py-3 text-sm',
         tone === 'error' && 'border-red-200 bg-red-50 text-red-800',
         tone === 'warning' && 'border-amber-200 bg-amber-50 text-amber-900',
-        tone === 'info' && 'border-brand-200 bg-brand-50 text-brand-900',
+        tone === 'info' && 'border-secondary bg-secondary-soft text-[#171717]',
         tone === 'success' && 'border-emerald-200 bg-emerald-50 text-emerald-800',
       )}
     >
@@ -181,7 +181,7 @@ export function IssueLink({
   return (
     <Link
       to={`/issues/${id}`}
-      className={clsx('font-mono text-sm font-semibold text-[#4f46e5] hover:underline', className)}
+      className={clsx('font-mono text-sm font-semibold text-secondary hover:underline', className)}
     >
       {issueNumber}
     </Link>
@@ -201,7 +201,7 @@ export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-2 px-4 py-10 text-sm text-slate-500">
       <span
-        className="h-4 w-4 animate-spin rounded-full border-2 border-[#E3E8EB] border-t-[#171717]"
+        className="h-4 w-4 animate-spin rounded-full border-2 border-[#E3E8EB] border-t-primary"
         aria-hidden
       />
       {label}

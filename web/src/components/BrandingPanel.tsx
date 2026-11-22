@@ -1,24 +1,126 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
-import { DEFAULT_PRODUCT_NAME, useBranding, type Branding } from '../lib/branding';
+import {
+  DEFAULT_PRIMARY,
+  DEFAULT_PRODUCT_NAME,
+  DEFAULT_SECONDARY,
+  applyBrandColors,
+  colorHint,
+  deriveBrandVars,
+  normaliseHex,
+  useBranding,
+  type Branding,
+} from '../lib/branding';
 import { Alert, Button, Card, Field, inputClass } from './ui';
 import { BrandMark } from '../layout/AppLayout';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
-/** Admin screen for the sidebar's product name and logo. */
+type ColorErrors = { primaryColor?: string; secondaryColor?: string };
+
+/** The server answers 422 with details.fieldErrors; an array of {field,message} is also tolerated. */
+function colorErrorsFrom(caught: unknown): ColorErrors {
+  if (!(caught instanceof ApiError)) return {};
+  const details = caught.details as { fieldErrors?: ColorErrors } | undefined;
+  if (details && !Array.isArray(details) && details.fieldErrors) {
+    return {
+      primaryColor: details.fieldErrors.primaryColor,
+      secondaryColor: details.fieldErrors.secondaryColor,
+    };
+  }
+  const flat = caught.fieldErrors;
+  return { primaryColor: flat.primaryColor, secondaryColor: flat.secondaryColor };
+}
+
+/** A native colour picker and a hex box, kept in sync. */
+function ColorField({
+  label,
+  hint,
+  value,
+  onChange,
+  error,
+}: {
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}) {
+  const normal = normaliseHex(value);
+  return (
+    <Field label={label} hint={hint} error={error}>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          aria-label={`${label} picker`}
+          value={normal ?? '#000000'}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-[#E3E8EB] bg-white p-1"
+        />
+        <input
+          className={`${inputClass} font-mono`}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          maxLength={7}
+          spellCheck={false}
+          autoCapitalize="off"
+          aria-invalid={error ? true : undefined}
+        />
+      </div>
+    </Field>
+  );
+}
+
+/** Admin screen for the sidebar's product name, logo and brand colours. */
 export function BrandingPanel() {
   const queryClient = useQueryClient();
   const branding = useBranding();
   const current = branding.data;
 
   const [draft, setDraft] = useState<string | null>(null);
+  const [primaryDraft, setPrimaryDraft] = useState<string | null>(null);
+  const [secondaryDraft, setSecondaryDraft] = useState<string | null>(null);
+  const [colorErrors, setColorErrors] = useState<ColorErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
+  const savedPrimary = current?.primaryColor ?? DEFAULT_PRIMARY;
+  const savedSecondary = current?.secondaryColor ?? DEFAULT_SECONDARY;
   const name = draft ?? current?.productName ?? DEFAULT_PRODUCT_NAME;
   const trimmed = name.trim();
+  const primaryText = primaryDraft ?? savedPrimary;
+  const secondaryText = secondaryDraft ?? savedSecondary;
+  const primaryHex = normaliseHex(primaryText);
+  const secondaryHex = normaliseHex(secondaryText);
+  const primaryHint = colorHint('primary', primaryText);
+  const secondaryHint = colorHint('secondary', secondaryText);
+
+  const nameChanged = trimmed !== current?.productName;
+  const primaryChanged = primaryHex !== null && primaryHex !== savedPrimary;
+  const secondaryChanged = secondaryHex !== null && secondaryHex !== savedSecondary;
+  const dirty = nameChanged || primaryChanged || secondaryChanged;
+
+  // Show unsaved colours across the whole app while editing, and put the saved
+  // ones back on unmount so leaving the tab never strands an unsaved colour.
+  const saved = useRef({ primaryColor: savedPrimary, secondaryColor: savedSecondary });
+  saved.current = { primaryColor: savedPrimary, secondaryColor: savedSecondary };
+  useEffect(() => {
+    applyBrandColors({
+      primaryColor: primaryHex && !primaryHint ? primaryHex : savedPrimary,
+      secondaryColor: secondaryHex && !secondaryHint ? secondaryHex : savedSecondary,
+    });
+  }, [primaryHex, secondaryHex, primaryHint, secondaryHint, savedPrimary, savedSecondary]);
+  useEffect(() => () => applyBrandColors(saved.current), []);
+
+  const discard = () => {
+    setDraft(null);
+    setPrimaryDraft(null);
+    setSecondaryDraft(null);
+    setColorErrors({});
+    setError(null);
+    setStatus(null);
+  };
 
   const done = (message: string) => (next: Branding) => {
     queryClient.setQueryData(['branding'], next);
@@ -31,13 +133,42 @@ export function BrandingPanel() {
     setError(caught instanceof ApiError ? caught.message : fallback);
   };
 
-  const saveName = useMutation({
-    mutationFn: () => api.put<Branding>('/admin/branding', { productName: trimmed }),
+  const save = useMutation({
+    mutationFn: () =>
+      api.put<Branding>('/admin/branding', {
+        ...(nameChanged ? { productName: trimmed } : {}),
+        ...(primaryChanged ? { primaryColor: primaryHex } : {}),
+        ...(secondaryChanged ? { secondaryColor: secondaryHex } : {}),
+      }),
     onSuccess: (next) => {
       setDraft(null);
-      done('Product name saved.')(next);
+      setPrimaryDraft(null);
+      setSecondaryDraft(null);
+      setColorErrors({});
+      done('Branding saved.')(next);
     },
-    onError: fail('Could not save the product name.'),
+    onError: (caught) => {
+      const fields = colorErrorsFrom(caught);
+      setColorErrors(fields);
+      if (fields.primaryColor || fields.secondaryColor) {
+        setStatus(null);
+        setError(null);
+      } else {
+        fail('Could not save the branding.')(caught);
+      }
+    },
+  });
+
+  const resetColors = useMutation({
+    mutationFn: () =>
+      api.put<Branding>('/admin/branding', { primaryColor: null, secondaryColor: null }),
+    onSuccess: (next) => {
+      setPrimaryDraft(null);
+      setSecondaryDraft(null);
+      setColorErrors({});
+      done('Colours reset to the defaults.')(next);
+    },
+    onError: fail('Could not reset the colours.'),
   });
 
   const upload = useMutation({
@@ -60,44 +191,104 @@ export function BrandingPanel() {
     productName: trimmed || DEFAULT_PRODUCT_NAME,
     hasLogo: current?.hasLogo ?? false,
     version: current?.version ?? 0,
+    primaryColor: primaryHex ?? savedPrimary,
+    secondaryColor: secondaryHex ?? savedSecondary,
+    customColors: current?.customColors ?? false,
   };
+  // The preview carries its own variables, so it follows the unsaved values even
+  // when one of them is unreadable and is therefore not applied to the app.
+  const previewVars = deriveBrandVars(preview) as CSSProperties;
 
   return (
     <div className="max-w-3xl space-y-5">
       <div aria-live="polite">{status && <Alert tone="success">{status}</Alert>}</div>
       {error && <Alert tone="error">{error}</Alert>}
 
-      <Card title="Product name">
+      <Card title="Name and colours">
         <form
           onSubmit={(event) => {
             event.preventDefault();
             setStatus(null);
             setError(null);
-            saveName.mutate();
+            setColorErrors({});
+            save.mutate();
           }}
-          className="flex flex-wrap items-end gap-2"
+          className="space-y-4"
         >
-          <div className="min-w-[14rem] flex-1">
-            <Field label="Name shown in the sidebar" hint="1 to 40 characters.">
-              <input
-                className={inputClass}
-                value={name}
-                onChange={(event) => setDraft(event.target.value)}
-                maxLength={40}
-                required
-              />
-            </Field>
+          <Field label="Name shown in the sidebar" hint="1 to 40 characters.">
+            <input
+              className={inputClass}
+              value={name}
+              onChange={(event) => setDraft(event.target.value)}
+              maxLength={40}
+              required
+            />
+          </Field>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ColorField
+              label="Primary colour"
+              hint="Buttons and the active menu item"
+              value={primaryText}
+              onChange={(value) => {
+                setPrimaryDraft(value);
+                setColorErrors((e) => ({ ...e, primaryColor: undefined }));
+              }}
+              error={primaryHint ?? colorErrors.primaryColor}
+            />
+            <ColorField
+              label="Secondary colour"
+              hint="Links and highlights"
+              value={secondaryText}
+              onChange={(value) => {
+                setSecondaryDraft(value);
+                setColorErrors((e) => ({ ...e, secondaryColor: undefined }));
+              }}
+              error={secondaryHint ?? colorErrors.secondaryColor}
+            />
           </div>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={
-              saveName.isPending || trimmed.length === 0 || trimmed === current?.productName
-            }
-          >
-            {saveName.isPending ? 'Saving…' : 'Save'}
-          </Button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={
+                save.isPending ||
+                !dirty ||
+                trimmed.length === 0 ||
+                primaryHex === null ||
+                secondaryHex === null ||
+                primaryHint !== null ||
+                secondaryHint !== null
+              }
+            >
+              {save.isPending ? 'Saving…' : 'Save'}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!dirty || save.isPending}
+              onClick={discard}
+            >
+              Discard
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={
+                resetColors.isPending ||
+                !(current?.customColors || primaryDraft !== null || secondaryDraft !== null)
+              }
+              onClick={() => {
+                setStatus(null);
+                setError(null);
+                resetColors.mutate();
+              }}
+            >
+              {resetColors.isPending ? 'Resetting…' : 'Reset colours to default'}
+            </Button>
+          </div>
         </form>
       </Card>
 
@@ -112,7 +303,7 @@ export function BrandingPanel() {
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <label
-                className={`inline-flex cursor-pointer items-center rounded-full border border-[#E3E8EB] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-slate-900 focus-within:ring-offset-1 ${
+                className={`inline-flex cursor-pointer items-center rounded-full border border-[#E3E8EB] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-1 ${
                   upload.isPending ? 'pointer-events-none opacity-50' : ''
                 }`}
               >
@@ -159,12 +350,27 @@ export function BrandingPanel() {
 
       <Card title="Preview">
         <p className="mb-3 text-sm text-slate-500">
-          How the brand row looks in the sidebar. The name updates as you type; save to apply it.
+          How the brand looks. It updates as you edit; save to apply it for everyone.
         </p>
-        <div className="w-64 max-w-full rounded-xl border border-[#E3E8EB] bg-white px-4 py-3">
+        <div
+          className="space-y-4 rounded-xl border border-[#E3E8EB] bg-white px-4 py-4"
+          style={previewVars}
+        >
           <div className="flex min-w-0 items-center gap-2.5 font-bold tracking-tight">
             <BrandMark branding={preview} />
             <span className="min-w-0 truncate">{preview.productName}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-fg">
+              Sample button
+            </span>
+            <span className="text-sm font-semibold text-secondary underline">A sample link</span>
+            <span className="rounded-full bg-secondary-soft px-2.5 py-0.5 text-xs font-medium text-secondary">
+              Highlight
+            </span>
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+              Resolved
+            </span>
           </div>
         </div>
       </Card>

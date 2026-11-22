@@ -59,3 +59,55 @@ describe('branding', () => {
     expect(state.body.hasLogo).toBe(false);
   });
 });
+
+describe('brand colours', () => {
+  it('defaults, then stores a valid pair and reports them', async () => {
+    const a = await signIn(await makeUser({ role: 'admin' }));
+    const before = await a.get('/api/branding').expect(200);
+    expect(before.body).toMatchObject({
+      primaryColor: '#171717',
+      secondaryColor: '#4f46e5',
+      customColors: false,
+    });
+    const res = await a
+      .put('/api/admin/branding')
+      .send({ primaryColor: '#0F766E', secondaryColor: '#1d4ed8' })
+      .expect(200);
+    expect(res.body).toMatchObject({
+      primaryColor: '#0f766e',
+      secondaryColor: '#1d4ed8',
+      customColors: true,
+    });
+  });
+
+  it('refuses colours that would be unreadable, naming the field', async () => {
+    const a = await signIn(await makeUser({ role: 'admin' }));
+    const res = await a
+      .put('/api/admin/branding')
+      .send({ primaryColor: '#ffeb3b', secondaryColor: '#16a34a' })
+      .expect(422);
+    expect(Object.keys(res.body.error.details.fieldErrors).sort()).toEqual([
+      'primaryColor',
+      'secondaryColor',
+    ]);
+  });
+
+  it('refuses anything that is not six-digit hex, including CSS injection', async () => {
+    const a = await signIn(await makeUser({ role: 'admin' }));
+    for (const bad of ['red', '#fff', '#000;background:url(x)', 'var(--x)']) {
+      await a.put('/api/admin/branding').send({ primaryColor: bad }).expect(422);
+    }
+  });
+
+  it('resets to the defaults with null, and leaves the name alone on a colour-only save', async () => {
+    const a = await signIn(await makeUser({ role: 'admin' }));
+    await a.put('/api/admin/branding').send({ productName: 'Acme', primaryColor: '#0f766e' }).expect(200);
+    const kept = await a.put('/api/admin/branding').send({ secondaryColor: '#1d4ed8' }).expect(200);
+    expect(kept.body.productName).toBe('Acme');
+    const reset = await a
+      .put('/api/admin/branding')
+      .send({ primaryColor: null, secondaryColor: null })
+      .expect(200);
+    expect(reset.body).toMatchObject({ primaryColor: '#171717', customColors: false });
+  });
+});

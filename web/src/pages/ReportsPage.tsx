@@ -650,7 +650,7 @@ function TriageTab({ applicationId }: { applicationId: string }) {
                     <td className="py-3 pr-3 align-top">
                       <Link
                         to={`/issues/${row.id}`}
-                        className="font-mono text-sm font-medium text-indigo-600 hover:underline"
+                        className="font-mono text-sm font-medium text-secondary hover:underline"
                       >
                         {row.issueNumber}
                       </Link>

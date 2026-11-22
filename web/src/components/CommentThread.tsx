@@ -248,7 +248,7 @@ export function CommentThread({
                 <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
                   <input
                     type="checkbox"
-                    className="h-3.5 w-3.5 rounded border-[#E3E8EB] accent-[#171717]"
+                    className="h-3.5 w-3.5 rounded border-[#E3E8EB] accent-primary"
                     checked={visibleToReporter}
                     onChange={(event) => setVisibleToReporter(event.target.checked)}
                   />

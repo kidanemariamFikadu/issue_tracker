@@ -17,6 +17,7 @@ import {
 } from 'recharts';
 import { api, query } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
+import { useBrandColors } from '../lib/branding';
 import { Spinner } from '../components/ui';
 import type { Application, IssueListItem, IssueStatus, Priority } from '../lib/types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
@@ -77,8 +78,9 @@ type Dashboard = {
 const C = {
   green: '#16a34a',
   greenSoft: '#dcfce7',
-  indigo: '#4f46e5',
-  indigoSoft: '#e0e7ff',
+  /** Deprecated names, mapped to the brand's secondary colour (CSS variables; charts use useBrandColors). */
+  indigo: 'var(--secondary)',
+  indigoSoft: 'var(--secondary-soft)',
   orange: '#f97316',
   orangeSoft: '#ffedd5',
   lavender: '#8b5cf6',
@@ -87,6 +89,16 @@ const C = {
   gray: '#cbd5e1',
   axis: '#94a3b8',
 };
+
+/** SVG attributes cannot take CSS variables, so chart fills resolve the brand tokens to hex. */
+function useSvgFill() {
+  const { secondaryColor } = useBrandColors();
+  return (colour: string) => {
+    if (colour === C.indigo) return secondaryColor;
+    if (colour === C.indigoSoft) return `color-mix(in srgb, ${secondaryColor} 12%, #ffffff)`;
+    return colour;
+  };
+}
 
 const PERIOD_LABEL: Record<Period, string> = { week: 'Week', month: 'Month', year: 'Year' };
 const PERIOD_NOUN: Record<Period, string> = {
@@ -232,9 +244,9 @@ function Segmented<T extends string>({
           onClick={() => onChange(option.value)}
           className={clsx(
             'rounded-full px-4 py-1.5 text-sm font-medium transition',
-            'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1',
+            'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
             option.value === value
-              ? 'bg-[#171717] text-white'
+              ? 'bg-primary text-primary-fg'
               : 'text-slate-500 hover:text-slate-900',
           )}
         >
@@ -267,7 +279,7 @@ function ApplicationFilter({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-2 rounded-full border border-[#E3E8EB] bg-white py-2 pl-3.5 pr-3 text-sm font-medium hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+        className="inline-flex items-center gap-2 rounded-full border border-[#E3E8EB] bg-white py-2 pl-3.5 pr-3 text-sm font-medium hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <SlidersIcon />
         Filters
@@ -386,7 +398,7 @@ function KpiStrip({ data }: { data: Dashboard }) {
           key={cell.label}
           to={cell.to}
           className={clsx(
-            'group p-6 transition hover:bg-slate-50/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900',
+            'group p-6 transition hover:bg-slate-50/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
             i % 2 === 1 && 'border-l border-[#E3E8EB]',
             i >= 2 && 'border-t border-[#E3E8EB] lg:border-t-0',
             i === 2 && 'lg:border-l',
@@ -425,6 +437,7 @@ function TrendCard({ data, className }: { data: Dashboard; className?: string })
   const [series, setSeries] = useState<'created' | 'resolved'>('created');
   const total = data.trend.reduce((sum, p) => sum + p[series], 0);
   const colour = series === 'created' ? C.green : C.indigo;
+  const svgFill = useSvgFill();
 
   const tick = (iso: string) => {
     const date = new Date(iso);
@@ -482,7 +495,7 @@ function TrendCard({ data, className }: { data: Dashboard; className?: string })
               formatter={(value: number) => [value, series === 'created' ? 'Created' : 'Resolved']}
               contentStyle={{ borderRadius: 12, border: '1px solid #E3E8EB', boxShadow: 'none' }}
             />
-            <Bar dataKey={series} fill={colour} radius={[6, 6, 0, 0]} maxBarSize={36} />
+            <Bar dataKey={series} fill={svgFill(colour)} radius={[6, 6, 0, 0]} maxBarSize={36} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -540,7 +553,7 @@ function BreakdownCard({ data }: { data: Dashboard }) {
             className={clsx(
               '-mb-px border-b-2 pb-2 text-sm font-medium transition focus:outline-none focus-visible:text-slate-900',
               tab === t.value
-                ? 'border-[#171717] text-[#171717]'
+                ? 'border-primary text-[#171717]'
                 : 'border-transparent text-slate-400 hover:text-slate-700',
             )}
           >
@@ -585,6 +598,7 @@ function Donut({
   caption: string;
   className?: string;
 }) {
+  const svgFill = useSvgFill();
   const shown = total > 0 ? slices.filter((s) => s.value > 0) : [{ label: 'None', value: 1, colour: '#eef2f6' }];
   return (
     <div
@@ -606,7 +620,7 @@ function Donut({
             isAnimationActive={false}
           >
             {shown.map((s) => (
-              <Cell key={s.label} fill={s.colour} />
+              <Cell key={s.label} fill={svgFill(s.colour)} />
             ))}
           </Pie>
         </PieChart>
@@ -788,7 +802,7 @@ function TriageBanner({ data }: { data: Dashboard }) {
   return (
     <Banner label="Triage">
       <Hero
-        gradient="linear-gradient(135deg, #312e81 0%, #4f46e5 100%)"
+        gradient="linear-gradient(135deg, color-mix(in srgb, var(--secondary) 55%, #000000) 0%, var(--secondary) 100%)"
         eyebrowText="Triage"
         title="Waiting for an owner"
         description="Open issues with no assignee or no priority yet. The target is one working day."
@@ -965,7 +979,7 @@ function RecentCard({ issues, className }: { issues: IssueListItem[]; className?
             <li key={issue.id}>
               <Link
                 to={`/issues/${issue.id}`}
-                className="-mx-2 flex items-start gap-4 rounded-xl px-2 py-3.5 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                className="-mx-2 flex items-start gap-4 rounded-xl px-2 py-3.5 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">

@@ -3,6 +3,15 @@
 @tailwind utilities;
 
 @layer base {
+  /* Brand theme tokens; lib/branding.ts overrides these at runtime (Settings -> Branding). */
+  :root {
+    --primary: #171717;
+    --primary-hover: #2b2b2b;
+    --primary-fg: #ffffff;
+    --secondary: #4f46e5;
+    --secondary-soft: #e0e7ff;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
   }

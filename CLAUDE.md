@@ -161,3 +161,11 @@ The logo is a raster image that goes through `validateAvatar` (bytes sniffed, SV
 refused because it can carry script), lives on the private disk, and is served only
 by `GET /api/branding/logo` to a signed-in user. Do not show it on the login or
 invite screens: those are the only open surface and must not serve files from disk.
+
+Branding also holds a primary and a secondary colour (null = the shipped default).
+Primary is a fill, active state or focus ring and must reach 3:1 against white;
+secondary is used as text and must reach 4.5:1. `domain/brand-colors.ts` is the
+only place that decides that, and the server refuses a colour that fails it. The
+UI reads them as CSS variables (`bg-primary`, `text-primary-fg`, `text-secondary`),
+so write new UI with those tokens, never a hex. Status, priority and chart-series
+colours deliberately do not follow the theme: they carry meaning.

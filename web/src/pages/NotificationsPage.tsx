@@ -83,7 +83,7 @@ export function NotificationsPage() {
                   key={notification.id}
                   className={clsx(
                     'flex items-start gap-3 px-5 py-3.5 transition hover:bg-slate-50/70',
-                    !notification.readAt && 'bg-indigo-50/60',
+                    !notification.readAt && 'bg-secondary-soft',
                   )}
                 >
                   <div className="min-w-0 flex-1">

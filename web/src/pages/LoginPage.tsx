@@ -46,7 +46,7 @@ export function LoginPage() {
     >
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <span className="mx-auto mb-4 grid h-10 w-10 place-items-center rounded-[12px] bg-[#171717] text-sm font-bold text-white">
+          <span className="mx-auto mb-4 grid h-10 w-10 place-items-center rounded-[12px] bg-primary text-sm font-bold text-primary-fg">
             IT
           </span>
           <h1 className="text-2xl font-bold tracking-tight">Issue Tracker</h1>

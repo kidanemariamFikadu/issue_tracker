@@ -159,7 +159,7 @@ export function IssueCreatePage() {
                         <Link
                           to={`/issues/${match.id}`}
                           target="_blank"
-                          className="font-mono text-xs font-semibold text-indigo-600 hover:underline"
+                          className="font-mono text-xs font-semibold text-secondary hover:underline"
                         >
                           {match.issueNumber}
                         </Link>

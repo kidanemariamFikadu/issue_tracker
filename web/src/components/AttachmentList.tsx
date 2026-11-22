@@ -87,7 +87,7 @@ export function AttachmentList({
               ) : (
                 <a
                   href={urlFor(attachment.id)}
-                  className="rounded-full px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-secondary hover:bg-secondary-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
                 >
                   Download
                 </a>

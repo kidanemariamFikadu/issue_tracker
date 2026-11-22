@@ -21,8 +21,9 @@ export const INK = '#171717';
 export const C = {
   green: '#16a34a',
   greenSoft: '#dcfce7',
-  indigo: '#4f46e5',
-  indigoSoft: '#e0e7ff',
+  /** Deprecated names, mapped to the brand's secondary colour (CSS variables; charts use useBrandColors). */
+  indigo: 'var(--secondary)',
+  indigoSoft: 'var(--secondary-soft)',
   orange: '#f97316',
   orangeSoft: '#ffedd5',
   lavender: '#8b5cf6',
@@ -40,7 +41,7 @@ export const card = 'rounded-[18px] border border-[#E3E8EB] bg-white';
 
 /** The focus ring, on every interactive thing. */
 export const focusRing =
-  'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1';
+  'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1';
 
 /**
  * The page shell: typeface, ink and the rhythm between blocks. Wrap a page in
@@ -147,7 +148,7 @@ export function Segmented<T extends string>({
             'rounded-full px-4 py-1.5 text-sm font-medium transition',
             focusRing,
             option.value === value
-              ? 'bg-[#171717] text-white'
+              ? 'bg-primary text-primary-fg'
               : 'text-slate-500 hover:text-slate-900',
           )}
         >
@@ -173,7 +174,7 @@ export function Pill({
         'inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium transition',
         focusRing,
         active
-          ? 'border-transparent bg-[#171717] text-white'
+          ? 'border-transparent bg-primary text-primary-fg'
           : 'border-[#E3E8EB] bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
         className,
       )}
@@ -233,7 +234,7 @@ export const table = {
 export const field =
   'block w-full rounded-xl border border-[#E3E8EB] bg-white px-3.5 py-2.5 text-sm text-[#171717] ' +
   'placeholder:text-slate-400 transition focus:border-slate-400 focus:outline-none ' +
-  'focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 ' +
+  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ' +
   'disabled:bg-slate-50 disabled:text-slate-500';
 
 export const fieldLabel = 'mb-1.5 block text-sm font-semibold text-[#171717]';

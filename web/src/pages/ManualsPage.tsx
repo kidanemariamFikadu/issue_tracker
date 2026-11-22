@@ -61,7 +61,7 @@ export function ManualsPage() {
                   href={manual.url}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="flex items-center gap-3 rounded-lg px-5 py-3.5 transition hover:bg-slate-50/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1"
+                  className="flex items-center gap-3 rounded-lg px-5 py-3.5 transition hover:bg-slate-50/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
                 >
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
                     {index + 1}

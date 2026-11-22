@@ -8,6 +8,9 @@ import { ApiError } from './lib/api';
 // The dashboard's typeface, loaded once for every page.
 import '@fontsource-variable/geist';
 import './index.css';
+import { applyCachedBrandColors } from './lib/branding';
+
+applyCachedBrandColors();
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -6,7 +6,13 @@ import { NotificationBell } from './NotificationBell';
 import { Avatar } from '../components/Avatar';
 import { focusRing } from '../components/design';
 import type { Permission } from '../lib/types';
-import { DEFAULT_PRODUCT_NAME, logoUrl, useBranding, type Branding } from '../lib/branding';
+import {
+  DEFAULT_PRODUCT_NAME,
+  logoUrl,
+  useApplyBrandTheme,
+  useBranding,
+  type Branding,
+} from '../lib/branding';
 
 type NavItem = {
   to: string;
@@ -113,7 +119,7 @@ export function BrandMark({
     <span
       className={clsx(
         'grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-[10px] text-xs font-bold',
-        showLogo ? 'border border-[#E3E8EB] bg-white' : 'bg-[#171717] text-white',
+        showLogo ? 'border border-[#E3E8EB] bg-white' : 'bg-primary text-primary-fg',
         className,
       )}
     >
@@ -167,7 +173,7 @@ function SideNav({ items }: { items: NavItem[] }) {
                 'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
                 focusRing,
                 isActive
-                  ? 'bg-[#171717] text-white'
+                  ? 'bg-primary text-primary-fg'
                   : 'text-slate-500 hover:bg-slate-100 hover:text-[#171717]',
               )
             }
@@ -188,6 +194,7 @@ export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { data: branding } = useBranding();
+  useApplyBrandTheme();
 
   const items = NAV.filter((item) => !item.permission || can(item.permission));
   const user = session!.user;
@@ -282,7 +289,7 @@ export function AppLayout() {
                 <Link
                   to="/issues/new"
                   className={clsx(
-                    'inline-flex items-center justify-center rounded-full bg-[#171717] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#2b2b2b]',
+                    'inline-flex items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-fg transition hover:bg-primary-hover',
                     focusRing,
                   )}
                 >

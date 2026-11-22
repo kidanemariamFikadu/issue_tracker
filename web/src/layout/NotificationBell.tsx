@@ -96,7 +96,7 @@ export function NotificationBell() {
                     className={clsx(
                       'block w-full px-4 py-3 text-left transition hover:bg-slate-50/70',
                       focusRing,
-                      !notification.readAt && 'bg-indigo-50/60',
+                      !notification.readAt && 'bg-secondary-soft',
                     )}
                   >
                     <p className="text-sm text-slate-800">

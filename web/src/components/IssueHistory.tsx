@@ -75,7 +75,7 @@ export function IssueHistory({ issueId }: { issueId: string }) {
       {items.map((event) => (
         <li key={event.id} className="flex gap-3 text-sm">
           <span
-            className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-indigo-600"
+            className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-secondary"
             aria-hidden
           />
           <div className="min-w-0 flex-1">

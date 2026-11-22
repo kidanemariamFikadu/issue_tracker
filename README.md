@@ -522,3 +522,7 @@ must be a PNG, JPG, WebP or GIF up to 2 MB (SVG is refused). It appears in the
 sidebar for signed-in users; the login page stays unbranded. API:
 `GET /branding`, `GET /branding/logo`, `PUT /admin/branding`,
 `POST|DELETE /admin/branding/logo`.
+
+Under **Settings → Branding** an admin also picks a primary colour (buttons, the
+active menu item) and a secondary colour (links, highlights). The server refuses a
+colour too pale to read on white. Status and priority colours do not change.

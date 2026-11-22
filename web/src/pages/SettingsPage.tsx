@@ -242,7 +242,7 @@ function UsersSection() {
                         <button
                           type="button"
                           onClick={() => setEditing(user)}
-                          className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                          className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           Edit
                         </button>
@@ -250,7 +250,7 @@ function UsersSection() {
                           <button
                             type="button"
                             onClick={() => resetPassword.mutate(user)}
-                            className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                            className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             Reset password
                           </button>
@@ -268,7 +268,7 @@ function UsersSection() {
                                 setStatus.mutate({ id: user.id, status: next });
                               }
                             }}
-                            className="rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                            className="rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             {user.status === 'active' ? 'Deactivate' : 'Reactivate'}
                           </button>
@@ -511,7 +511,7 @@ function ApplicationPicker({
               'rounded-full px-3 py-1 text-xs font-medium transition',
               focusRing,
               active
-                ? 'bg-[#171717] text-white'
+                ? 'bg-primary text-primary-fg'
                 : 'border border-[#E3E8EB] bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
             )}
           >
@@ -566,7 +566,7 @@ function ApplicationsSection() {
                 'rounded-full px-3.5 py-1.5 text-sm font-medium transition',
                 focusRing,
                 registering?.id === application.id
-                  ? 'bg-[#171717] text-white'
+                  ? 'bg-primary text-primary-fg'
                   : 'border border-[#E3E8EB] bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
               )}
             >
@@ -730,14 +730,14 @@ function NamedListSection<T extends { id: number; name: string; active: boolean 
                         setEditingId(item.id);
                         setEditName(item.name);
                       }}
-                      className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                      className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       Rename
                     </button>
                     <button
                       type="button"
                       onClick={() => setActive.mutate({ id: item.id, active: !item.active })}
-                      className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                      className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       {item.active ? 'Deactivate' : 'Reactivate'}
                     </button>
@@ -876,7 +876,7 @@ function ManualsSection() {
                   onClick={() =>
                     reorder.mutate({ id: manual.id, sequence: Math.max(0, manual.sequence - 1) })
                   }
-                  className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 disabled:opacity-30"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-30"
                 >
                   Up
                 </button>
@@ -884,7 +884,7 @@ function ManualsSection() {
                   type="button"
                   disabled={index === items.length - 1}
                   onClick={() => reorder.mutate({ id: manual.id, sequence: manual.sequence + 1 })}
-                  className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 disabled:opacity-30"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-30"
                 >
                   Down
                 </button>
@@ -893,7 +893,7 @@ function ManualsSection() {
                   onClick={() => {
                     if (window.confirm(`Remove "${manual.title}"?`)) remove.mutate(manual.id);
                   }}
-                  className="rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                  className="rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Remove
                 </button>

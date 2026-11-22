@@ -97,7 +97,7 @@ export function GuideView({ guide }: { guide: Guide }) {
                   'rounded-xl border px-4 py-3 text-sm',
                   block.tone === 'warning'
                     ? 'border-orange-200 bg-orange-50 text-orange-900'
-                    : 'border-indigo-100 bg-indigo-50 text-indigo-900',
+                    : 'border-secondary bg-secondary-soft text-[#171717]',
                 )}
               >
                 <strong>{block.tone === 'warning' ? 'Important: ' : 'Note: '}</strong>
@@ -109,7 +109,7 @@ export function GuideView({ guide }: { guide: Guide }) {
               <div
                 key={i}
                 role="note"
-                className="break-words rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-900"
+                className="break-words rounded-xl border border-secondary bg-secondary-soft px-4 py-3 text-sm text-[#171717]"
               >
                 <strong>This tracker&rsquo;s address: </strong>
                 <span className="font-mono">{window.location.origin}</span>

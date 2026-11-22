@@ -146,7 +146,7 @@ function Coverage({ done, total }: { done: number; total: number }) {
         aria-valuenow={done}
         className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"
       >
-        <div className="h-full rounded-full bg-[#171717]" style={{ width: `${pct}%` }} />
+        <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
       </div>
     </div>
   );

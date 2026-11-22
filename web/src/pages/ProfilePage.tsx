@@ -182,7 +182,7 @@ export function ProfilePage() {
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <label
-                  className={`inline-flex cursor-pointer items-center rounded-full border border-[#E3E8EB] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-slate-900 focus-within:ring-offset-1 ${
+                  className={`inline-flex cursor-pointer items-center rounded-full border border-[#E3E8EB] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-1 ${
                     uploadPhoto.isPending ? 'pointer-events-none opacity-50' : ''
                   }`}
                 >
@@ -354,7 +354,7 @@ export function ProfilePage() {
               </p>
               <Link
                 to="/two-factor/setup"
-                className={`inline-flex items-center rounded-full bg-[#171717] px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 ${focusRing}`}
+                className={`inline-flex items-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-fg transition hover:bg-primary-hover ${focusRing}`}
               >
                 Set it up
               </Link>
