@@ -144,3 +144,12 @@ factories live in `server/src/test/`.
 `npm --workspace server run verify:jobs` exercises the scheduled jobs against a
 real database. It ages records on purpose, so point it at a development database
 only.
+
+## Built-in guides
+
+The two manuals every build ships with — "Using the Issue Tracker" and "Adding the
+reporting widget to your app" — live in `web/src/content/guides.tsx`, not in the
+database, so they appear on production and no admin screen can remove them. They
+are the only manuals that are not editable in Settings. When you change behaviour
+a guide describes (roles, statuses, upload limits, the token or webhook format),
+update the guide in the same change. Never put a real key or secret in one.

@@ -13,6 +13,7 @@ import { IssueCreatePage } from './pages/IssueCreatePage';
 import { IssueDetailPage } from './pages/IssueDetailPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ManualsPage } from './pages/ManualsPage';
+import { GuidePage } from './pages/GuidePage';
 import { ProfilePage } from './pages/ProfilePage';
 
 /**
@@ -67,6 +68,7 @@ export function App() {
         <Route path="/issues/:id" element={<IssueDetailPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/manuals" element={<ManualsPage />} />
+        <Route path="/manuals/:slug" element={<GuidePage />} />
         <Route path="/profile" element={<ProfilePage />} />
 
         {/* FR-7 - admin only. */}

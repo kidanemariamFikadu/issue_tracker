@@ -1,7 +1,9 @@
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { EmptyState, Spinner } from '../components/ui';
-import { C, Page, PageHeader, Panel } from '../components/design';
+import { C, Chip, Page, PageHeader, Panel, focusRing } from '../components/design';
+import { GUIDES } from '../content/guides';
 import type { UserManual } from '../lib/types';
 
 /** FR-8.4 - all authenticated users can read the user manuals, in sequence. */
@@ -20,7 +22,31 @@ export function ManualsPage() {
         subtitle="How to report, triage and resolve issues in this tracker."
       />
 
-      <Panel>
+      <Panel title="Built-in guides">
+        <ul className="-mx-5 -my-2 divide-y divide-[#E3E8EB]">
+          {GUIDES.map((guide) => (
+            <li key={guide.slug}>
+              <Link
+                to={`/manuals/${guide.slug}`}
+                className={`flex items-center gap-3 rounded-lg px-5 py-3.5 transition hover:bg-slate-50/70 ${focusRing}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-[#171717]">{guide.title}</span>
+                    <Chip>Built in</Chip>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-slate-500">{guide.summary}</span>
+                </span>
+                <span className="shrink-0 text-xs font-medium" style={{ color: C.indigo }}>
+                  Read →
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+
+      <Panel title="More manuals">
         {manuals.isLoading ? (
           <Spinner label="Loading manuals" />
         ) : items.length === 0 ? (
