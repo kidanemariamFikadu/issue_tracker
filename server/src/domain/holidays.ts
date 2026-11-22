@@ -85,6 +85,30 @@ export function holidayDatesBetween(from: Date, to: Date): string[] {
 }
 
 /**
+ * FR-7.3 - working days elapsed since `from`, counted the way the triage
+ * report's SQL counts them: the calendar days from `from`'s day to `to`'s day
+ * inclusive, keeping Monday to Friday that are not public holidays, minus one.
+ * So an issue is 0 on the day it is filed and becomes overdue (>= 1) on the
+ * next working day. Days are UTC, as in the database.
+ */
+export function workingDaysBetween(from: Date, to: Date): number {
+  const start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
+  const end = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
+  if (end < start) return 0;
+
+  const holidays = new Set(holidayDatesBetween(new Date(start), new Date(end)));
+  let working = 0;
+  for (let day = start; day <= end; day += 86_400_000) {
+    const date = new Date(day);
+    const weekday = date.getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
+    if (holidays.has(date.toISOString().slice(0, 10))) continue;
+    working += 1;
+  }
+  return Math.max(0, working - 1);
+}
+
+/**
  * FR-7.3 - "if the coming year's dates are missing, the scheduler logs a
  * warning". Unverified years are flagged too: a provisional Eid date that
  * nobody has confirmed is not much better than a missing one.

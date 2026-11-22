@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.4.docx`](docs/PRD-v1.4.docx) (v1.1 to v1.3 are kept beside it).
+[`docs/PRD-v1.5.docx`](docs/PRD-v1.5.docx) (v1.1 to v1.4 are kept beside it).
 
 End users of Lersha's own apps report problems from inside those apps, through
 an embedded module that needs no tracker account (FR-12). The tracker-side half
@@ -247,7 +247,9 @@ it is framed only by the app's allowed origins)
 
 **App registration** (admin) — `GET|POST|PATCH|DELETE /admin/applications/:id/integration`,
 `POST /admin/applications/:id/integration/rotate-secret`,
-`GET /admin/applications/:id/webhook-deliveries`, `GET /admin/module-languages`;
+`GET /admin/applications/:id/webhook-deliveries`; **module languages** (admin) —
+`GET|POST /admin/module-languages`, `GET|PUT|DELETE /admin/module-languages/:code`,
+`POST /admin/module-languages/:code/review`;
 `GET /external-reporters`, `GET /external-reporters/:id` (developer, admin)
 
 **Reference data** — `GET /applications`, `GET /categories`, `GET /manuals`,
@@ -394,7 +396,16 @@ reaches users. To do that review:
 https://tracker.example.com/api/embed/module?key=pk_…&lang=am&preview=1
 ```
 
-After correcting the text in `docs/translations/module-strings-draft.json`, set
+**Settings → Languages** (admins) edits translations and adds languages without
+touching the file. An edit is stored in the `module_languages` table and overrides
+the file entry of the same code; a code the file does not know is a language you
+added. English is read-only: its keys are what the code is written against.
+Every saved string must keep the English placeholders (`{name}`, `{mb}`, `{date}`),
+and **saving changed text clears `reviewed`** — only the separate "Mark as
+reviewed" action sets it, and it records who did. Deleting an added language
+removes it; deleting an edited file language resets it to the file draft.
+
+You can still correct `docs/translations/module-strings-draft.json` directly: set
 that language's `"reviewed": true` and it starts being offered. `GET
 /api/admin/module-languages` shows the current state of each one — and answers
 for production wherever you read it from, so a staging box does not report a

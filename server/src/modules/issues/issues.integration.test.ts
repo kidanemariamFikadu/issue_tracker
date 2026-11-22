@@ -81,7 +81,9 @@ describe('Q2 - what a reporter can see', () => {
     const agent = await signIn(reporter);
     const response = await agent.get('/api/dashboard').expect(200);
     // FR-6.1 - a reporter's counts match the list they can open.
-    expect(response.body.createdLastSevenDays).toBe(1);
+    expect(response.body.created).toBe(1);
+    expect(response.body.inApp.created).toBe(0);
+    expect(response.body.triage.open).toBe(1);
     expect(response.body.recent).toHaveLength(1);
   });
 });

@@ -6,6 +6,7 @@ import {
   holidaysForYear,
   loadMovableHolidays,
   resetHolidayCache,
+  workingDaysBetween,
 } from './holidays.js';
 
 /** FR-7.3 / Q12 - Ethiopian public holidays are not working days. */
@@ -116,5 +117,37 @@ describe('holidayDatesBetween', () => {
     );
     expect([...new Set(dates)]).toEqual(dates);
     expect([...dates].sort()).toEqual(dates);
+  });
+});
+
+/**
+ * Dashboard triage panel - the same count the triage report's SQL makes:
+ * working days from the creation day to today, minus one. 2026-11-16 is a
+ * Monday; Genna 2027 (7 January) falls on a Thursday.
+ */
+describe('workingDaysBetween', () => {
+  const at = (date: string) => new Date(`${date}T09:00:00Z`);
+
+  it('is zero on the day an issue is filed', () => {
+    expect(workingDaysBetween(at('2026-11-16'), at('2026-11-16'))).toBe(0);
+  });
+
+  it('counts one for the next weekday', () => {
+    expect(workingDaysBetween(at('2026-11-16'), at('2026-11-17'))).toBe(1);
+  });
+
+  it('does not count the weekend', () => {
+    expect(workingDaysBetween(at('2026-11-20'), at('2026-11-21'))).toBe(0);
+    expect(workingDaysBetween(at('2026-11-20'), at('2026-11-23'))).toBe(1);
+    expect(workingDaysBetween(at('2026-11-21'), at('2026-11-23'))).toBe(0);
+  });
+
+  it('does not count a public holiday', () => {
+    expect(workingDaysBetween(at('2027-01-06'), at('2027-01-07'))).toBe(0);
+    expect(workingDaysBetween(at('2027-01-06'), at('2027-01-08'))).toBe(1);
+  });
+
+  it('never goes negative', () => {
+    expect(workingDaysBetween(at('2026-11-17'), at('2026-11-16'))).toBe(0);
   });
 });

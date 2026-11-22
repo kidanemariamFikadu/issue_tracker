@@ -5,8 +5,14 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.4.docx` is the specification (v1.1 to v1.3 are kept as previous
-versions). v1.3 added the embedded reporting module (3.12, FR-12) and removed the
+`docs/PRD-v1.5.docx` is the specification (v1.1 to v1.4 are kept as previous
+versions). v1.5 specifies the redesigned dashboard (3.6, FR-6.1–FR-6.7): a
+Week/Month/Year period and application filter kept in the URL, trend,
+breakdown, triage, in-app and "your queue" panels — every figure scoped by
+`buildIssueWhere`, and overdue counted through `domain/holidays.ts`. Note that
+v1.5 does **not** yet record the module-language work done after v1.4 (the code
+half of GAP-17, Q17's answer, `?preview=1`, the admin language screen); the
+text below is the current state of those. v1.3 added the embedded reporting module (3.12, FR-12) and removed the
 Lersha agent sync (3.9); that module **is** built, which closed GAP-16. v1.4
 answers Q15: the module must offer English, Amharic, Afaan Oromo, Tigrinya,
 Somali and Sidamo (FR-12.12). The **mechanism** is built — selection order,
@@ -40,7 +46,9 @@ Business rules belong in `server/src/domain/`, not in route handlers:
 - `holidays.ts` — the only definition of a working day (FR-7.3)
 - `integrations.ts` — the only key handling and identity-token verification (FR-12)
 - `webhooks.ts` — the only outbound event signing and retry policy (FR-12.10)
-- `languages.ts` — the only language selection and review gate (FR-12.12)
+- `languages.ts` — the only language selection and review gate (FR-12.12); admin edits
+  (the `module_languages` table) reach it through an in-memory overlay filled by
+  `modules/admin/language-store.ts`, so it stays synchronous and database-free
 - `ethiopic.ts` — the only Gregorian to Ethiopian calendar conversion (Q17)
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
@@ -95,6 +103,8 @@ has unit tests beside it; a rule change should start with the test.
   (FR-12.12). `isOfferable` is the gate; `?preview=1` is the only way past it,
   so a reviewer can check a draft on a phone. Do not widen that, and do not
   write translations yourself — a wrong word reaches a farmer, not a developer.
+  Saving edited text clears `reviewed`; only `POST /admin/module-languages/:code/review`
+  sets it, so a save can never mark itself checked.
   Ethiopian month names are gated separately (`ethiopicMonthsReviewed`): a
   reviewer who checked the buttons has not necessarily checked the calendar.
 - **An external reporter's email and phone are for developers and admins only**
