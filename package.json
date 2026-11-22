@@ -19,7 +19,8 @@
     "db:reset": "npm --workspace server run db:reset",
     "test:integration": "npm --workspace server run test:integration",
     "test:all": "npm --workspace server run test:all",
-    "test:db:setup": "npm --workspace server run test:db:setup"
+    "test:db:setup": "npm --workspace server run test:db:setup",
+    "demo:module": "npm --workspace server run demo:module --"
   },
   "devDependencies": {
     "concurrently": "9.1.2"

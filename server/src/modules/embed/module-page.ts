@@ -287,16 +287,19 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       })
       .join('');
 
+    /**
+     * No visible label. Every option names its own language in its own script,
+     * so the control explains itself — and a hard-coded English "Language"
+     * sitting beside Amharic text is exactly the kind of seam this feature is
+     * meant to remove. Screen readers still get a name.
+     */
     return (
       '<div style="display:flex;justify-content:flex-end;margin-bottom:8px">' +
-      '<label style="margin:0;font-weight:400">' +
-      '<span class="sr-only-label muted" style="font-size:0.8125rem;margin-right:6px">' +
-      esc(t('language') === 'language' ? 'Language' : t('language')) +
-      '</span>' +
-      '<select id="lang" style="font:inherit;padding:6px 8px;min-height:44px;border-radius:8px;' +
+      '<select id="lang" aria-label="Language"' +
+      ' style="font:inherit;padding:6px 8px;min-height:44px;border-radius:8px;' +
       'border:1px solid var(--border);background:var(--bg);color:var(--ink)">' +
       options +
-      '</select></label></div>'
+      '</select></div>'
     );
   }
 
@@ -434,9 +437,12 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     }).catch(function (error) { say(error.message); });
   }
 
-  function createScreen() {
+  function createScreen(draft) {
     say('');
     screenEl.innerHTML =
+      // The picker belongs on every screen: someone who only realises they
+      // need it once they are typing should not have to go back for it.
+      languagePicker() +
       '<h1>' + esc(t('reportProblem')) + '</h1>' +
       '<p class="muted">' + esc(t('createIntro')) + '</p>' +
       '<div class="card">' +
@@ -450,6 +456,19 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       '<button class="primary" id="send" type="button">' + esc(t('sendReport')) + '</button> ' +
       '<button id="back" type="button">' + esc(t('cancel')) + '</button>';
 
+    // Changing language re-renders the form, so carry what was typed across.
+    // Losing a half-written report to a language switch would be its own bug.
+    if (draft) {
+      document.getElementById('title').value = draft.title || '';
+      document.getElementById('detail').value = draft.detail || '';
+    }
+
+    wireLanguagePicker(function () {
+      createScreen({
+        title: document.getElementById('title').value,
+        detail: document.getElementById('detail').value,
+      });
+    });
     document.getElementById('back').onclick = listScreen;
     document.getElementById('send').onclick = function () {
       var title = document.getElementById('title').value.trim();
@@ -494,6 +513,7 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
 
       var head = document.createElement('div');
       head.innerHTML =
+        languagePicker() +
         '<button class="link" id="back" type="button">&larr; ' + esc(t('backToList')) + '</button>' +
         '<h1>' + esc(issue.issue) + '</h1>' +
         '<p><span class="pill ' + esc(issue.status) + '">' +
@@ -552,6 +572,7 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
         screenEl.appendChild(over);
       }
 
+      wireLanguagePicker(function () { detailScreen(number); });
       document.getElementById('back').onclick = listScreen;
 
       document.getElementById('send').onclick = function () {

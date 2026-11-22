@@ -4,6 +4,7 @@ build/
 .env
 .env.local
 server/storage/
+web/public/tmp-module-demo.html
 coverage/
 *.log
 .DS_Store
