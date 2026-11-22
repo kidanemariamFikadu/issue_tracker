@@ -18,6 +18,7 @@ import {
   embedCreateLimiter,
 } from './context.js';
 import { renderModulePage } from './module-page.js';
+import { selectLanguage, stringTable } from '../../domain/languages.js';
 
 /**
  * FR-12.5 .. FR-12.9 - the module API.
@@ -59,6 +60,20 @@ embedRouter.get(
       return;
     }
 
+    /**
+     * FR-12.12 - `?preview=1` lets a reviewer see an unreviewed draft, which is
+     * the only way the native-speaker check the PRD asks for can happen on a
+     * phone. Real users never reach it: without the flag, production serves
+     * only reviewed languages.
+     */
+    const allowUnreviewed = req.query.preview === '1';
+    const language = selectLanguage({
+      requested: typeof req.query.lang === 'string' ? req.query.lang : null,
+      acceptLanguage: req.header('accept-language'),
+      allowUnreviewed,
+    });
+    const { strings, meta } = stringTable(allowUnreviewed);
+
     const frameAncestors = integration.allowedOrigins.length
       ? integration.allowedOrigins.join(' ')
       : "'none'";
@@ -82,7 +97,10 @@ embedRouter.get(
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
 
-    res.type('html').send(renderModulePage({ publicKey, apiBase: '/api/embed' }));
+    res.setHeader('Content-Language', language);
+    res.type('html').send(
+      renderModulePage({ publicKey, apiBase: '/api/embed', language, strings, meta }),
+    );
   }),
 );
 

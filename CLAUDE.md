@@ -5,12 +5,18 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.3.docx` is the specification (`PRD-v1.1.docx` and `PRD-v1.2.docx`
-are kept as previous versions). v1.3 adds the embedded reporting module (3.12,
-FR-12) and removes the Lersha agent sync (3.9). That module **is** built, which
-closes GAP-16: app registration, identity verification, external reporters, the
-`/embed` API, reporter-visible comments, the hosted page and signed webhooks.
-What remains open is Q13 and Q15, which need answers rather than code.
+`docs/PRD-v1.4.docx` is the specification (v1.1 to v1.3 are kept as previous
+versions). v1.3 added the embedded reporting module (3.12, FR-12) and removed the
+Lersha agent sync (3.9); that module **is** built, which closed GAP-16. v1.4
+answers Q15: the module must offer English, Amharic, Afaan Oromo, Tigrinya,
+Somali and Sidamo (FR-12.12). The **mechanism** is built — selection order,
+tag matching, English fallback, translated server errors and a language picker
+— which closes the code half of GAP-17. What is **not** done is human: the four
+drafts in `docs/translations/module-strings-draft.json` are machine output
+marked `reviewed: false`, and Sidamo is empty. A language stays English in
+production until a native speaker checks it and sets `reviewed: true`; append
+`?lang=<code>&preview=1` to the module URL to review one on a phone. Never fill
+Sidamo with machine output. Still open: Q13, Q16, Q17.
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update
@@ -33,6 +39,7 @@ Business rules belong in `server/src/domain/`, not in route handlers:
 - `holidays.ts` — the only definition of a working day (FR-7.3)
 - `integrations.ts` — the only key handling and identity-token verification (FR-12)
 - `webhooks.ts` — the only outbound event signing and retry policy (FR-12.10)
+- `languages.ts` — the only language selection and review gate (FR-12.12)
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
 has unit tests beside it; a rule change should start with the test.
@@ -82,6 +89,10 @@ has unit tests beside it; a rule change should start with the test.
 - **Exactly one author column is set** on an issue and on a comment:
   `createdById` for staff, `externalReporterId` for an external reporter. Both
   are nullable, so handle a null creator rather than asserting it.
+- **An unreviewed translation is never shown to a real user in production**
+  (FR-12.12). `isOfferable` is the gate; `?preview=1` is the only way past it,
+  so a reviewer can check a draft on a phone. Do not widen that, and do not
+  write translations yourself — a wrong word reaches a farmer, not a developer.
 - **An external reporter's email and phone are for developers and admins only**
   (FR-12.11). Issues leave the API through `shapeIssue`, which strips them;
   route them through it rather than selecting the fields by hand.

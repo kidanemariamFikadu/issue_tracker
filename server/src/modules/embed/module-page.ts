@@ -10,16 +10,24 @@
  * Written as one self-contained document on purpose: it is embedded in someone
  * else's page, so it must not reach out for scripts, styles or fonts.
  */
-export function renderModulePage(options: { publicKey: string; apiBase: string }): string {
-  const { publicKey, apiBase } = options;
+export function renderModulePage(options: {
+  publicKey: string;
+  apiBase: string;
+  /** FR-12.12 - the language resolved for the first render. */
+  language: string;
+  /** Every offerable language's strings, English-filled so nothing is blank. */
+  strings: Record<string, Record<string, string>>;
+  meta: Record<string, { name: string; nativeName: string; reviewed: boolean }>;
+}): string {
+  const { publicKey, apiBase, language, strings, meta } = options;
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${language}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>Report a problem</title>
+<title>${(strings[language] && strings[language].reportProblem ? strings[language].reportProblem : 'Report a problem').replace(/[<>"&]/g, '')}</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -127,6 +135,68 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
   var API = ${JSON.stringify(apiBase)};
   var APP_KEY = ${JSON.stringify(publicKey)};
 
+  /* --- FR-12.12 language ------------------------------------------------ */
+
+  var STRINGS = ${JSON.stringify(strings)};
+  var LANG_META = ${JSON.stringify(meta)};
+  var lang = ${JSON.stringify(language)};
+
+  /** Untranslated keys already fell back to English on the server. */
+  function t(key, values) {
+    var table = STRINGS[lang] || STRINGS.en || {};
+    var text = table[key];
+    if (text == null) text = (STRINGS.en || {})[key];
+    if (text == null) return key;
+    if (!values) return text;
+    return text.replace(/\\{(\\w+)\\}/g, function (whole, name) {
+      return Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole;
+    });
+  }
+
+  /**
+   * FR-12.12 - "language tags are matched on their main part", so am-ET and
+   * amh both mean Amharic. Only languages the server actually shipped are
+   * offerable: an unreviewed draft is absent from STRINGS in production.
+   */
+  var THREE_TO_TWO = { amh: 'am', orm: 'om', tir: 'ti', som: 'so', eng: 'en', sid: 'sid' };
+
+  function matchLang(tag) {
+    if (!tag) return null;
+    var primary = String(tag).trim().toLowerCase().split(/[-_]/)[0];
+    if (!primary) return null;
+    if (STRINGS[primary]) return primary;
+    var mapped = THREE_TO_TWO[primary];
+    return mapped && STRINGS[mapped] ? mapped : null;
+  }
+
+  function setLang(tag) {
+    var matched = matchLang(tag);
+    if (!matched || matched === lang) return false;
+    lang = matched;
+    document.documentElement.lang = lang;
+    document.documentElement.dir = 'ltr';
+    return true;
+  }
+
+  /** Dates in the chosen language where the device supports it (FR-12.12). */
+  function localeFor() {
+    return lang === 'sid' ? 'en' : lang;
+  }
+
+  /**
+   * FR-12.12 - server messages are mapped to translated text by type, so an end
+   * user never reads an untranslated technical string. The server's own
+   * message is deliberately discarded.
+   */
+  function messageForError(status, code) {
+    if (status === 429 || code === 'rate_limited') return t('rateLimited');
+    if (status === 401 || code === 'unauthenticated') return t('errorSession');
+    if (status === 404 || code === 'not_found') return t('errorNotFound');
+    if (status === 403) return t('errorSession');
+    if (status === 422 || status === 400) return t('errorRejected');
+    return t('errorGeneric');
+  }
+
   /**
    * FR-12.4 - the identity token lives here and nowhere else: not in storage,
    * not in the URL, not on an element. Anything that can read this closure can
@@ -148,15 +218,60 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
       : '';
   }
 
-  var STATUS_WORDS = {
-    open: 'Open',
-    in_progress: 'Being looked at',
-    resolved: 'Fixed',
-    closed: 'Closed'
-  };
+  function statusWord(status) {
+    if (status === 'open') return t('statusOpen');
+    if (status === 'in_progress') return t('statusInProgress');
+    if (status === 'resolved') return t('statusResolved');
+    if (status === 'closed') return t('statusClosed');
+    return status;
+  }
 
   function when(iso) {
-    try { return new Date(iso).toLocaleDateString(); } catch (e) { return ''; }
+    // FR-12.12 - in the chosen language where the device supports it; the
+    // catch covers a runtime that does not know the tag.
+    try { return new Date(iso).toLocaleDateString(localeFor()); } catch (e) {
+      try { return new Date(iso).toLocaleDateString(); } catch (e2) { return ''; }
+    }
+  }
+
+  /**
+   * Only shown when there is a real choice. Each option is written in its own
+   * language: someone looking for Amharic is looking for "አማርኛ", not for the
+   * word "Amharic" in a language they may not read.
+   */
+  function languagePicker() {
+    var codes = Object.keys(STRINGS);
+    if (codes.length < 2) return '';
+
+    var options = codes
+      .map(function (code) {
+        var label = (LANG_META[code] && LANG_META[code].nativeName) || code;
+        return (
+          '<option value="' + esc(code) + '"' + (code === lang ? ' selected' : '') + '>' +
+          esc(label) + '</option>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div style="display:flex;justify-content:flex-end;margin-bottom:8px">' +
+      '<label style="margin:0;font-weight:400">' +
+      '<span class="sr-only-label muted" style="font-size:0.8125rem;margin-right:6px">' +
+      esc(t('language') === 'language' ? 'Language' : t('language')) +
+      '</span>' +
+      '<select id="lang" style="font:inherit;padding:6px 8px;min-height:44px;border-radius:8px;' +
+      'border:1px solid var(--border);background:var(--bg);color:var(--ink)">' +
+      options +
+      '</select></label></div>'
+    );
+  }
+
+  function wireLanguagePicker(redraw) {
+    var picker = document.getElementById('lang');
+    if (!picker) return;
+    picker.onchange = function () {
+      if (setLang(picker.value)) redraw();
+    };
   }
 
   /* --- the API ---------------------------------------------------------- */
@@ -174,11 +289,8 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
         var parsed = null;
         try { parsed = text ? JSON.parse(text) : null; } catch (e) { parsed = null; }
         if (!response.ok) {
-          var message = parsed && parsed.error && parsed.error.message;
-          if (response.status === 429) {
-            message = 'You have sent a lot of reports recently. Please try again later.';
-          }
-          throw new Error(message || 'Something went wrong. Please try again.');
+          var code = parsed && parsed.error && parsed.error.code;
+          throw new Error(messageForError(response.status, code));
         }
         return parsed;
       });
@@ -200,17 +312,17 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
     }
     if (limit === null && /\\.(txt|log)$/i.test(file.name)) limit = 10;
     if (limit === null) {
-      return file.name + ' is not a kind of file we can accept. Photos, videos, PDFs and text files work.';
+      return t('fileTypeRejected', { name: file.name });
     }
     if (file.size > limit * 1024 * 1024) {
-      return file.name + ' is too large. The limit is ' + limit + ' MB.';
+      return t('fileTooLarge', { name: file.name, mb: limit });
     }
     return null;
   }
 
   function appendFiles(form, input) {
     var files = input && input.files ? input.files : [];
-    if (files.length > 10) throw new Error('Please attach no more than 10 files.');
+    if (files.length > 10) throw new Error(t('tooManyFiles'));
     for (var i = 0; i < files.length; i++) {
       var problem = fileProblem(files[i]);
       if (problem) throw new Error(problem);
@@ -240,7 +352,9 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
     ul.className = 'files';
     list.forEach(function (file) {
       var li = document.createElement('li');
-      li.textContent = file.purgedAt ? file.originalName + ' (no longer kept)' : file.originalName;
+      li.textContent = file.purgedAt
+        ? t('fileRemoved', { name: file.originalName })
+        : file.originalName;
       ul.appendChild(li);
       if (!file.purgedAt && /^image\\//.test(file.mimeType)) showImage(file.id, li);
     });
@@ -250,26 +364,27 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
   /* --- screens ---------------------------------------------------------- */
 
   function loading() {
-    screenEl.innerHTML = '<div class="spinner" aria-label="Loading"></div>';
+    screenEl.innerHTML = '<div class="spinner" aria-label="' + esc(t('loading')) + '"></div>';
   }
 
   function listScreen() {
     say('');
     loading();
     call('/issues?page=1&perPage=20').then(function (result) {
-      var html = '<h1>Your reports</h1>';
-      html += '<p class="muted">Problems you have told us about from this app.</p>';
-      html += '<button class="primary" id="new" type="button">Report a problem</button>';
+      var html = languagePicker();
+      html += '<h1>' + esc(t('listTitle')) + '</h1>';
+      html += '<p class="muted">' + esc(t('listIntro')) + '</p>';
+      html += '<button class="primary" id="new" type="button">' + esc(t('reportProblem')) + '</button>';
 
       if (!result.data.length) {
         html += '<div class="card" style="margin-top:12px"><p class="muted">' +
-          'You have not reported anything yet.</p></div>';
+          esc(t('noReports')) + '</p></div>';
       } else {
         html += '<ul style="margin-top:12px">';
         result.data.forEach(function (issue) {
           html += '<li><button class="row" type="button" data-number="' + esc(issue.issueNumber) + '">' +
             '<strong>' + esc(issue.issue) + '</strong>' +
-            '<span class="pill ' + esc(issue.status) + '">' + esc(STATUS_WORDS[issue.status] || issue.status) + '</span> ' +
+            '<span class="pill ' + esc(issue.status) + '">' + esc(statusWord(issue.status)) + '</span> ' +
             '<span class="muted">' + esc(when(issue.createdAt)) + '</span>' +
             '</button></li>';
         });
@@ -277,6 +392,7 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
       }
       screenEl.innerHTML = html;
 
+      wireLanguagePicker(listScreen);
       document.getElementById('new').onclick = createScreen;
       Array.prototype.forEach.call(screenEl.querySelectorAll('[data-number]'), function (button) {
         button.onclick = function () { detailScreen(button.getAttribute('data-number')); };
@@ -287,25 +403,25 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
   function createScreen() {
     say('');
     screenEl.innerHTML =
-      '<h1>Report a problem</h1>' +
-      '<p class="muted">Tell us what happened and we will look into it.</p>' +
+      '<h1>' + esc(t('reportProblem')) + '</h1>' +
+      '<p class="muted">' + esc(t('createIntro')) + '</p>' +
       '<div class="card">' +
-      '<label for="title">What went wrong?</label>' +
-      '<input id="title" type="text" maxlength="255" placeholder="A short summary">' +
-      '<label for="detail">What were you doing when it happened?</label>' +
-      '<textarea id="detail" placeholder="As much as you can remember helps."></textarea>' +
-      '<label for="files">Add a photo or screenshot (optional)</label>' +
+      '<label for="title">' + esc(t('fieldTitle')) + '</label>' +
+      '<input id="title" type="text" maxlength="255" placeholder="' + esc(t('fieldTitleHint')) + '">' +
+      '<label for="detail">' + esc(t('fieldDetail')) + '</label>' +
+      '<textarea id="detail" placeholder="' + esc(t('fieldDetailHint')) + '"></textarea>' +
+      '<label for="files">' + esc(t('fieldFiles')) + '</label>' +
       '<input id="files" type="file" multiple>' +
       '</div>' +
-      '<button class="primary" id="send" type="button">Send report</button> ' +
-      '<button id="back" type="button">Cancel</button>';
+      '<button class="primary" id="send" type="button">' + esc(t('sendReport')) + '</button> ' +
+      '<button id="back" type="button">' + esc(t('cancel')) + '</button>';
 
     document.getElementById('back').onclick = listScreen;
     document.getElementById('send').onclick = function () {
       var title = document.getElementById('title').value.trim();
       var detail = document.getElementById('detail').value.trim();
-      if (title.length < 3) return say('Please give your report a short title.');
-      if (detail.length < 3) return say('Please tell us what happened.');
+      if (title.length < 3) return say(t('needTitle'));
+      if (detail.length < 3) return say(t('needDetail'));
 
       var form = new FormData();
       form.append('issue', title);
@@ -326,7 +442,7 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
       call('/issues', { method: 'POST', body: form })
         .then(function () {
           listScreen();
-          say('Thank you. We have your report and will be in touch here.', 'good');
+          say(t('thanks'), 'good');
         })
         .catch(function (error) {
           say(error.message);
@@ -344,11 +460,11 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
 
       var head = document.createElement('div');
       head.innerHTML =
-        '<button class="link" id="back" type="button">&larr; All your reports</button>' +
+        '<button class="link" id="back" type="button">&larr; ' + esc(t('backToList')) + '</button>' +
         '<h1>' + esc(issue.issue) + '</h1>' +
         '<p><span class="pill ' + esc(issue.status) + '">' +
-        esc(STATUS_WORDS[issue.status] || issue.status) + '</span> ' +
-        '<span class="muted">Reported ' + esc(when(issue.createdAt)) + '</span></p>';
+        esc(statusWord(issue.status)) + '</span> ' +
+        '<span class="muted">' + esc(t('reportedOn', { date: when(issue.createdAt) })) + '</span></p>';
       screenEl.appendChild(head);
 
       var card = document.createElement('div');
@@ -361,13 +477,13 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
 
       if (issue.comments && issue.comments.length) {
         var thread = document.createElement('div');
-        thread.innerHTML = '<h2>Messages</h2>';
+        thread.innerHTML = '<h2>' + esc(t('messages')) + '</h2>';
         issue.comments.forEach(function (comment) {
           var box = document.createElement('div');
           box.className = 'msg' + (comment.mine ? ' mine' : '');
           var who = document.createElement('div');
           who.className = 'who';
-          who.textContent = (comment.mine ? 'You' : comment.authorName) + ' · ' + when(comment.createdAt);
+          who.textContent = (comment.mine ? t('you') : comment.authorName) + ' · ' + when(comment.createdAt);
           var body = document.createElement('div');
           body.textContent = comment.comment;
           box.appendChild(who);
@@ -381,25 +497,24 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
       var reply = document.createElement('div');
       reply.className = 'card';
       reply.innerHTML =
-        '<label for="reply">Add a message</label>' +
-        '<textarea id="reply" placeholder="Anything else that might help"></textarea>' +
-        '<label for="replyfiles">Add a photo (optional)</label>' +
+        '<label for="reply">' + esc(t('addMessage')) + '</label>' +
+        '<textarea id="reply" placeholder="' + esc(t('addMessageHint')) + '"></textarea>' +
+        '<label for="replyfiles">' + esc(t('addPhoto')) + '</label>' +
         '<input id="replyfiles" type="file" multiple>';
       screenEl.appendChild(reply);
 
       var actions = document.createElement('p');
-      actions.innerHTML = '<button class="primary" id="send" type="button">Send message</button>';
+      actions.innerHTML = '<button class="primary" id="send" type="button">' + esc(t('sendMessage')) + '</button>';
       // FR-12.9 - the reopen window is 14 days from being fixed.
       if (issue.canReopen) {
-        actions.innerHTML += ' <button id="reopen" type="button">It is still happening</button>';
+        actions.innerHTML += ' <button id="reopen" type="button">' + esc(t('stillHappening')) + '</button>';
       }
       screenEl.appendChild(actions);
 
       if (issue.status === 'resolved' && !issue.canReopen) {
         var over = document.createElement('p');
         over.className = 'muted';
-        over.textContent =
-          'This was marked fixed more than 14 days ago. If it is still happening, please send a new report.';
+        over.textContent = t('reopenExpired');
         screenEl.appendChild(over);
       }
 
@@ -407,7 +522,7 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
 
       document.getElementById('send').onclick = function () {
         var text = document.getElementById('reply').value.trim();
-        if (text.length < 3) return say('Please write a little more.');
+        if (text.length < 3) return say(t('needMore'));
         var form = new FormData();
         form.append('comment', text);
         try {
@@ -419,7 +534,7 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
         call('/issues/' + encodeURIComponent(number) + '/comments', { method: 'POST', body: form })
           .then(function () {
             detailScreen(number);
-            say('Message sent.', 'good');
+            say(t('messageSent'), 'good');
           })
           .catch(function (error) {
             say(error.message);
@@ -435,7 +550,7 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
           call('/issues/' + encodeURIComponent(number) + '/reopen', { method: 'POST' })
             .then(function () {
               detailScreen(number);
-              say('We have opened it again and will take another look.', 'good');
+              say(t('reopened'), 'good');
             })
             .catch(function (error) {
               say(error.message);
@@ -451,10 +566,38 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
 
   var started = false;
 
-  function start(token) {
+  /**
+   * FR-12.12 - the language the host app passes with the identity token wins
+   * over everything the server could work out at render time, so it is applied
+   * before the first screen is drawn. The host may send it as a second
+   * argument, or as a "language" claim inside the token.
+   */
+  function languageFromToken(token, explicit) {
+    if (explicit) return explicit;
+    try {
+      var payload = JSON.parse(
+        decodeURIComponent(
+          atob(String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))
+            .split('')
+            .map(function (c) {
+              return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+            })
+            .join(''),
+        ),
+      );
+      return payload.language || payload.lang || null;
+    } catch (e) {
+      // The token is the server's to validate, not ours. An unreadable one is
+      // simply no language hint.
+      return null;
+    }
+  }
+
+  function start(token, language) {
     if (started || typeof token !== 'string' || !token) return;
     started = true;
     identityToken = token;
+    setLang(languageFromToken(token, language));
     window.clearTimeout(giveUp);
     listScreen();
   }
@@ -469,7 +612,7 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
     var data = event.data;
     if (!data || typeof data !== 'object') return;
     if (data.type !== 'issue-tracker:identity') return;
-    start(data.token);
+    start(data.token, data.language);
   });
 
   /** Mobile apps push the token in through the WebView bridge instead. */
@@ -478,11 +621,10 @@ export function renderModulePage(options: { publicKey: string; apiBase: string }
   var giveUp = window.setTimeout(function () {
     if (started) return;
     screenEl.innerHTML =
-      '<div class="card"><p>This reporting form could not start. ' +
-      'Please close it and open it again from the app.</p></div>';
+      '<div class="card"><p>' + esc(t('cannotStart')) + '</p></div>';
   }, 10000);
 
-  screenEl.innerHTML = '<div class="spinner" aria-label="Connecting"></div>';
+  screenEl.innerHTML = '<div class="spinner" aria-label="' + esc(t('connecting')) + '"></div>';
 
   if (window.parent !== window) {
     // The host is listening for this and replies with the identity token.

@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.3.docx`](docs/PRD-v1.3.docx) (v1.1 and v1.2 are kept beside it).
+[`docs/PRD-v1.4.docx`](docs/PRD-v1.4.docx) (v1.1 to v1.3 are kept beside it).
 
 End users of Lersha's own apps report problems from inside those apps, through
 an embedded module that needs no tracker account (FR-12). The tracker-side half
@@ -113,6 +113,7 @@ be unit-tested without a database:
 | `holidays.ts` | FR-7.3 — Ethiopian public holidays for the triage SLA |
 | `integrations.ts` | FR-12.1/12.2 — module keys, secret encryption, identity tokens |
 | `webhooks.ts` | FR-12.10 — outbound events, signing and the retry schedule |
+| `languages.ts` | FR-12.12 — module language selection and the review gate |
 
 ## Scripts
 
@@ -245,7 +246,7 @@ it is framed only by the app's allowed origins)
 
 **App registration** (admin) — `GET|POST|PATCH|DELETE /admin/applications/:id/integration`,
 `POST /admin/applications/:id/integration/rotate-secret`,
-`GET /admin/applications/:id/webhook-deliveries`;
+`GET /admin/applications/:id/webhook-deliveries`, `GET /admin/module-languages`;
 `GET /external-reporters`, `GET /external-reporters/:id` (developer, admin)
 
 **Reference data** — `GET /applications`, `GET /categories`, `GET /manuals`,
@@ -365,6 +366,40 @@ A mobile app loads the same URL in a WebView and calls
 app that would rather build its own screens can skip the page and call the
 `/embed` endpoints directly with the same two headers.
 
+### Languages (FR-12.12)
+
+The module speaks English, Amharic, Afaan Oromo, Tigrinya, Somali and Sidamo. It
+picks one in this order, taking the first it recognises:
+
+1. the language the host app sends with the identity token — either a
+   `language` claim in the token, or a `language` field alongside it in the
+   `issue-tracker:identity` message
+2. a `lang` parameter on the module URL
+3. the browser's or WebView's `Accept-Language`
+4. English
+
+Tags match on their main part, so `am-ET` and `amh` both mean Amharic. Anything
+not yet translated falls back to English, so a half-finished language never
+leaves a blank on screen. Server errors are mapped to translated text by type —
+an end user never reads a raw technical message.
+
+**A language is English until someone has checked it.** The four non-English
+drafts ship as machine output marked `"reviewed": false`, so in production they
+are not offered: ask for Amharic today and you get English. That is deliberate —
+the PRD requires a native speaker to check a draft, on a phone, before it
+reaches users. To do that review:
+
+```
+https://tracker.example.com/api/embed/module?key=pk_…&lang=am&preview=1
+```
+
+After correcting the text in `docs/translations/module-strings-draft.json`, set
+that language's `"reviewed": true` and it starts being offered. `GET
+/api/admin/module-languages` shows the current state of each one.
+
+Sidamo is wired in but has no text: no trustworthy draft existed, and inventing
+one is worse than showing English. It needs a translator.
+
 ### Receiving webhooks (FR-12.10)
 
 When a reported issue gets a reply the reporter can see, or is resolved, closed
@@ -420,16 +455,25 @@ daily, keep 30 days, and test a restore quarterly (NFR-6).
 
 ## Still to do
 
-Tracked against the PRD rather than pretending it is all finished. The module's
-own date is still open (PRD Q14).
+Tracked against the PRD rather than pretending it is all finished.
 
-- **GAP-16 — the module is built; two answers are still owed.** App
-  registration, identity verification, external reporters, the `/embed` API,
-  reporter-visible comments, the hosted page and signed webhooks with retries
-  are all in. **Blocked on others:** Q13 — each Lersha team has to sign identity
-  tokens on their backend and receive the webhooks. Q15 — which languages the
-  module must speak; it currently renders in English only, though the host app
-  already sends the user's language in the app context.
+- **GAP-17 — module languages: the code is done, the review is not.** The
+  mechanism is built and tested (FR-12.12): selection in the PRD's order, tag
+  matching so `am-ET` and `amh` both mean Amharic, English fallback for any
+  untranslated string, server errors mapped to translated text by type, and a
+  picker listing each language in its own script.
+
+  **What is left is not code.** The four drafts in
+  [`docs/translations/module-strings-draft.json`](docs/translations/module-strings-draft.json)
+  are machine output marked `"reviewed": false`, and Sidamo is empty. A language
+  stays English in production until a native speaker checks it and sets
+  `"reviewed": true` — so today a real user sees English whatever they ask for.
+  To review one on a phone, append `?lang=am&preview=1` to the module URL.
+  PRD Q16 asks for the reviewers and a date; Sidamo needs a translator.
+- **Q13 — blocked on the Lersha teams.** Each Lersha app has to sign identity
+  tokens on its backend and receive the webhooks.
+- **Q17 — Ethiopian calendar.** Whether Amharic and Tigrinya dates should use the
+  Ethiopian calendar rather than the Gregorian one.
 
 One thing that needs a person, not a commit: the movable public holidays in
 `server/config/holidays.json` ship marked `"verified": false`. Orthodox Easter is
@@ -438,8 +482,11 @@ sighting. Check each year against the official calendar, correct anything that
 moved, then set `"verified": true`. Until you do, the triage report and the
 scheduler both say so.
 
-### Closed since the last PRD revision
+### Recently closed (all recorded in PRD v1.4)
 
+- **GAP-7** — integration tests against PostgreSQL (`npm run test:integration`).
+- **GAP-13** — profile photo upload (FR-10.1).
+- **GAP-16** — the embedded reporting module (3.12).
 - **GAP-8** — bulk triage (FR-2.9) and admin delete/restore (FR-8.5), below.
 - **GAP-14** — `GET /users/lookup` is narrowed for reporters (FR-4.2, Q11).
 - **GAP-15** — Ethiopian public holidays in the triage SLA (FR-7.3, Q12).
