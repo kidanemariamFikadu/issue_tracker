@@ -34,7 +34,7 @@
     "cors": "2.8.5",
     "date-fns": "4.1.0",
     "dotenv": "^16.4.7",
-    "express": "4.21.2",
+    "express": "4.22.3",
     "express-rate-limit": "7.5.0",
     "file-type": "19.6.0",
     "helmet": "8.0.0",
@@ -58,8 +58,8 @@
     "dotenv-cli": "^8.0.0",
     "prisma": "6.3.1",
     "supertest": "7.0.0",
-    "tsx": "4.19.2",
+    "tsx": "4.23.15",
     "typescript": "5.7.3",
-    "vitest": "2.1.8"
+    "vitest": "2.1.9"
   }
 }
