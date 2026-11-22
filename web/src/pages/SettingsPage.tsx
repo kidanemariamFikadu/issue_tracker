@@ -16,6 +16,7 @@ import {
 } from '../components/ui';
 import { Page, PageHeader, Segmented, focusRing, table } from '../components/design';
 import { AppIntegrationPanel } from '../components/AppIntegrationPanel';
+import { BrandingPanel } from '../components/BrandingPanel';
 import { LanguagesPanel } from '../components/LanguagesPanel';
 import type {
   AdminUser,
@@ -26,7 +27,7 @@ import type {
   UserManual,
 } from '../lib/types';
 
-type Section = 'users' | 'applications' | 'categories' | 'manuals' | 'languages';
+type Section = 'users' | 'applications' | 'categories' | 'manuals' | 'languages' | 'branding';
 
 const SECTIONS: { key: Section; label: string }[] = [
   { key: 'users', label: 'Users' },
@@ -34,6 +35,7 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: 'categories', label: 'Categories' },
   { key: 'manuals', label: 'User manuals' },
   { key: 'languages', label: 'Languages' },
+  { key: 'branding', label: 'Branding' },
 ];
 
 /** FR-8.1 .. FR-8.4 - administration. */
@@ -67,6 +69,7 @@ export function SettingsPage() {
       {section === 'categories' && <CategoriesSection />}
       {section === 'manuals' && <ManualsSection />}
       {section === 'languages' && <LanguagesPanel />}
+      {section === 'branding' && <BrandingPanel />}
     </Page>
   );
 }

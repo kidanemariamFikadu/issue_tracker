@@ -6,6 +6,7 @@ import { NotificationBell } from './NotificationBell';
 import { Avatar } from '../components/Avatar';
 import { focusRing } from '../components/design';
 import type { Permission } from '../lib/types';
+import { DEFAULT_PRODUCT_NAME, logoUrl, useBranding, type Branding } from '../lib/branding';
 
 type NavItem = {
   to: string;
@@ -94,17 +95,52 @@ const NAV: NavItem[] = [
 
 const ROLE_LABELS = { admin: 'Administrator', dev: 'Developer', user: 'Reporter' } as const;
 
+/**
+ * The 32px mark: the uploaded logo when there is one, else the "IT" square.
+ * The logo needs the session cookie, which a same-origin <img> sends; if it
+ * fails to load the "IT" square stays.
+ */
+export function BrandMark({
+  branding,
+  className,
+}: {
+  branding?: Branding;
+  className?: string;
+}) {
+  const [failedVersion, setFailedVersion] = useState<number | null>(null);
+  const showLogo = Boolean(branding?.hasLogo) && failedVersion !== branding?.version;
+  return (
+    <span
+      className={clsx(
+        'grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-[10px] text-xs font-bold',
+        showLogo ? 'border border-[#E3E8EB] bg-white' : 'bg-[#171717] text-white',
+        className,
+      )}
+    >
+      {showLogo ? (
+        <img
+          src={logoUrl(branding!.version)}
+          alt=""
+          className="h-full w-full object-contain"
+          onError={() => setFailedVersion(branding!.version)}
+        />
+      ) : (
+        'IT'
+      )}
+    </span>
+  );
+}
+
 /** The product mark and name. Used by the sidebar and the mobile bar. */
 function Brand() {
+  const { data } = useBranding();
   return (
     <Link
       to="/"
-      className={clsx('flex items-center gap-2.5 font-bold tracking-tight', focusRing)}
+      className={clsx('flex min-w-0 items-center gap-2.5 font-bold tracking-tight', focusRing)}
     >
-      <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-[#171717] text-xs font-bold text-white">
-        IT
-      </span>
-      <span>Issue Tracker</span>
+      <BrandMark branding={data} />
+      <span className="min-w-0 truncate">{data?.productName ?? DEFAULT_PRODUCT_NAME}</span>
     </Link>
   );
 }
@@ -151,6 +187,7 @@ export function AppLayout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { data: branding } = useBranding();
 
   const items = NAV.filter((item) => !item.permission || can(item.permission));
   const user = session!.user;
@@ -236,9 +273,7 @@ export function AppLayout() {
                   <path d="M4 7h16M4 12h16M4 17h16" />
                 </svg>
               </button>
-              <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-[#171717] text-xs font-bold text-white">
-                IT
-              </span>
+              <BrandMark branding={branding} />
             </div>
 
             <div className="ml-auto flex items-center gap-2">

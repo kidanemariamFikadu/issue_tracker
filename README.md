@@ -514,3 +514,11 @@ scheduler both say so.
 - **GAP-8** — bulk triage (FR-2.9) and admin delete/restore (FR-8.5), below.
 - **GAP-14** — `GET /users/lookup` is narrowed for reporters (FR-4.2, Q11).
 - **GAP-15** — Ethiopian public holidays in the triage SLA (FR-7.3, Q12).
+
+## Branding
+
+Admins can change the product name and logo under **Settings → Branding**. The logo
+must be a PNG, JPG, WebP or GIF up to 2 MB (SVG is refused). It appears in the
+sidebar for signed-in users; the login page stays unbranded. API:
+`GET /branding`, `GET /branding/logo`, `PUT /admin/branding`,
+`POST|DELETE /admin/branding/logo`.

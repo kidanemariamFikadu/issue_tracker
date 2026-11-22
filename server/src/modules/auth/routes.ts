@@ -16,6 +16,7 @@ import {
   resolveStoredPath,
   storeFile,
   validateAvatar,
+  lookupMime,
 } from '../../domain/uploads.js';
 import {
   AUTH_COOKIE,
@@ -504,20 +505,6 @@ authRouter.get(
   }),
 );
 
-/** The stored name keeps the original extension, which is enough for an image. */
-function lookupMime(storedPath: string): string {
-  const extension = storedPath.slice(storedPath.lastIndexOf('.')).toLowerCase();
-  switch (extension) {
-    case '.png':
-      return 'image/png';
-    case '.webp':
-      return 'image/webp';
-    case '.gif':
-      return 'image/gif';
-    default:
-      return 'image/jpeg';
-  }
-}
 
 authRouter.put(
   '/password',

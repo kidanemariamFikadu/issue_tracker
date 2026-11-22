@@ -136,7 +136,7 @@ function looksBinary(buffer: Buffer): boolean {
  */
 export async function storeFile(
   file: { originalname: string; mimetype: string; buffer: Buffer },
-  scope: 'issues' | 'comments' | 'avatars',
+  scope: 'issues' | 'comments' | 'avatars' | 'branding',
 ): Promise<StoredFile> {
   const { mimeType } = await validateUpload(file);
   const ext = path.extname(file.originalname).toLowerCase();
@@ -173,4 +173,19 @@ export function resolveStoredPath(relative: string): string {
 
 export async function deleteStoredFile(relative: string): Promise<void> {
   await fs.rm(resolveStoredPath(relative), { force: true });
+}
+
+/** The stored name keeps the original extension, which is enough for an image. */
+export function lookupMime(storedPath: string): string {
+  const extension = storedPath.slice(storedPath.lastIndexOf('.')).toLowerCase();
+  switch (extension) {
+    case '.png':
+      return 'image/png';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    default:
+      return 'image/jpeg';
+  }
 }

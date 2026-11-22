@@ -498,3 +498,15 @@ model ModuleLanguage {
 
   @@map("module_languages")
 }
+
+/// One row (id 1): the product name and logo shown in the app's chrome.
+/// The logo is a file on the private disk, like a profile photo (NFR-3).
+model Branding {
+  id          Int      @id @default(1)
+  productName String   @default("Issue Tracker") @map("product_name")
+  logoPath    String?  @map("logo_path")
+  updatedById String?  @map("updated_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("branding")
+}

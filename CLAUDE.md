@@ -153,3 +153,11 @@ database, so they appear on production and no admin screen can remove them. They
 are the only manuals that are not editable in Settings. When you change behaviour
 a guide describes (roles, statuses, upload limits, the token or webhook format),
 update the guide in the same change. Never put a real key or secret in one.
+
+## Branding
+
+The product name and logo are one row in `branding`, edited under Settings → Branding.
+The logo is a raster image that goes through `validateAvatar` (bytes sniffed, SVG
+refused because it can carry script), lives on the private disk, and is served only
+by `GET /api/branding/logo` to a signed-in user. Do not show it on the login or
+invite screens: those are the only open surface and must not serve files from disk.
