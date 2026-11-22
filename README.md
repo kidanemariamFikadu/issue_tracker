@@ -2,9 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.5.docx`](docs/PRD-v1.5.docx) (v1.1 to v1.4 are kept beside it). The PRD does not yet record the
-admin Languages tab, the built-in guides or Settings → Branding; they are described
-below instead.
+[`docs/PRD-v1.6.docx`](docs/PRD-v1.6.docx) (v1.1 to v1.5 are kept beside it).
 
 End users of Lersha's own apps report problems from inside those apps, through
 an embedded module that needs no tracker account (FR-12). The tracker-side half
@@ -104,7 +102,7 @@ web/                    React single-page app
   src/layout/           the app shell, sidebar and notification bell
   src/lib/              API client, types, branding and theme, logo colour picker
   src/auth/             session and permission context
-docs/                   the PRD (current: v1.5) and translations/ (module drafts)
+docs/                   the PRD (current: v1.6) and translations/ (module drafts)
 ```
 
 The rules that the whole system depends on live in `server/src/domain/` rather
@@ -254,7 +252,8 @@ matching UI action (FR-11.2).
 
 **Dashboard and reports** — `GET /dashboard`, `GET /reports/general` (admin),
 `GET /reports/users/:id` (admin), `GET /reports/triage` (admin),
-`GET /reports/holidays` (admin)
+`GET /reports/response`, `GET /reports/reopens`, `GET /reports/backlog` (admin; each
+takes `period=week|month|year` and `applicationId`), `GET /reports/holidays` (admin)
 
 **Embedded module** (FR-12, no staff session — app key + identity token) —
 `GET|POST /embed/issues`, `GET /embed/issues/:number`,
@@ -587,3 +586,25 @@ user: **Using the Issue Tracker** and **Adding the reporting widget to your app*
 They are written in `web/src/content/guides.tsx`, not stored in the database, so
 they exist on production and no Settings screen can remove them. The manuals admins
 add under Settings → User manuals (links) show below them as "More manuals".
+
+## Reports
+
+Admins see these under **Reports** (FR-7). The first four existed before v1.6:
+
+- **General** — created and resolved over time, median time to resolve, resolved per
+  person, open issues by age.
+- **User**, **Triage** (G3, FR-7.3) and the holiday check.
+- **Response time** (FR-7.4) — median and 90th percentile from creation to first
+  assignment and to first response, the share answered within one working day, by
+  priority and by application. A first response is the first staff comment the reporter
+  can read (on a module-filed issue, one marked visible to the reporter).
+- **Reopen rate** (FR-7.5) — how many resolutions were followed by a reopen, by
+  application, category and resolver, split into reopened by the reporter and by staff,
+  plus the issues reopened more than once. An automatic close is not a reopen.
+- **Backlog trend** (FR-7.6) — Open plus In Progress at the end of each day (Week,
+  Month) or month (Year), rebuilt from the change history in `issue_events`, with
+  created, left, reopened and net change.
+
+The three new reports use the dashboard's Week / Month / Year period and application
+filter, count days in UTC, leave out deleted issues, and never return an external
+reporter's contact details. The arithmetic is in `modules/reports/flow-metrics.ts`.

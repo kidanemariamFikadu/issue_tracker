@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import {
@@ -22,7 +22,9 @@ import {
   StatusBadge,
   inputClass,
 } from '../components/ui';
-import { C, Page, PageHeader, Panel, card, fieldLabel, table } from '../components/design';
+import { C, Page, PageHeader, Panel, Segmented, card, fieldLabel, table } from '../components/design';
+import { BacklogTrendReport, ReopenRateReport, ResponseTimeReport } from './FlowReports';
+import type { FlowPeriod } from './FlowReports';
 import type { Application, IssueStatus, NamedRef, Priority } from '../lib/types';
 
 /* Validated categorical slots 1 and 3 (see the data-viz palette reference).
@@ -94,13 +96,30 @@ type TriageReport = {
   };
 };
 
-type Tab = 'general' | 'user' | 'triage';
+type Tab = 'general' | 'user' | 'triage' | 'response' | 'reopens' | 'backlog';
+const TABS: Tab[] = ['general', 'user', 'triage', 'response', 'reopens', 'backlog'];
+const FLOW_PERIODS: FlowPeriod[] = ['week', 'month', 'year'];
+const FLOW_PERIOD_LABEL: Record<FlowPeriod, string> = { week: 'Week', month: 'Month', year: 'Year' };
 
 /** FR-7.1 .. FR-7.3 - admin reporting. */
 export function ReportsPage() {
-  const [tab, setTab] = useState<Tab>('general');
+  // Tab, application and flow period live in the URL so a view can be shared (FR-4.4).
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'general';
+  const applicationId = params.get('applicationId') ?? '';
+  const flowPeriod: FlowPeriod = FLOW_PERIODS.includes(params.get('period') as FlowPeriod)
+    ? (params.get('period') as FlowPeriod)
+    : 'week';
+  const isFlow = tab === 'response' || tab === 'reopens' || tab === 'backlog';
+  function setParam(key: string, value: string, fallback = '') {
+    const next = new URLSearchParams(params);
+    if (!value || value === fallback) next.delete(key);
+    else next.set(key, value);
+    setParams(next, { replace: true });
+  }
+  const setTab = (value: Tab) => setParam('tab', value, 'general');
+  const setApplicationId = (value: string) => setParam('applicationId', value);
   const [granularity, setGranularity] = useState<Granularity>('month');
-  const [applicationId, setApplicationId] = useState('');
   const [userId, setUserId] = useState('');
 
   const applications = useQuery({
@@ -135,10 +154,13 @@ export function ReportsPage() {
               <option value="general">General</option>
               <option value="user">By user</option>
               <option value="triage">Triage health</option>
+              <option value="response">Response time</option>
+              <option value="reopens">Reopen rate</option>
+              <option value="backlog">Backlog trend</option>
             </select>
           </label>
 
-          {tab !== 'triage' && (
+          {(tab === 'general' || tab === 'user') && (
             <label>
               <span className={fieldLabel}>Period</span>
               <select
@@ -169,6 +191,18 @@ export function ReportsPage() {
             </select>
           </label>
 
+          {isFlow && (
+            <div>
+              <span className={fieldLabel}>Period</span>
+              <Segmented
+                label="Time period"
+                value={flowPeriod}
+                options={FLOW_PERIODS.map((p) => ({ value: p, label: FLOW_PERIOD_LABEL[p] }))}
+                onChange={(p) => setParam('period', p, 'week')}
+              />
+            </div>
+          )}
+
           {tab === 'user' && (
             <label>
               <span className={fieldLabel}>User</span>
@@ -196,6 +230,13 @@ export function ReportsPage() {
         <UserTab granularity={granularity} applicationId={applicationId} userId={userId} />
       )}
       {tab === 'triage' && <TriageTab applicationId={applicationId} />}
+      {tab === 'response' && (
+        <ResponseTimeReport period={flowPeriod} applicationId={applicationId} />
+      )}
+      {tab === 'reopens' && <ReopenRateReport period={flowPeriod} applicationId={applicationId} />}
+      {tab === 'backlog' && (
+        <BacklogTrendReport period={flowPeriod} applicationId={applicationId} />
+      )}
     </Page>
   );
 }

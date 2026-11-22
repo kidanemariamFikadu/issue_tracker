@@ -5,18 +5,14 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.5.docx` is the specification (v1.1 to v1.4 are kept as previous
-versions). v1.5 specifies the redesigned dashboard (3.6, FR-6.1–FR-6.7): a
+`docs/PRD-v1.6.docx` is the specification (v1.1 to v1.5 are kept as previous
+versions). v1.6 adds the response-time, reopen and backlog reports (3.7, FR-7.4–FR-7.7)
+and records the admin Languages tab, the built-in guides and Settings → Branding
+(FR-8.6–FR-8.8). v1.5 specified the redesigned dashboard (3.6, FR-6.1–FR-6.7): a
 Week/Month/Year period and application filter kept in the URL, trend,
 breakdown, triage, in-app and "your queue" panels — every figure scoped by
-`buildIssueWhere`, and overdue counted through `domain/holidays.ts`. Note that
-v1.5 does **not** yet record the module-language work done after v1.4 (the code
-half of GAP-17, Q17's answer, `?preview=1`, the admin language screen); the
-text below is the current state of those. v1.5 also does not mention anything built
-since: the Languages tab in Settings, the built-in guides (see "Built-in guides"), and
-Settings → Branding (name, logo, colours, colours suggested from the logo). Those are
-built and documented here and in the README, but the PRD has not recorded them yet — say
-so rather than treating the PRD as complete, and propose a v1.6 when the owner is ready. v1.3 added the embedded reporting module (3.12, FR-12) and removed the
+`buildIssueWhere`, and overdue counted through `domain/holidays.ts`. The module-language work after v1.4 (the code half of GAP-17, Q17's answer, `?preview=1`,
+the admin language screen) is recorded in v1.6. v1.3 added the embedded reporting module (3.12, FR-12) and removed the
 Lersha agent sync (3.9); that module **is** built, which closed GAP-16. v1.4
 answers Q15: the module must offer English, Amharic, Afaan Oromo, Tigrinya,
 Somali and Sidamo (FR-12.12). The **mechanism** is built — selection order,
@@ -175,3 +171,12 @@ only place that decides that, and the server refuses a colour that fails it. The
 UI reads them as CSS variables (`bg-primary`, `text-primary-fg`, `text-secondary`),
 so write new UI with those tokens, never a hex. Status, priority and chart-series
 colours deliberately do not follow the theme: they carry meaning.
+
+## Flow reports
+
+`GET /reports/response`, `/reopens` and `/backlog` (FR-7.4–FR-7.6) are rebuilt from
+`issue_events` (status and assignee changes) and `issue_comments`, so they are only as
+good as that history: **write an event for every status or assignee change**, through the
+existing services, or these reports drift. A reopen is a status event whose next move is
+back to Open; the module's reopen records no actor, which is how it is told from staff.
+Their arithmetic is pure and unit-tested in `modules/reports/flow-metrics.ts`.

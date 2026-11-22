@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
+import { flowReportsRouter } from './flow.js';
 import { holidayDatesBetween, holidaysForYear, holidayWarnings } from '../../domain/holidays.js';
 
 export const reportsRouter = Router();
@@ -18,6 +19,9 @@ export const reportsRouter = Router();
  */
 
 reportsRouter.use(requirePermission('report.view'));
+
+// FR-7.4 .. FR-7.7 - response time, reopen rate, backlog trend.
+reportsRouter.use(flowReportsRouter);
 
 const periodSchema = z.object({
   granularity: z.enum(['week', 'month', 'year']).default('month'),
