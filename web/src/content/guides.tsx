@@ -1,17 +1,46 @@
 /**
  * Built-in guides. They live in code, not the database, so they ship with
  * every build and no admin screen can remove them.
+ *
+ * Every factual claim here should be checkable in the repo. The sources are
+ * noted next to the blocks they back (lifecycle.ts, permissions.ts, uploads.ts,
+ * visibility.ts, notifications.ts, webhooks.ts, integrations.ts, modules/embed).
  */
 
 export type GuideBlock =
   | { type: 'heading'; text: string }
+  /** A smaller heading inside a section. It is not listed in the table of contents. */
+  | { type: 'subheading'; text: string }
   | { type: 'paragraph'; text: string }
   | { type: 'steps'; items: string[] }
   | { type: 'bullets'; items: string[] }
   | { type: 'code'; language?: string; code: string }
   | { type: 'note'; tone: 'note' | 'warning'; text: string }
   /** Shows the address of this tracker, taken from the browser. */
-  | { type: 'origin' };
+  | { type: 'origin' }
+  /** The "Start here" box. The reading time is worked out from the guide's word count. */
+  | { type: 'startHere'; who: string; outcomes: string[] }
+  /** A one-line summary that closes a section. */
+  | { type: 'inShort'; text: string }
+  /** The status diagram of the issue lifecycle. */
+  | { type: 'statusFlow' }
+  /** A table. A cell of '@yes' or '@no' draws a tick or a dash with a hidden word for screen readers. */
+  | { type: 'table'; caption: string; headers: string[]; rows: string[][]; mono?: number[] }
+  | { type: 'story'; items: { title: string; who: string; sees: string; notified: string }[] }
+  | { type: 'compare'; items: { field: string; weak: string; strong: string; why: string }[] }
+  | { type: 'glossary'; items: { term: string; def: string }[] }
+  | { type: 'faq'; items: { q: string; a: string }[] }
+  | { type: 'callout'; tone: 'note' | 'warning' | 'success'; title: string; items: string[] }
+  /** Numbered steps, each with a "How to know it worked" check and optional code. */
+  | {
+      type: 'walkthrough';
+      items: { title: string; text: string; check: string; code?: string; language?: string }[];
+    }
+  | {
+      type: 'sequence';
+      actors: { id: string; label: string; detail: string; secret?: boolean }[];
+      messages: { from: string; to: string; text: string }[];
+    };
 
 export interface Guide {
   slug: string;
@@ -21,6 +50,7 @@ export interface Guide {
 }
 
 const h = (text: string): GuideBlock => ({ type: 'heading', text });
+const sub = (text: string): GuideBlock => ({ type: 'subheading', text });
 const p = (text: string): GuideBlock => ({ type: 'paragraph', text });
 const steps = (...items: string[]): GuideBlock => ({ type: 'steps', items });
 const bullets = (...items: string[]): GuideBlock => ({ type: 'bullets', items });
@@ -31,31 +61,74 @@ const code = (language: string, body: string): GuideBlock => ({
 });
 const note = (text: string): GuideBlock => ({ type: 'note', tone: 'note', text });
 const warning = (text: string): GuideBlock => ({ type: 'note', tone: 'warning', text });
+const inShort = (text: string): GuideBlock => ({ type: 'inShort', text });
+const table = (
+  caption: string,
+  headers: string[],
+  rows: string[][],
+  mono?: number[],
+): GuideBlock => ({ type: 'table', caption, headers, rows, mono });
+
+const YES = '@yes';
+const NO = '@no';
 
 const usingTracker: Guide = {
   slug: 'using-the-issue-tracker',
   title: 'Using the Issue Tracker',
   summary: 'Sign in, report a problem, follow it to a fix, and find your way around.',
   blocks: [
-    p('This guide is for everyone who uses the tracker: people who report problems, the developers who fix them, and the administrators who look after the system.'),
+    {
+      type: 'startHere',
+      who: 'Anyone who uses the tracker: people who report problems, developers who fix them, and administrators who look after the system. You do not need any earlier experience.',
+      outcomes: [
+        'File a clear issue that a developer can act on the same day.',
+        'Understand what each status means and who can change it.',
+        'Know who hears about each change, and why you can or cannot see an issue.',
+        'Find the settings that match your role.',
+      ],
+    },
 
-    h('Roles'),
-    p('What you can do depends on your role.'),
-    bullets(
-      'Reporter: file issues, see your own issues, comment, follow issues, reopen your own resolved issues, and read the manuals.',
-      'Developer: everything a reporter can do, plus see all issues and triage them (set the category, application, priority and status), close duplicates, filter by assigned person and triage several issues at once.',
-      'Administrator: everything a developer can do, plus assign issues, export the list to CSV, delete and restore issues, see Reports, and manage Settings (users, applications, categories, manuals and languages).',
+    h('What the tracker is for'),
+    p('An issue is one problem report. The tracker keeps every report in one place, so nothing is lost in a chat or an email. Each issue has a number, an owner and a status, so everyone can see who is working on it and how far it has got.'),
+    p('Think of it as a queue with memory. A reporter adds a problem. A developer picks it up. Everyone involved can see each step, and comes back to it later if it is still not fixed.'),
+    inShort('The tracker turns a loose problem report into a numbered issue with a clear owner and status.'),
+
+    h('Roles and who can do what'),
+    p('Your role decides what you can do. There are three roles: Reporter (the default for most people), Developer and Administrator. Each role includes everything the one before it can do.'),
+    table(
+      'What each role can do',
+      ['Action', 'Reporter', 'Developer', 'Administrator'],
+      [
+        ['File a new issue', YES, YES, YES],
+        ['See your own issues', YES, YES, YES],
+        ['Comment on an issue you can see', YES, YES, YES],
+        ['Follow an issue', YES, YES, YES],
+        ['Reopen your own resolved issue (within 14 days)', YES, YES, YES],
+        ['Read the manuals', YES, YES, YES],
+        ['See every issue', NO, YES, YES],
+        ['Triage: set category, application, priority, status', NO, YES, YES],
+        ['Close a duplicate', NO, YES, YES],
+        ['Filter by assigned person', NO, YES, YES],
+        ['Triage several issues at once', NO, YES, YES],
+        ['Assign an issue to someone', NO, NO, YES],
+        ['Export the list to CSV', NO, NO, YES],
+        ['Delete and restore issues', NO, NO, YES],
+        ['See Reports', NO, NO, YES],
+        ['Manage Settings (users, applications, categories, manuals, languages)', NO, NO, YES],
+      ],
     ),
-    note('Deleting an issue is a soft delete: an administrator can restore it, and its number is never used again.'),
+    note('The screen hides buttons you cannot use, but the server also checks your role on every action. A hidden button is a convenience, not the lock.'),
+    inShort('Reporters report and follow. Developers triage and fix. Administrators assign, delete, report and configure.'),
 
     h('Signing in and your profile'),
-    p('New people join through an invite link sent by an administrator. Developers and administrators must use two-factor sign-in, which asks for a code from an authenticator app each time you sign in. Reporters may turn it on if they want to.'),
+    p('New people join through an invite link sent by an administrator. Developers and administrators must use two-factor sign-in. This means that, after your password, you type a short code from an authenticator app on your phone. Reporters may turn it on if they want to.'),
     p('Open the menu under your avatar at the top right to reach these:'),
     bullets(
       'My profile and security: your name, email, password, photo and two-factor sign-in.',
       'My issues: the issues you reported.',
       'Sign out.',
     ),
+    inShort('Use your invite link once, then sign in with your password, plus a code if two-factor is on.'),
 
     h('Finding your way around'),
     bullets(
@@ -63,21 +136,58 @@ const usingTracker: Guide = {
       'On a small screen, use the menu button to open the left menu.',
       'The New issue button is always in the top-right bar, next to the notification bell.',
     ),
+    inShort('Everything starts from the left menu, and New issue is always one click away.'),
 
     h('Reporting an issue'),
+    p('A good report saves a developer a round of questions. Fill in the form like this:'),
     steps(
       'Choose New issue in the top bar.',
-      'Pick the Application the problem is in.',
+      'Pick the Application the problem is in. An application is one of the apps or systems people report problems against.',
       'Write a short Title.',
       'Under "What happened?", describe the problem in your own words.',
       'Under "Steps to reproduce", list what you did before it went wrong.',
       'Under "Expected and actual result", say what you expected and what you got instead.',
-      'Optionally choose a Category.',
+      'Optionally choose a Category, which is a label such as the kind of problem.',
       'Attach screenshots, videos or files if they help, then submit.',
     ),
-    p('Every issue gets a number such as IR-00042. Numbers are never reused.'),
+    p('Every issue gets a number such as IR-00042. Numbers are never reused, so a number always points at one issue.'),
+    inShort('Pick the application, then say what happened, how to repeat it, and what you expected.'),
+
+    h('What makes a good report'),
+    p('The developer who reads your report was not there when it happened. Write so that they can repeat the problem without asking you anything. The examples below describe an imaginary shopping app and a problem with its order summary screen.'),
+    {
+      type: 'compare',
+      items: [
+        {
+          field: 'Title',
+          weak: 'App is broken',
+          strong: 'Order summary shows the wrong total after removing an item',
+          why: 'A title that names the screen and the symptom is easy to find and easy to tell apart from other issues.',
+        },
+        {
+          field: 'What happened?',
+          weak: 'The total is wrong.',
+          strong: 'I had three items in my basket. I removed one, but the total on the order summary screen still showed the price of all three.',
+          why: 'It says what you did, what you saw, and which screen it was on.',
+        },
+        {
+          field: 'Steps to reproduce',
+          weak: 'Just use the app and you will see it.',
+          strong: '1. Add three items to the basket.\n2. Open the basket and tap Remove on the second item.\n3. Tap Continue to open the order summary.',
+          why: 'Numbered steps let someone else repeat the problem exactly. If it does not happen every time, say how often.',
+        },
+        {
+          field: 'Expected and actual result',
+          weak: 'It should work.',
+          strong: 'Expected: the total shows the price of two items.\nActual: the total still shows the price of three items.',
+          why: 'The difference between what you expected and what you got is the bug, so state both.',
+        },
+      ],
+    },
+    inShort('Name the screen, number the steps, and state both the expected and the actual result.'),
+
     h('Attachments'),
-    p('You can attach up to 10 files to an issue.'),
+    p('A screenshot or a short video often explains more than a paragraph. You can attach up to 10 files to an issue.'),
     bullets(
       'Images (PNG, JPG, WebP, GIF): up to 10 MB each.',
       'Videos (MP4, WebM, MOV): up to 50 MB each.',
@@ -85,26 +195,104 @@ const usingTracker: Guide = {
       'Text logs (.txt, .log): up to 10 MB each.',
     ),
     note('The system checks what a file really is, not what its name says. A file renamed to look like something else is refused.'),
+    inShort('Attach up to 10 files of the listed types, within the size limits.'),
 
-    h('What happens to an issue'),
-    p('An issue moves through these statuses: Open, then In Progress, then Resolved.'),
-    bullets(
-      'Developers and administrators can Close an Open or In Progress issue, for example a duplicate.',
-      'Developers can send an In Progress issue back to Open.',
-      'A Resolved issue closes by itself after the reopen window has passed.',
-      'If the fix did not work, the reporter can reopen their own resolved issue for a limited number of days after it was resolved.',
+    h('How an issue moves between statuses'),
+    p('Status says where an issue is in its life. There are four: Open (waiting), In Progress (someone is working on it), Resolved (a fix is in) and Closed (finished). The diagram shows the usual path. The table lists every move that is allowed and who may make it. Any move not in the table is refused.'),
+    { type: 'statusFlow' },
+    table(
+      'Allowed status changes and who may make them',
+      ['From', 'To', 'Who may do it'],
+      [
+        ['Open', 'In Progress', 'Developer or administrator'],
+        ['In Progress', 'Resolved', 'Developer or administrator'],
+        ['In Progress', 'Open', 'Developer or administrator (pick it back up)'],
+        ['Open', 'Closed', 'Developer or administrator (for example a duplicate or not a bug)'],
+        ['In Progress', 'Closed', 'Developer or administrator'],
+        ['Resolved', 'Closed', 'Automatic 14 days after resolution, or a developer or administrator'],
+        ['Resolved', 'Open (reopen)', 'The reporter within 14 days of resolution, or a developer or administrator'],
+      ],
     ),
+    p('Why a window for reopening? A fix usually shows whether it works within a couple of weeks. After 14 days a Resolved issue closes by itself, and a reporter can no longer reopen it. If the problem comes back after that, ask a developer or administrator to reopen it, or file a new issue and mention the old number.'),
+    inShort('Open, then In Progress, then Resolved, then Closed. Reporters can reopen a Resolved issue for 14 days.'),
+
+    h('Follow one issue from start to finish'),
+    p('This story uses invented people: Selam reports a problem, Dawit is a developer and Meron is an administrator. It shows who does what, and who is told.'),
+    {
+      type: 'story',
+      items: [
+        {
+          title: 'Selam reports the problem',
+          who: 'Selam, a reporter.',
+          sees: 'She fills in the New issue form and submits it. The issue appears with a number such as IR-00042 and the status Open.',
+          notified: 'Every administrator (Meron). Selam is not told about her own action.',
+        },
+        {
+          title: 'Meron assigns it',
+          who: 'Meron, an administrator. Only administrators can assign.',
+          sees: 'She opens the issue and chooses Dawit as the assignee. An assignee is the person responsible for the issue, and has to be an active developer or administrator.',
+          notified: 'Dawit (the new assignee), Selam (who created it) and anyone following it. Meron is not told.',
+        },
+        {
+          title: 'Dawit starts work',
+          who: 'Dawit, a developer.',
+          sees: 'He sets a priority and moves the status to In Progress. This is triage: giving the issue an owner and a priority.',
+          notified: 'Selam, and anyone following. Dawit is not told.',
+        },
+        {
+          title: 'Dawit asks a question',
+          who: 'Dawit.',
+          sees: 'He adds a comment asking which phone Selam uses.',
+          notified: 'Selam, the assignee, followers and earlier commenters, except the author of the comment. So Selam is told, Dawit is not.',
+        },
+        {
+          title: 'Selam answers',
+          who: 'Selam.',
+          sees: 'She replies in the comment thread.',
+          notified: 'Dawit (the assignee), followers and earlier commenters. Selam is not told.',
+        },
+        {
+          title: 'Dawit resolves it',
+          who: 'Dawit.',
+          sees: 'He changes the status from In Progress to Resolved. The 14-day reopen window starts.',
+          notified: 'Selam and anyone following.',
+        },
+        {
+          title: 'Selam checks the fix',
+          who: 'Selam.',
+          sees: 'If it works, she does nothing, and the issue closes by itself 14 days after resolution. If it still fails, she reopens it from the issue page within those 14 days, and the status goes back to Open.',
+          notified: 'If she reopens: the assignee, followers and every administrator, but not Selam.',
+        },
+      ],
+    },
+    inShort('Each step has one actor, and the tracker tells everyone with an interest except the person who acted.'),
 
     h('Priority and triage'),
-    p('Priority is High, Medium, Low or Not set. Triage means giving an issue an assignee and a priority. The target is to triage each issue within one working day. Weekends and Ethiopian public holidays do not count as working days.'),
+    p('Priority is High, Medium, Low or Not set. Triage means giving an issue an assignee and a priority, so the right person sees it and the urgent ones come first. The target is to triage each issue within one working day. Weekends and Ethiopian public holidays do not count as working days.'),
+    p('For example: an issue filed late on a Friday is not late on Saturday. The clock starts again on the next working day.'),
+    inShort('Triage means owner plus priority, within one working day.'),
 
-    h('Comments and notifications'),
+    h('Comments, following and notifications'),
     bullets(
       'Comment on an issue to add detail or answer a question.',
-      'Follow an issue to be notified when something changes on it.',
+      'Follow an issue to be notified when something changes on it. Use the Follow button on the issue page.',
       'Notifications appear in the bell and on the Notifications page.',
     ),
-    note('Issues filed from inside another app: staff comments on them are internal by default. The person who reported the issue only sees comments marked as visible to the reporter.'),
+    table(
+      'Who is notified about each kind of change',
+      ['What happened', 'Who is told', 'Never told'],
+      [
+        ['Issue created', 'All administrators', 'The person who created it'],
+        ['Issue assigned', 'The new assignee, the previous assignee, the creator, followers', 'Whoever assigned it'],
+        ['Issue updated (for example a status change)', 'The assignee, the creator, followers', 'Whoever made the change'],
+        ['Comment added', 'The creator, the assignee, followers, earlier commenters', 'The author of the comment'],
+        ['Issue resolved', 'The creator, followers', 'Whoever resolved it'],
+        ['Issue reopened', 'The assignee, the creator, followers, all administrators', 'Whoever reopened it'],
+      ],
+    ),
+    p('People who have been made inactive stop receiving notifications.'),
+    note('Issues filed from inside another app: staff comments on them are internal by default. The person who reported the issue only sees comments marked as visible to the reporter. That person has no tracker account, so they get no bell notification. Their app is told through a webhook instead.'),
+    inShort('Follow what you care about. You hear about other people’s actions, never your own.'),
 
     h('The issue list'),
     p('Search, filters, sort order and page number are all kept in the web address. That means you can bookmark a view or share its link with a colleague and they will see the same list.'),
@@ -113,6 +301,7 @@ const usingTracker: Guide = {
       'Administrators can export the list to CSV.',
       'Developers and administrators can select several issues and triage them together. Each issue is checked on its own, and the tracker tells you about any it skipped.',
     ),
+    inShort('The web address is the view, so copy it to share what you see.'),
 
     h('The dashboard'),
     p('Choose a period (Week, which is the default, Month or Year) and, if you like, one application. Both are kept in the web address.'),
@@ -124,9 +313,11 @@ const usingTracker: Guide = {
       'Your queue: the issues waiting for you.',
     ),
     p('You only ever see figures for issues you are allowed to see, so a reporter’s dashboard counts that reporter’s issues.'),
+    inShort('Pick a period, optionally an application, and read the totals, trend and your queue.'),
 
     h('Reports'),
     p('Administrators have three kinds of report: general, per-user and triage.'),
+    inShort('Reports are for administrators.'),
 
     h('Settings (administrators)'),
     bullets(
@@ -135,8 +326,70 @@ const usingTracker: Guide = {
       'Categories: the list of issue categories.',
       'User manuals: links to extra manuals, shown under More manuals.',
       'Languages: translate the reporting widget or add a language.',
+      'Branding: the product name, logo and colours (see the next section).',
     ),
-    p('Editing a translation clears its "reviewed" flag. Only the "Mark as reviewed" button sets it again. A language that has not been reviewed is not shown to real users in production.'),
+    inShort('Settings is where administrators manage people, apps, categories, manuals, languages and branding.'),
+
+    h('Make it yours (administrators)'),
+    p('Under Settings, Branding, you can make the tracker look like your own product.'),
+    bullets(
+      'Product name: shown in the sidebar for signed-in people.',
+      'Logo: a PNG, JPG, WebP or GIF up to 2 MB. SVG is refused. The sign-in page stays unbranded.',
+      'Primary colour: used for buttons and the active menu item.',
+      'Secondary colour: used for links and highlights.',
+      'Colours from your logo: after you upload a logo, the page offers the two most prominent colours in it. They only fill the two fields. Review them, then choose Save. A black, white or grey logo has no colour to pick.',
+    ),
+    p('The server refuses a colour that is too pale to read on white, so text always stays readable. Status and priority colours do not change.'),
+    p('Under Settings, Languages, you edit the translations of the reporting widget or add a language. Editing a translation clears its "reviewed" flag. Only the "Mark as reviewed" button sets it again, and a language that has not been reviewed is not shown to real users in production. This protects the people who read it: a wrong word reaches a customer, not a developer.'),
+    inShort('Branding sets name, logo and colours. Languages needs a native speaker’s review before a language goes live.'),
+
+    h('Glossary'),
+    {
+      type: 'glossary',
+      items: [
+        { term: 'Issue', def: 'One problem report, with a number such as IR-00042, a status, a priority and a history.' },
+        { term: 'Application', def: 'The app or system an issue is about. You choose it when you report.' },
+        { term: 'Category', def: 'An optional label that groups issues, chosen from a list the administrators keep.' },
+        { term: 'Priority', def: 'How urgent an issue is: High, Medium, Low or Not set.' },
+        { term: 'Triage', def: 'The first look at a new issue: give it an assignee and a priority. The target is one working day.' },
+        { term: 'Assignee', def: 'The developer or administrator responsible for an issue. Only administrators can assign.' },
+        { term: 'Follow', def: 'Choosing to be notified about changes on an issue you do not own.' },
+        { term: 'Soft delete', def: 'Deleting an issue hides it but keeps it. An administrator can restore it, and its number is never used again.' },
+        { term: 'Source (in-app)', def: 'Where an issue was filed: in the tracker itself, or from inside another app through the reporting widget (shown as "from inside the app").' },
+        { term: 'Working day', def: 'A day that counts toward the triage target. Weekends and Ethiopian public holidays do not.' },
+      ],
+    },
+
+    h('Common questions'),
+    {
+      type: 'faq',
+      items: [
+        {
+          q: 'Why can’t I see someone else’s issue?',
+          a: 'Developers and administrators see every issue. A reporter sees the issues they created, and the issues of applications they have been attached to. Anything else is not shown to you. If you need to see an issue, ask an administrator.',
+        },
+        {
+          q: 'Why was my issue closed?',
+          a: 'There are two usual reasons. A developer or administrator closed it, for example because it duplicated another issue or was not a bug. Or it was Resolved and 14 days passed, so it closed by itself. Open the issue to read its comments and history. If you still need it fixed, ask a developer or administrator to reopen it, or file a new issue and mention the old number.',
+        },
+        {
+          q: 'Why can’t I reopen my resolved issue?',
+          a: 'A reporter can only reopen an issue within 14 days of it being resolved. After that, ask a developer or administrator.',
+        },
+        {
+          q: 'Why did my attachment get refused?',
+          a: 'The tracker reads the file’s real content, not its name. A file is refused if it is not one of PNG, JPG, WebP, GIF, MP4, WebM, MOV, PDF, TXT or LOG; if its content does not match its extension (for example a PNG renamed to .jpg); if it is over the size limit (10 MB, or 50 MB for video); or if a .txt or .log file looks like a binary file. You can attach at most 10 files.',
+        },
+        {
+          q: 'Where do notifications go?',
+          a: 'To the bell at the top right and to the Notifications page. People with no tracker account, who report through another app, get no bell notification. Their app receives a webhook instead.',
+        },
+        {
+          q: 'Why do I not see Reports or Settings?',
+          a: 'Those are for administrators. Your role does not include them.',
+        },
+      ],
+    },
 
     h('Checklist'),
     bullets(
@@ -146,6 +399,7 @@ const usingTracker: Guide = {
       'You follow the issues you care about.',
       'Developers triage new issues within one working day.',
     ),
+    inShort('Report clearly, triage within a day, and follow what matters to you.'),
   ],
 };
 
@@ -154,68 +408,257 @@ const widgetGuide: Guide = {
   title: 'Adding the reporting widget to your app',
   summary: 'Register your app, sign an identity token on your backend, and embed the module in a web page or mobile app.',
   blocks: [
-    p('This guide is for a backend and web or mobile developer who wants their app’s users to report issues without a tracker account. The embeddable reporting widget is called the module.'),
+    {
+      type: 'startHere',
+      who: 'A backend developer and a web or mobile developer who want their app’s users to report problems without a tracker account. You should know how to run a small backend service and put a web page or WebView on screen. You do not need to know iframes or signed tokens yet. They are explained below.',
+      outcomes: [
+        'Explain what the secret, the public key and the identity token are for, and which of them may be seen by the browser.',
+        'Sign an identity token on your backend.',
+        'Show the reporting module in a web page or a mobile WebView.',
+        'Receive and verify webhooks, and fix the common errors.',
+      ],
+    },
     { type: 'origin' },
-    note('Examples use the placeholder host tracker.example.com. Replace it with this tracker’s address.'),
+    note('Examples use the placeholder host tracker.example.com. Replace it with this tracker’s address, shown above.'),
 
     h('How it works'),
-    steps(
-      'An administrator registers your app and gives you a public key and a secret.',
-      'Your backend signs a short-lived identity token for the user who is signed in.',
-      'Your page or app loads the module and hands it the token.',
-      'The user files and follows issues. They only ever see their own.',
-    ),
+    p('The reporting widget is called the module. It is a small hosted page that your app shows inside an iframe. An iframe is a web page placed inside another web page. The module lets your users file and follow issues without a tracker account.'),
+    p('The tracker still has to know who the user is, and it must not simply believe the browser. So your backend, which knows who is signed in, signs a short note about the user. That note is called an identity token. The tracker can check the signature, because only your backend and the tracker know the secret that made it.'),
+    p('Here are the people and systems involved, and the order in which they talk. Only your backend holds the secret.'),
+    {
+      type: 'sequence',
+      actors: [
+        {
+          id: 'backend',
+          label: 'Your backend',
+          detail: 'Knows who is signed in. Signs tokens. Receives webhooks.',
+          secret: true,
+        },
+        {
+          id: 'page',
+          label: 'Your web page or mobile app',
+          detail: 'Shows the iframe or WebView and passes the token to it.',
+        },
+        {
+          id: 'module',
+          label: 'The module (iframe)',
+          detail: 'The reporting page, hosted by the tracker. It holds the token only in memory.',
+        },
+        {
+          id: 'tracker',
+          label: 'The tracker',
+          detail: 'Checks the token and stores the issues. It also keeps a copy of your secret, encrypted.',
+          secret: true,
+        },
+      ],
+      messages: [
+        {
+          from: 'backend',
+          to: 'page',
+          text: 'The user is signed in to your app. Your backend signs an identity token with the secret and returns it to your page. The token is valid for 15 minutes in the example below.',
+        },
+        {
+          from: 'page',
+          to: 'module',
+          text: 'Your page puts an iframe on screen. Its address holds your public key and no token.',
+        },
+        {
+          from: 'module',
+          to: 'page',
+          text: 'The module loads and sends the message issue-tracker:ready. It means: "I am here, give me the token."',
+        },
+        {
+          from: 'page',
+          to: 'module',
+          text: 'Your page replies with the message issue-tracker:identity, which carries the token.',
+        },
+        {
+          from: 'module',
+          to: 'tracker',
+          text: 'The module calls the tracker’s API with your public key and the token. The tracker verifies the signature and then shows only that user’s own issues.',
+        },
+        {
+          from: 'tracker',
+          to: 'backend',
+          text: 'Later, when staff reply to the user, or resolve, close or reopen the issue, the tracker sends a signed webhook to your backend, which can tell the user.',
+        },
+      ],
+    },
+    inShort('Your backend signs, your page passes the token on, the module uses it, and a webhook tells your backend about replies.'),
 
-    h('1. Register your app'),
-    p('An administrator opens Settings, then Applications, then Embedded reporting module, and registers the app. Registration gives you:'),
+    h('Before you start'),
+    sub('What the administrator gives you'),
+    p('An administrator registers your app under Settings, Applications, Embedded reporting module. You then receive:'),
     bullets(
-      'A public key that starts with pk_.',
-      'A secret that starts with sk_.',
+      'A public key that starts with pk_. It names your app. It is not secret, because it appears in the page address.',
+      'A secret that starts with sk_. It is shown once, so copy it at once. It is also shown once when it is rotated.',
+      'A list of allowed origins: the sites that may show the module. An origin is the scheme, host and port of a site, for example https://app.example.com, with no path.',
+      'Optionally, a webhook URL on your backend, where the tracker sends events.',
     ),
-    p('The administrator also lists the allowed origins (the sites that may embed the module) and, optionally, a webhook URL.'),
-    warning('The secret is shown once, at registration and again at rotation. Copy it somewhere safe straight away. Keep it on your backend only, never in a web page or a mobile app binary. When the secret is rotated, the previous one keeps working for 24 hours.'),
+    sub('What you need'),
+    bullets(
+      'A backend that can sign an HS256 JWT. JWT means JSON Web Token, a signed piece of JSON. Most languages have a library for it. The examples below use Node.',
+      'A way for your backend to know who is signed in: a user id, a name, and an email or a phone number.',
+      'A safe place for the secret on the backend, such as an environment variable or a secrets manager.',
+      'The exact address your page is served from, so the administrator can add it to the allowed origins.',
+    ),
+    warning('The secret is shown once, at registration and again at rotation. Copy it somewhere safe straight away. Keep it on your backend only, never in a web page or a mobile app binary. When the secret is rotated, the previous one keeps working for 24 hours, so you can change it without signing users out.'),
+    inShort('Get a public key, a secret, your allowed origins and optionally a webhook URL from an administrator.'),
 
-    h('2. Sign an identity token on your backend'),
-    p('When a user is signed in to your app, your backend signs a short-lived HS256 JWT for them.'),
+    h('Your first integration'),
+    p('Follow the steps in order. After each one there is a check, so you find a problem where it started and not three steps later.'),
+    {
+      type: 'walkthrough',
+      items: [
+        {
+          title: 'Ask for your app to be registered',
+          text: 'Give the administrator your app’s name, the exact origin of your page, and (if you want webhooks) your webhook URL. They register it and hand you the public key and the secret.',
+          check: 'You hold a key starting with pk_ and a secret starting with sk_, and you have stored the secret in your backend’s configuration, not in your code repository.',
+        },
+        {
+          title: 'Check that the module page loads',
+          text: 'Open the module address in a browser tab, using your own public key. Without an identity it cannot start, but it shows that the key is known.',
+          code: 'https://tracker.example.com/api/embed/module?key=PUBLIC_KEY',
+          language: 'text',
+          check: 'You see a spinner and then a message that the form cannot start, because no token arrived. If you see "This reporting form is not available", the key is wrong or the integration is switched off.',
+        },
+        {
+          title: 'Add a token endpoint to your backend',
+          text: 'Add a route that only a signed-in user can call. It signs a token for that user and returns it. See the full backend example below.',
+          check: 'Calling the route while signed in returns a long string with two dots in it. Calling it while signed out is refused by your own login check.',
+        },
+        {
+          title: 'Embed the iframe and answer the ready message',
+          text: 'Put the iframe on a page of your app. When the module says it is ready, fetch a token from your backend and post it back. See the page example below.',
+          check: 'The spinner is replaced by the reporting screen, with the user’s own issues (an empty list at first).',
+        },
+        {
+          title: 'File a test issue',
+          text: 'Use the form to report a test problem as a real user.',
+          check: 'The issue appears in your list in the module. In the tracker itself, staff can see it, marked as coming from inside the app. The person’s email or phone is visible to developers and administrators only.',
+        },
+        {
+          title: 'Receive a webhook (optional)',
+          text: 'If you gave a webhook URL, ask a developer to reply to your test issue with a comment visible to the reporter, or to resolve it.',
+          check: 'Your webhook route receives a POST, the signature check passes, and you answer with a 2xx status. An administrator can see each delivery attempt for your app.',
+        },
+      ],
+    },
+    inShort('Register, check the page, sign a token, embed, file a test issue, then add webhooks.'),
+
+    h('Backend example'),
+    p('This Node example uses Express and the jsonwebtoken package. It has two routes: one that signs the identity token and one that receives webhooks. Replace requireSignedIn with your own login check. It must set req.user to the signed-in user.'),
     code(
       'js',
-      `jwt.sign(
-  { name: user.name, email: user.email },  // at least one of email/phone
-  APP_SECRET,                              // sk_… from registration
-  { algorithm: 'HS256', subject: user.id, audience: APP_PUBLIC_KEY, expiresIn: 900 },
-);`,
-    ),
-    p('The token must follow these rules:'),
-    bullets(
-      'The audience is your app’s public key.',
-      'It carries a user id (the subject).',
-      'It carries a name, and an email or a phone number.',
-      'It may not live more than an hour past the time it was issued.',
-    ),
+      `import express from 'express';
+import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 
-    h('3. Embed in a web page'),
-    p('Load the module in an iframe and hand over the token with postMessage once the page says it is ready.'),
+const APP_PUBLIC_KEY = process.env.TRACKER_PUBLIC_KEY; // pk_... (not secret)
+const APP_SECRET = process.env.TRACKER_SECRET;         // sk_... (BACKEND ONLY)
+
+const app = express();
+
+// 1. Sign an identity token for the user who is signed in right now.
+app.get('/api/tracker-token', requireSignedIn, (req, res) => {
+  const user = req.user;
+  const token = jwt.sign(
+    { name: user.name, email: user.email },  // at least one of email or phone
+    APP_SECRET,
+    {
+      algorithm: 'HS256',
+      subject: String(user.id),              // your own id for this user
+      audience: APP_PUBLIC_KEY,              // must equal the public key
+      expiresIn: 900,                        // 15 minutes, never more than 1 hour
+    },
+  );
+  res.json({ token });
+});
+
+// 2. Receive webhooks. Use the RAW body: the signature covers the exact bytes.
+app.post('/tracker-webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  const timestamp = req.header('x-issue-tracker-timestamp') ?? '';  // Unix seconds
+  const signature = req.header('x-issue-tracker-signature') ?? '';
+  const rawBody = req.body.toString('utf8');
+
+  const expected = crypto
+    .createHmac('sha256', APP_SECRET)
+    .update(timestamp + '.' + rawBody)
+    .digest('hex');
+
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature);
+  const signatureOk = a.length === b.length && crypto.timingSafeEqual(a, b);
+  const ageSeconds = Math.abs(Date.now() / 1000 - Number(timestamp));
+  if (!signatureOk || !(ageSeconds < 300)) return res.sendStatus(401); // pick your own window
+
+  const event = JSON.parse(rawBody);
+  // Store the event first, then tell your user in your own way.
+  res.sendStatus(200);
+});
+
+app.listen(3000);`,
+    ),
+    p('Why the raw body? The signature is a fingerprint of the exact text the tracker sent. If you parse the JSON and write it out again, spacing can change and the fingerprint no longer matches.'),
+    inShort('Sign with HS256, audience equal to the public key, and verify webhooks over the raw body.'),
+
+    h('Page example'),
+    p('This page shows the iframe and answers the module’s ready message with a token from your backend. It does two safety checks: the message must come from the tracker’s origin and from your iframe.'),
     code(
       'html',
-      `<iframe id="report" src="https://tracker.example.com/api/embed/module?key=pk_…"></iframe>
+      `<iframe id="report" title="Report a problem"
+        src="https://tracker.example.com/api/embed/module?key=PUBLIC_KEY"
+        style="width:100%;height:640px;border:0"></iframe>
+
 <script>
-  window.addEventListener('message', (event) => {
-    if (event.origin !== 'https://tracker.example.com') return;
+  const TRACKER = 'https://tracker.example.com';
+  const frame = document.getElementById('report');
+
+  window.addEventListener('message', async (event) => {
+    if (event.origin !== TRACKER) return;                   // who sent it?
+    if (event.source !== frame.contentWindow) return;       // was it our frame?
     if (event.data?.type !== 'issue-tracker:ready') return;
-    event.source.postMessage(
-      { type: 'issue-tracker:identity', token: tokenFromYourBackend },
-      'https://tracker.example.com',
+
+    const response = await fetch('/api/tracker-token', { credentials: 'same-origin' });
+    const { token } = await response.json();
+
+    frame.contentWindow.postMessage(
+      { type: 'issue-tracker:identity', token },            // optional: language: 'am'
+      TRACKER,                                              // only deliver to the tracker
     );
   });
 </script>`,
     ),
-    warning('Never put the token in the URL.'),
     p('The tracker only allows framing from your app’s allowed origins. A site that is not on the list cannot frame the module, and a browser request from an origin that is not on the list is refused.'),
+    inShort('Check event.origin, answer the ready message, and post the token to the tracker’s origin only.'),
 
-    h('4. Embed in a mobile app'),
-    p('Load the same URL in a WebView, then pass the token through the JavaScript bridge by calling:'),
-    code('js', `window.issueTrackerSetIdentity('<token>')`),
-    p('If you would rather build your own screens, call the /embed endpoints directly. Send the same two headers on every request: x-app-key with your public key, and authorization with Bearer and the identity token.'),
+    h('Mobile apps and WebViews'),
+    p('A WebView is a web page shown inside a mobile app. A WebView is not an iframe, so the module is the top-level page. It does not send the ready message. Your app passes the token in directly instead.'),
+    {
+      type: 'walkthrough',
+      items: [
+        {
+          title: 'Get a token from your backend',
+          text: 'Your app calls your own token endpoint with the user’s existing sign-in. Do not sign tokens inside the app, because the secret must never be in the app.',
+          check: 'The app has a token string for the signed-in user.',
+        },
+        {
+          title: 'Load the module address in the WebView',
+          text: 'Open the same address as for the web, with your public key. Do not add the token to the address.',
+          code: 'https://tracker.example.com/api/embed/module?key=PUBLIC_KEY',
+          language: 'text',
+          check: 'The WebView shows a spinner.',
+        },
+        {
+          title: 'Hand the token to the page',
+          text: 'After the page has finished loading, use your WebView’s run-JavaScript method to call the function below. Pass the token as a string.',
+          code: `window.issueTrackerSetIdentity('<token>')`,
+          language: 'js',
+          check: 'The spinner is replaced by the list of the user’s issues. If no token arrives within about 10 seconds, the module shows a message that it cannot start.',
+        },
+      ],
+    },
+    p('You can also skip the hosted page and build your own screens. Call the /embed endpoints directly and send the same two headers on every request: x-app-key with your public key, and authorization with Bearer and the identity token. The endpoints are:'),
     bullets(
       'GET and POST /embed/issues',
       'GET /embed/issues/:number',
@@ -224,24 +667,46 @@ const widgetGuide: Guide = {
       'GET /embed/attachments/:id',
       'GET /embed/unread',
     ),
+    inShort('In a WebView, load the module address, then call window.issueTrackerSetIdentity with a token from your backend.'),
 
-    h('What reporters can see'),
-    bullets(
-      'A reporter only ever sees their own issues through the module. Anything else comes back as "not found".',
-      'Staff comments are internal by default and are not shown unless they are marked visible to the reporter.',
+    h('The identity token fields'),
+    p('The token is a JWT signed with HS256 and your secret. The tracker checks the signature, the audience and the expiry. It allows 30 seconds of clock difference.'),
+    table(
+      'Identity token fields',
+      ['Field', 'Required?', 'Meaning', 'Example'],
+      [
+        ['sub (subject)', 'Yes', 'Your own unique id for the user. The tracker uses it to recognise the same person next time.', 'user-1042'],
+        ['name', 'Yes', 'The name shown to staff and to the user.', 'Hana Tesfaye'],
+        ['email', 'One of email or phone', 'How staff can contact the user. Only developers and administrators can see it.', 'hana@example.com'],
+        ['phone', 'One of email or phone', 'The same, as a phone number.', '+2519XXXXXXXX'],
+        ['aud (audience)', 'Yes', 'Must be your app’s public key. This stops a token for one app being used for another.', 'your pk_ public key'],
+        ['iat (issued at)', 'Yes', 'The time the token was made. The signing library adds it.', 'added automatically'],
+        ['exp (expires)', 'Yes', 'When the token stops working. It may be at most one hour after iat. 900 seconds is a good choice.', 'expiresIn: 900'],
+        ['language', 'No', 'The module language your app wants for this user. It is only used if that language has been reviewed.', 'am'],
+      ],
+      [0],
     ),
-
-    h('Languages'),
-    p('The module is planned in English, Amharic, Afaan Oromo, Tigrinya, Somali and Sidamo. It picks a language from ?lang=<code> in the address first, then from the browser’s language, and falls back to English.'),
-    p('A language only appears for real users once a native speaker has reviewed it. A reviewer can preview a draft by adding &lang=<code>&preview=1 to the module address, ideally on a phone. Amharic and Tigrinya show Ethiopian dates once both the text and the month names have been reviewed.'),
+    inShort('Send the user id, a name, an email or phone, the public key as audience, and a short expiry.'),
 
     h('Webhooks'),
-    p('If you gave a webhook URL, the tracker sends a JSON POST when a reported issue gets a reply the reporter can see, or is resolved, closed or reopened.'),
+    p('A webhook is a message that the tracker sends to your backend when something happens, so you do not have to keep asking. Give an administrator a webhook URL to turn them on. The tracker sends a webhook only for issues filed through the module.'),
+    table(
+      'Webhook events and when they fire',
+      ['Event', 'Fires when'],
+      [
+        ['comment.visible', 'Staff add a comment that the reporter is allowed to read. Internal notes never send a webhook. The payload also has a comment with an excerpt (the first 140 characters) and authorName.'],
+        ['issue.resolved', 'A developer or administrator sets the status to Resolved.'],
+        ['issue.closed', 'The issue is closed: by staff, as a duplicate, or automatically after the reopen window.'],
+        ['issue.reopened', 'Staff move a Resolved issue back to Open. When the reporter reopens it themselves, no webhook is sent, because your app already knows.'],
+      ],
+      [0],
+    ),
+    p('Each request is a JSON POST with these fields. The event name is also sent in the x-issue-tracker-event header.'),
     code(
       'json',
       `{ "event": "issue.resolved", "issueNumber": "IR-00042", "status": "resolved", "externalUserId": "lersha-user-88412", "application": "Lersha Agent App", "occurredAt": "2026-11-16T06:12:00.000Z" }`,
     ),
-    p('Verify every request. The signature is an HMAC-SHA256 over the timestamp, a dot, and the raw body, using your app secret. It arrives in the headers x-issue-tracker-timestamp and x-issue-tracker-signature.'),
+    p('Verify every request before you trust it. The signature is an HMAC-SHA256 over the timestamp, a dot, and the raw body, using your app secret. It arrives in the headers x-issue-tracker-timestamp (in Unix seconds) and x-issue-tracker-signature. A full receiver is in the backend example above.'),
     code(
       'js',
       `const expected = crypto.createHmac('sha256', APP_SECRET)
@@ -249,14 +714,82 @@ const widgetGuide: Guide = {
 // compare with x-issue-tracker-signature using timingSafeEqual,
 // and reject a timestamp far from your own clock`,
     ),
-    p('Reply with a 2xx status once you have stored the event. Anything else is retried with growing gaps for 24 hours, then abandoned. An administrator can see every attempt.'),
+    p('Reply with a 2xx status once you have stored the event. The tracker waits up to 10 seconds for an answer. Anything else is retried with growing gaps (1, 5, 15, 60 minutes and so on, up to a day), then abandoned after about 24 hours. An administrator can see every attempt.'),
+    inShort('Check the signature and the time, store the event, then answer 2xx.'),
+
+    h('What reporters can see'),
+    bullets(
+      'A reporter only ever sees their own issues through the module. Anything else comes back as "not found".',
+      'Staff comments are internal by default and are not shown unless they are marked visible to the reporter.',
+      'Staff see the reporter’s name. Only developers and administrators can see their email or phone.',
+    ),
+    inShort('A reporter sees their own issues and the comments meant for them, nothing else.'),
+
+    h('Languages'),
+    p('The module is planned in English, Amharic, Afaan Oromo, Tigrinya, Somali and Sidamo. It picks a language in this order: the language your app sends with the token (a language claim, or a language field next to the token in the postMessage), then ?lang=<code> in the address, then the browser’s language, and finally English.'),
+    p('A language only appears for real users once a native speaker has reviewed it. A reviewer can preview a draft by adding &lang=<code>&preview=1 to the module address, ideally on a phone. Amharic and Tigrinya show Ethiopian dates once both the text and the month names have been reviewed.'),
+    inShort('Real users see only reviewed languages. Everyone else gets English.'),
+
+    h('Security: what you must never do'),
+    {
+      type: 'callout',
+      tone: 'warning',
+      title: 'Never do these',
+      items: [
+        'Never put the secret (sk_) in a web page, a mobile app, a public repository or a log. Anyone who has it can act as any user of your app.',
+        'Never put the token in a URL. Addresses end up in browser history, logs and shared links. Pass it with postMessage or the WebView call.',
+        'Never accept a webhook without checking its signature and its timestamp.',
+        'Never skip the event.origin check in your message handler. Without it, any page could answer the module, or send you messages you would treat as real.',
+        'Never sign a long-lived token. Fifteen minutes is enough, and an hour is the most the tracker accepts.',
+      ],
+    },
+    inShort('The secret stays on the backend. Everything arriving from outside is checked.'),
 
     h('Troubleshooting'),
-    bullets(
-      'The frame is blank: your site’s origin is probably not on the app’s allowed origins list. Ask an administrator to add it.',
-      'You get a 401: check the token’s audience (it must be your public key), that it has not expired, and that it carries a user id, a name, and an email or phone number.',
-      'A language does not show in production: it has not been reviewed yet. Only reviewed languages are shown to real users.',
+    p('Find the symptom, check the likely cause, and apply the fix. The messages in quotes are what the tracker returns.'),
+    table(
+      'Troubleshooting',
+      ['Symptom', 'Likely cause', 'Fix'],
+      [
+        ['The frame is blank or the browser refuses to show it', 'Your page’s origin is not on the app’s allowed origins, or the list is empty.', 'Ask an administrator to add the exact origin, such as https://app.example.com.'],
+        ['The frame says "This reporting form is not available." (404)', 'The key in the address is unknown, the integration is switched off, or the application is inactive.', 'Check the key you copied. Ask an administrator if the integration is enabled.'],
+        ['A spinner, then a message that the form cannot start', 'No token arrived within about 10 seconds.', 'On the web, check that your page answers the ready message and posts to the tracker’s origin. In a WebView, call window.issueTrackerSetIdentity after the page loads.'],
+        ['401 "Missing app key."', 'Your own screens did not send the x-app-key header.', 'Send your public key in x-app-key on every request.'],
+        ['401 "That app key is not valid."', 'The key is wrong, or the integration is disabled.', 'Check the key. Ask an administrator.'],
+        ['403 "That application is no longer accepting issues."', 'The application has been switched off in the tracker.', 'Ask an administrator.'],
+        ['401 "Missing identity token."', 'No Bearer token in the authorization header.', 'Send authorization: Bearer <token>.'],
+        ['401 "That identity token is not valid for this app."', 'Wrong secret, audience not equal to the public key, the token has expired, or it is not HS256. A secret rotated more than 24 hours ago no longer works.', 'Sign again with the current secret, audience set to the public key, and algorithm HS256. Check your server clock.'],
+        ['401 "…missing its issue or expiry time."', 'The token has no iat or exp.', 'Use expiresIn when signing so the library adds both.'],
+        ['401 "…valid for longer than an hour."', 'exp is more than an hour after iat.', 'Use expiresIn: 900.'],
+        ['401 "…carries no user id", "…no name", or "…neither an email address nor a phone number."', 'A required claim is missing.', 'Set subject, name, and at least one of email or phone.'],
+        ['403 "This site is not allowed to use the reporting module for that app."', 'Your own screens called the API from a browser origin that is not on the allowed list.', 'Ask an administrator to add the origin.'],
+        ['404 "We cannot find that report."', 'The issue number does not exist, or it belongs to another reporter. The two look the same on purpose.', 'Use only numbers from the user’s own list.'],
+        ['422 on reopen', 'The issue is not Resolved, or more than 14 days have passed.', 'Ask staff to reopen it, or file a new issue.'],
+        ['422 "You can attach at most 10 files."', 'More than 10 attachments.', 'Attach fewer files.'],
+        ['410 "File removed after retention period"', 'The attachment was removed after its retention period.', 'Nothing to fix. The file is gone.'],
+        ['429 "Too many requests from this app" or "You have reported a lot of issues in the last hour"', 'A rate limit was reached: 600 requests a minute per app, or 20 new issues an hour per reporter.', 'Wait and try again. Check that your code does not loop.'],
+        ['The webhook never arrives', 'No webhook URL, the integration is disabled, the issue was not filed through the module, the comment was internal, or the reporter caused the change themselves.', 'Check each cause with an administrator. They can see every delivery attempt.'],
+        ['Your webhook check fails', 'You used a parsed body instead of the raw one, or the wrong secret.', 'Hash the timestamp, a dot and the raw body with the current secret.'],
+        ['A language does not show in production', 'It has not been reviewed yet.', 'Only reviewed languages are shown to real users. Preview with &preview=1.'],
+      ],
     ),
+    inShort('Read the exact message. It names the cause.'),
+
+    h('Glossary'),
+    {
+      type: 'glossary',
+      items: [
+        { term: 'Public key', def: 'The pk_ value that names your app. It appears in the module address, so it is not secret.' },
+        { term: 'Secret', def: 'The sk_ value used to sign tokens and to verify webhooks. It belongs on your backend only, and is shown once.' },
+        { term: 'Identity token', def: 'A short-lived signed note (a JWT) from your backend that says who the user is. The tracker believes it only if the signature checks out.' },
+        { term: 'Allowed origin', def: 'A site, written as scheme, host and port, that may show the module for your app. Anything else is refused.' },
+        { term: 'Webhook', def: 'A signed message the tracker sends to your backend when an issue gets a visible reply or is resolved, closed or reopened.' },
+        { term: 'External reporter', def: 'A person who reports through your app and has no tracker account. The tracker recognises them by their user id in the token, and shows them only their own issues.' },
+        { term: 'Iframe', def: 'A web page shown inside another web page. The module runs in one.' },
+        { term: 'postMessage', def: 'The browser’s way for a page and an iframe to send each other messages safely across sites.' },
+        { term: 'Module', def: 'The hosted reporting page that your app shows to its users.' },
+      ],
+    },
 
     h('Checklist'),
     bullets(
@@ -267,6 +800,7 @@ const widgetGuide: Guide = {
       'If you use webhooks, you verify the signature and reject old timestamps.',
       'You have replaced tracker.example.com with this tracker’s address.',
     ),
+    inShort('Secret on the backend, token over postMessage, webhooks verified, and the right address in place.'),
   ],
 };
 
@@ -274,6 +808,28 @@ export const GUIDES: Guide[] = [usingTracker, widgetGuide];
 
 export function findGuide(slug: string | undefined): Guide | undefined {
   return GUIDES.find((guide) => guide.slug === slug);
+}
+
+const SKIPPED_KEYS = new Set(['type', 'tone', 'code', 'language', 'mono']);
+
+function countWords(value: unknown): number {
+  if (typeof value === 'string') {
+    if (value === '@yes' || value === '@no') return 0;
+    return value.split(/\s+/).filter(Boolean).length;
+  }
+  if (Array.isArray(value)) return value.reduce<number>((sum, v) => sum + countWords(v), 0);
+  if (value && typeof value === 'object') {
+    return Object.entries(value).reduce(
+      (sum, [key, v]) => (SKIPPED_KEYS.has(key) ? sum : sum + countWords(v)),
+      0,
+    );
+  }
+  return 0;
+}
+
+/** Whole minutes to read a guide at about 200 words a minute; code is not counted. */
+export function readingMinutes(guide: Guide): number {
+  return Math.max(1, Math.ceil(countWords(guide.blocks) / 200));
 }
 
 /** Anchor id for a heading, unique within a guide. */

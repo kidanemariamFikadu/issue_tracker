@@ -2,14 +2,16 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.5.docx`](docs/PRD-v1.5.docx) (v1.1 to v1.4 are kept beside it).
+[`docs/PRD-v1.5.docx`](docs/PRD-v1.5.docx) (v1.1 to v1.4 are kept beside it). The PRD does not yet record the
+admin Languages tab, the built-in guides or Settings → Branding; they are described
+below instead.
 
 End users of Lersha's own apps report problems from inside those apps, through
 an embedded module that needs no tracker account (FR-12). The tracker-side half
-of that is built — app registration, identity verification, external reporters,
-the module API and reporter-visible comments. The hosted module page, outbound
-webhooks and the delivery log are the remaining half of GAP-16; see
-[Still to do](#still-to-do).
+of that is built (GAP-16): app registration, identity verification, external
+reporters, the module API, the hosted module page, reporter-visible comments,
+outbound webhooks with their delivery log, and module languages. What is left is
+human work; see [Still to do](#still-to-do).
 
 - **Backend** — Node.js + TypeScript, Express, Prisma
 - **Frontend** — React + TypeScript, Vite, Tailwind CSS
@@ -84,18 +86,25 @@ npm run db:reset    # drop, re-migrate and re-seed
 
 ```
 server/                 Express API
+  config/holidays.json  movable public holidays, maintained by hand each year
   prisma/schema.prisma  the Chapter 4 data model
+  prisma/migrations/    applied with prisma:deploy
   prisma/seed.ts        demo data
-  src/domain/           the rules: lifecycle, permissions, visibility,
-                        notifications, uploads, issue numbering
-  src/modules/          one folder per area of the API
-  src/commands/         console commands and the scheduler
+  src/domain/           the rules (see the table below)
+  src/modules/          one folder per area: admin, attachments, auth, catalog,
+                        comments, dashboard, embed, issues, notifications, reports
+  src/middleware/       auth, error handling, upload
+  src/commands/         console commands, the scheduler and the job bodies (jobs.ts)
+  src/test/             integration-test helpers and factories
+  storage/              the private upload disk (never served statically)
 web/                    React single-page app
   src/pages/            one file per screen
-  src/components/       shared pieces
+  src/components/       shared pieces (including the Settings panels)
+  src/content/          the built-in guides (guides.tsx)
+  src/layout/           the app shell, sidebar and notification bell
+  src/lib/              API client, types, branding and theme, logo colour picker
   src/auth/             session and permission context
-server/storage/          the private upload disk (never served statically)
-docs/                   the PRD
+docs/                   the PRD (current: v1.5) and translations/ (module drafts)
 ```
 
 The rules that the whole system depends on live in `server/src/domain/` rather
@@ -115,6 +124,7 @@ be unit-tested without a database:
 | `webhooks.ts` | FR-12.10 — outbound events, signing and the retry schedule |
 | `languages.ts` | FR-12.12 — module language selection and the review gate |
 | `ethiopic.ts` | Q17 — the Gregorian to Ethiopian calendar conversion |
+| `brand-colors.ts` | Branding — which colours an admin may pick (contrast against white) |
 
 ## Scripts
 
@@ -124,10 +134,12 @@ Run from the repository root.
 |---|---|
 | `npm run dev` | API and web app together, both watching |
 | `npm run build` | Type-check and build both |
-| `npm test` | Server unit tests — fast, no database |
+| `npm test` | Unit tests for the server and the web app — fast, no database |
 | `npm run test:integration` | Integration tests against PostgreSQL (GAP-7) |
-| `npm run test:all` | Both suites |
+| `npm run test:all` | Unit and integration suites |
 | `npm run lint` | Type-check both workspaces |
+| `npm run setup` | Install, start PostgreSQL, migrate and seed in one go |
+| `npm run demo:module` | Write a page that embeds the reporting module (development) |
 | `npm run db:up` / `db:down` | Start / stop PostgreSQL |
 | `npm run test:db:setup` | Create and migrate the throwaway test database |
 
@@ -136,6 +148,9 @@ And per workspace:
 | Command | What it does |
 |---|---|
 | `npm --workspace server run prisma:migrate` | Create and apply a migration |
+| `npm --workspace server run prisma:deploy` | Apply existing migrations (production) |
+| `npm --workspace web run test` | Web unit tests (pure functions, e.g. the logo colour picker) |
+| `npm --workspace web run typecheck` | Type-check the web app |
 | `npm --workspace server run prisma:studio` | Browse the database |
 | `npm run seed` | Rebuild the demo data |
 | `npm run totp` | Print the current 2FA codes for the seeded admin and devs |
@@ -154,6 +169,7 @@ API never skips a night:
 | Close issues resolved 14+ days ago | hourly | FR-2.5 |
 | Delete attachments on issues closed 2+ years | 02:30 daily | NFR-7 |
 | Prune expired sessions and invite links | 03:30 daily | housekeeping |
+| Check the holiday file and warn if a year is unverified | 04:00 daily and at start | FR-7.3 |
 
 In production, run it under the same supervisor as the API (systemd, pm2, or a
 second container).
@@ -174,7 +190,7 @@ regress are covered by tests:
 | GAP-11 — CSV formula injection | every exported cell starting `=`, `+`, `-`, `@`, tab or CR is prefixed with `'` |
 | GAP-4 — missing soft deletes | `deletedAt` on issues and comments, filtered out of lists, counts and reports |
 | GAP-12 — creator not notified of comments | one fan-out table in `domain/notifications.ts` |
-| GAP-7 — no automated tests | 101 unit tests over the domain rules, plus 40 integration tests against PostgreSQL |
+| GAP-7 — no automated tests | unit tests over the domain rules (and the web colour picker), plus integration tests against PostgreSQL — run them to see the current counts |
 
 Other things worth knowing:
 
@@ -199,7 +215,9 @@ expires in 72 hours. If you later add SMTP, that is the one place to change.
 ## API
 
 All routes are under `/api` and require an authenticated, verified, active
-session except `/api/auth/login` and the invite endpoints. Admins and developers
+session, with three exceptions: the sign-in and invite endpoints under
+`/api/auth`, the embedded module under `/api/embed` (it authenticates with an app
+key and an identity token instead, FR-12), and `GET /health` (outside `/api`). Admins and developers
 must have 2FA enrolled before any other route will answer (NFR-2).
 
 Authenticate either with the session cookie or with `Authorization: Bearer it_…`
@@ -249,7 +267,8 @@ it is framed only by the app's allowed origins)
 `POST /admin/applications/:id/integration/rotate-secret`,
 `GET /admin/applications/:id/webhook-deliveries`; **module languages** (admin) —
 `GET|POST /admin/module-languages`, `GET|PUT|DELETE /admin/module-languages/:code`,
-`POST /admin/module-languages/:code/review`;
+`POST /admin/module-languages/:code/review`; **branding** — `GET /branding` and `GET /branding/logo` (any signed-in
+user), `PUT /admin/branding`, `POST|DELETE /admin/branding/logo` (admin);
 `GET /external-reporters`, `GET /external-reporters/:id` (developer, admin)
 
 **Reference data** — `GET /applications`, `GET /categories`, `GET /manuals`,
@@ -271,10 +290,10 @@ failures use 422 with a `details` array of `{ field, message }`.
 Two suites, kept deliberately separate.
 
 ```bash
-npm test                 # unit — the domain rules, no database, ~4s
+npm test                 # unit — server domain rules and web helpers, no database, seconds
 npm run test:db:setup    # once: create and migrate the throwaway test database
 npm run test:integration # integration — the HTTP layer against real PostgreSQL
-npm run test:all         # both
+npm run test:all         # both suites
 ```
 
 **Unit tests** live beside the rule they cover in `server/src/domain`. They must
@@ -479,6 +498,34 @@ when `NODE_ENV=production`.
 directory your web server serves (NFR-3). Back up the database and that directory
 daily, keep 30 days, and test a restore quarterly (NFR-6).
 
+Before the first start set the secrets (see [Environment variables](#environment-variables)):
+`JWT_SECRET` and `INTEGRATION_SECRET_KEY`. **Back up `INTEGRATION_SECRET_KEY` with the
+database** — it encrypts every registered app's secret, and losing it forces every app
+to rotate. The migrations must be applied with `prisma:deploy` on every release; the
+Languages, Branding and colour features need their tables.
+
+## Environment variables
+
+Copy `.env.example` to `.env`. The server reads these (`server/src/env.ts`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | required | PostgreSQL connection string |
+| `PORT` | `4000` | API port |
+| `WEB_ORIGIN` | `http://localhost:5173` | The web app's origin, for CORS and the session cookie |
+| `JWT_SECRET` | required, 16+ characters | Signs session tokens |
+| `JWT_TTL` | `12h` | Session token lifetime; see the note below |
+| `STORAGE_ROOT` | `./storage/attachments` | The private upload disk (NFR-3) |
+| `INTEGRATION_SECRET_KEY` | all zeros (development only) | 64 hex characters; encrypts app secrets (FR-12). Set it in production |
+| `TEST_DATABASE_URL` | — | Throwaway database for the integration tests; its name must end `_test` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | — | Used by `docker-compose.yml` |
+| `VITE_API_URL` | `/api` | Where the web app finds the API (build time) |
+
+The session row and cookie last one day (a constant in the auth module, not a
+setting). `JWT_TTL` is the lifetime of the token inside the cookie: the code default
+is 12h but `.env.example` sets 24h, so a token can end before the session does. Keep
+`JWT_TTL` at 24h to match the one-day session.
+
 ## Still to do
 
 Tracked against the PRD rather than pretending it is all finished.
@@ -506,7 +553,7 @@ sighting. Check each year against the official calendar, correct anything that
 moved, then set `"verified": true`. Until you do, the triage report and the
 scheduler both say so.
 
-### Recently closed (all recorded in PRD v1.4)
+### Recently closed (GAP-7 to GAP-16 recorded in PRD v1.4; the rest since)
 
 - **GAP-7** — integration tests against PostgreSQL (`npm run test:integration`).
 - **GAP-13** — profile photo upload (FR-10.1).
@@ -532,3 +579,11 @@ prominent colours, darkened if needed to pass the readability rules). They only
 fill the two fields — review them, then Save. "Suggest colours from logo" does the
 same on demand. A black, white or grey logo has no colour to pick. The picking is
 `web/src/lib/palette.ts`; `npm test` now runs the web tests as well as the server's.
+
+## Built-in guides
+
+Two guides ship with every build and appear on the Manuals page for any signed-in
+user: **Using the Issue Tracker** and **Adding the reporting widget to your app**.
+They are written in `web/src/content/guides.tsx`, not stored in the database, so
+they exist on production and no Settings screen can remove them. The manuals admins
+add under Settings → User manuals (links) show below them as "More manuals".

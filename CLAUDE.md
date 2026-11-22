@@ -12,7 +12,11 @@ breakdown, triage, in-app and "your queue" panels — every figure scoped by
 `buildIssueWhere`, and overdue counted through `domain/holidays.ts`. Note that
 v1.5 does **not** yet record the module-language work done after v1.4 (the code
 half of GAP-17, Q17's answer, `?preview=1`, the admin language screen); the
-text below is the current state of those. v1.3 added the embedded reporting module (3.12, FR-12) and removed the
+text below is the current state of those. v1.5 also does not mention anything built
+since: the Languages tab in Settings, the built-in guides (see "Built-in guides"), and
+Settings → Branding (name, logo, colours, colours suggested from the logo). Those are
+built and documented here and in the README, but the PRD has not recorded them yet — say
+so rather than treating the PRD as complete, and propose a v1.6 when the owner is ready. v1.3 added the embedded reporting module (3.12, FR-12) and removed the
 Lersha agent sync (3.9); that module **is** built, which closed GAP-16. v1.4
 answers Q15: the module must offer English, Amharic, Afaan Oromo, Tigrinya,
 Somali and Sidamo (FR-12.12). The **mechanism** is built — selection order,
@@ -50,6 +54,7 @@ Business rules belong in `server/src/domain/`, not in route handlers:
   (the `module_languages` table) reach it through an in-memory overlay filled by
   `modules/admin/language-store.ts`, so it stays synchronous and database-free
 - `ethiopic.ts` — the only Gregorian to Ethiopian calendar conversion (Q17)
+- `brand-colors.ts` — the only rule for which brand colours an admin may pick (contrast)
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
 has unit tests beside it; a rule change should start with the test.
@@ -127,8 +132,9 @@ has unit tests beside it; a rule change should start with the test.
 
 ## Testing
 
-Two suites. `npm test` runs the unit tests, which need no database — **keep them
-that way.** They cover the domain rules and are what you run while editing, so
+Two suites. `npm test` runs the unit tests of the server **and** the web app, which need no
+database — **keep them that way.** The web tests (`web/src/**/*.test.ts`, vitest) cover pure
+functions only, such as `lib/palette.ts`; there is no component or browser test setup. They cover the domain rules and are what you run while editing, so
 they must stay fast. A test that needs a database belongs in the other suite.
 
 `npm run test:integration` drives the real app with Supertest against real
