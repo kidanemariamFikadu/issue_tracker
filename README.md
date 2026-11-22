@@ -526,3 +526,9 @@ sidebar for signed-in users; the login page stays unbranded. API:
 Under **Settings → Branding** an admin also picks a primary colour (buttons, the
 active menu item) and a secondary colour (links, highlights). The server refuses a
 colour too pale to read on white. Status and priority colours do not change.
+
+After you upload a logo, Branding offers colours picked from it (the two most
+prominent colours, darkened if needed to pass the readability rules). They only
+fill the two fields — review them, then Save. "Suggest colours from logo" does the
+same on demand. A black, white or grey logo has no colour to pick. The picking is
+`web/src/lib/palette.ts`; `npm test` now runs the web tests as well as the server's.

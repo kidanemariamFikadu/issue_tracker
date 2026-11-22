@@ -8,10 +8,13 @@ import {
   applyBrandColors,
   colorHint,
   deriveBrandVars,
+  logoUrl,
   normaliseHex,
   useBranding,
   type Branding,
 } from '../lib/branding';
+import { readLogoPixels } from '../lib/logo-pixels';
+import { suggestColors } from '../lib/palette';
 import { Alert, Button, Card, Field, inputClass } from './ui';
 import { BrandMark } from '../layout/AppLayout';
 
@@ -84,6 +87,11 @@ export function BrandingPanel() {
   const [colorErrors, setColorErrors] = useState<ColorErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // The file just chosen (kept after upload: it is the same image as the saved logo).
+  const [chosenFile, setChosenFile] = useState<File | null>(null);
+  const [suggestion, setSuggestion] = useState<{ primary: string; secondary: string } | null>(null);
+  const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
 
   const savedPrimary = current?.primaryColor ?? DEFAULT_PRIMARY;
   const savedSecondary = current?.secondaryColor ?? DEFAULT_SECONDARY;
@@ -112,6 +120,36 @@ export function BrandingPanel() {
     });
   }, [primaryHex, secondaryHex, primaryHint, secondaryHint, savedPrimary, savedSecondary]);
   useEffect(() => () => applyBrandColors(saved.current), []);
+
+  /** Work out a suggestion; it only ever offers, never applies or saves. */
+  const suggest = async (source: Blob | string) => {
+    setSuggesting(true);
+    setSuggestion(null);
+    setSuggestNote(null);
+    const pixels = await readLogoPixels(source);
+    const result = pixels ? suggestColors(pixels) : null;
+    setSuggesting(false);
+    if (!pixels) {
+      setSuggestNote('The colours could not be read from this logo. Pick your own instead.');
+    } else if (!result) {
+      setSuggestNote(
+        'This logo has no distinctive colour (it is black, white or grey), so keep the current colours or pick your own.',
+      );
+    } else {
+      setSuggestion(result);
+    }
+  };
+  const logoSource: Blob | string | null =
+    chosenFile ?? (current?.hasLogo ? logoUrl(current.version) : null);
+
+  const useSuggestion = () => {
+    if (!suggestion) return;
+    setPrimaryDraft(suggestion.primary);
+    setSecondaryDraft(suggestion.secondary);
+    setColorErrors({});
+    setStatus(null);
+    setSuggestion(null);
+  };
 
   const discard = () => {
     setDraft(null);
@@ -177,13 +215,21 @@ export function BrandingPanel() {
       form.append('photo', file);
       return api.upload<Branding>('/admin/branding/logo', form);
     },
-    onSuccess: done('Logo updated.'),
+    onSuccess: (next, file) => {
+      done('Logo updated.')(next);
+      void suggest(file);
+    },
     onError: fail('That logo could not be uploaded.'),
   });
 
   const remove = useMutation({
     mutationFn: () => api.delete<Branding>('/admin/branding/logo'),
-    onSuccess: done('Logo removed.'),
+    onSuccess: (next) => {
+      setChosenFile(null);
+      setSuggestion(null);
+      setSuggestNote(null);
+      done('Logo removed.')(next);
+    },
     onError: fail('Could not remove the logo.'),
   });
 
@@ -203,6 +249,40 @@ export function BrandingPanel() {
     <div className="max-w-3xl space-y-5">
       <div aria-live="polite">{status && <Alert tone="success">{status}</Alert>}</div>
       {error && <Alert tone="error">{error}</Alert>}
+      <div aria-live="polite">
+        {suggestion && (
+          <Alert tone="info">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <span className="font-medium">Colours picked from your logo:</span>
+              {[
+                ['Primary', suggestion.primary],
+                ['Secondary', suggestion.secondary],
+              ].map(([label, value]) => (
+                <span key={label} className="inline-flex items-center gap-1.5">
+                  <span
+                    role="img"
+                    aria-label={`${label} colour ${value}`}
+                    className="inline-block h-5 w-5 rounded border border-slate-300"
+                    style={{ backgroundColor: value }}
+                  />
+                  <span>
+                    {label} <span className="font-mono">{value}</span>
+                  </span>
+                </span>
+              ))}
+              <span className="flex gap-2">
+                <Button size="sm" variant="primary" onClick={useSuggestion}>
+                  Use these colours
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => setSuggestion(null)}>
+                  Dismiss
+                </Button>
+              </span>
+            </div>
+          </Alert>
+        )}
+        {suggestNote && <Alert tone="info">{suggestNote}</Alert>}
+      </div>
 
       <Card title="Name and colours">
         <form
@@ -249,6 +329,16 @@ export function BrandingPanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={logoSource === null || suggesting}
+              onClick={() => {
+                if (logoSource !== null) void suggest(logoSource);
+              }}
+            >
+              {suggesting ? 'Reading logo…' : 'Suggest colours from logo'}
+            </Button>
             <Button
               type="submit"
               variant="primary"
@@ -321,6 +411,9 @@ export function BrandingPanel() {
                       return;
                     }
                     setError(null);
+                    setSuggestion(null);
+                    setSuggestNote(null);
+                    setChosenFile(file);
                     upload.mutate(file);
                   }}
                 />

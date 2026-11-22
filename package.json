@@ -12,7 +12,7 @@
     "setup": "npm install && npm run db:up && npm --workspace server run prisma:migrate && npm --workspace server run seed",
     "dev": "concurrently -n api,web -c cyan,magenta \"npm --workspace server run dev\" \"npm --workspace web run dev\"",
     "build": "npm --workspace server run build && npm --workspace web run build",
-    "test": "npm --workspace server run test",
+    "test": "npm --workspace server run test && npm --workspace web run test",
     "lint": "npm --workspace server run typecheck && npm --workspace web run typecheck",
     "seed": "npm --workspace server run seed",
     "totp": "npm --workspace server run totp",
