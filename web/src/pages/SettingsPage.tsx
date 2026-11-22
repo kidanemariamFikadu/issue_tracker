@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import clsx from 'clsx';
@@ -15,6 +16,7 @@ import {
 } from '../components/ui';
 import { Page, PageHeader, Segmented, focusRing, table } from '../components/design';
 import { AppIntegrationPanel } from '../components/AppIntegrationPanel';
+import { LanguagesPanel } from '../components/LanguagesPanel';
 import type {
   AdminUser,
   Application,
@@ -24,18 +26,25 @@ import type {
   UserManual,
 } from '../lib/types';
 
-type Section = 'users' | 'applications' | 'categories' | 'manuals';
+type Section = 'users' | 'applications' | 'categories' | 'manuals' | 'languages';
 
 const SECTIONS: { key: Section; label: string }[] = [
   { key: 'users', label: 'Users' },
   { key: 'applications', label: 'Applications' },
   { key: 'categories', label: 'Categories' },
   { key: 'manuals', label: 'User manuals' },
+  { key: 'languages', label: 'Languages' },
 ];
 
 /** FR-8.1 .. FR-8.4 - administration. */
 export function SettingsPage() {
-  const [section, setSection] = useState<Section>('users');
+  // The section lives in the URL so the Languages editor's ?lang= can sit beside it (FR-4.4).
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('section');
+  const section: Section = SECTIONS.some((item) => item.key === requested)
+    ? (requested as Section)
+    : 'users';
+  const setSection = (next: Section) => setParams({ section: next });
 
   return (
     <Page>
@@ -57,6 +66,7 @@ export function SettingsPage() {
       {section === 'applications' && <ApplicationsSection />}
       {section === 'categories' && <CategoriesSection />}
       {section === 'manuals' && <ManualsSection />}
+      {section === 'languages' && <LanguagesPanel />}
     </Page>
   );
 }

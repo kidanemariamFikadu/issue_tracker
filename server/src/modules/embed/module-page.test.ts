@@ -15,7 +15,7 @@ const page = (overrides: Partial<Parameters<typeof renderModulePage>[0]> = {}) =
     apiBase: '/api/embed',
     language: 'en',
     strings: { en: { reportProblem: 'Report a problem' } },
-    meta: { en: { name: 'English', nativeName: 'English', reviewed: true } },
+    meta: { en: { name: 'English', nativeName: 'English', reviewed: true, rtl: false } },
     ethiopic: {},
     ...overrides,
   });

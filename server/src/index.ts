@@ -2,11 +2,13 @@ import fs from 'node:fs/promises';
 import { createApp } from './app.js';
 import { env } from './env.js';
 import { prisma } from './prisma.js';
+import { refreshLanguageOverlay } from './modules/admin/language-store.js';
 
 async function main() {
   // NFR-3 - the private disk must exist before the first upload.
   await fs.mkdir(env.storageRoot, { recursive: true });
 
+  await refreshLanguageOverlay(); // FR-12.12 - admin translation edits
   const app = createApp();
   const server = app.listen(env.PORT, () => {
     console.log(`Issue Tracker API listening on http://localhost:${env.PORT}`);

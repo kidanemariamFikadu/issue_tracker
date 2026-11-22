@@ -19,14 +19,14 @@ export function renderModulePage(options: {
   language: string;
   /** Every offerable language's strings, English-filled so nothing is blank. */
   strings: Record<string, Record<string, string>>;
-  meta: Record<string, { name: string; nativeName: string; reviewed: boolean }>;
+  meta: Record<string, { name: string; nativeName: string; reviewed: boolean; rtl: boolean }>;
   /** Q17 - month names per language, only where Ethiopian dates are cleared. */
   ethiopic: Record<string, string[]>;
 }): string {
   const { publicKey, apiBase, language, strings, meta, ethiopic } = options;
 
   return `<!doctype html>
-<html lang="${language}">
+<html lang="${language}" dir="${meta[language]?.rtl ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -178,7 +178,7 @@ export function renderModulePage(options: {
     if (!matched || matched === lang) return false;
     lang = matched;
     document.documentElement.lang = lang;
-    document.documentElement.dir = 'ltr';
+    document.documentElement.dir = LANG_META[lang] && LANG_META[lang].rtl ? 'rtl' : 'ltr';
     return true;
   }
 

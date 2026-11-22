@@ -12,12 +12,6 @@ import {
   generateSecretKey,
   normaliseOrigin,
 } from '../../domain/integrations.js';
-import {
-  availableLanguages,
-  isOfferableInProduction,
-  languageWarnings,
-  showsEthiopicDatesInProduction,
-} from '../../domain/languages.js';
 
 /**
  * FR-12.1 - registering an application for the embedded reporting module, and
@@ -320,43 +314,6 @@ externalReportersRouter.get(
     });
 
     res.json({ reporter, issues });
-  }),
-);
-
-/**
- * GET /api/admin/module-languages - FR-12.12.
- *
- * Which languages the module can actually speak, and which are still waiting
- * on a native speaker. An unreviewed draft is not served to users in
- * production, so an admin needs somewhere to see that it is waiting.
- */
-integrationsRouter.get(
-  '/module-languages',
-  requirePermission('settings.manage'),
-  handler(async (_req, res) => {
-    res.json({
-      languages: availableLanguages().map((entry) => ({
-        code: entry.code,
-        name: entry.name,
-        nativeName: entry.nativeName,
-        reviewed: entry.reviewed,
-        strings: Object.keys(entry.strings ?? {}).length,
-        /**
-         * Deliberately not `isOfferable`, which answers for the current
-         * process and so reports every draft as live on a development box.
-         * This is the production answer wherever it is read from.
-         */
-        offeredInProduction: isOfferableInProduction(entry.code),
-        // Q17 - needs the interface text and the month names both reviewed.
-        ethiopicDatesInProduction: showsEthiopicDatesInProduction(entry.code),
-        ethiopicMonths: entry.ethiopicMonths?.length ?? 0,
-        ethiopicMonthsReviewed: entry.ethiopicMonthsReviewed === true,
-        note: entry.note ?? null,
-      })),
-      warnings: languageWarnings(),
-      previewHint:
-        'Add ?lang=<code>&preview=1 to the module URL to review an unreviewed draft, ideally on a phone.',
-    });
   }),
 );
 

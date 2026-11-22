@@ -12,6 +12,12 @@ import {
   isOfferableInProduction,
   showsEthiopicDatesInProduction,
   stringTable,
+  checkTranslation,
+  fileLanguages,
+  isValidLanguageCode,
+  placeholdersOf,
+  setLanguageOverlay,
+  stringsChanged,
 } from './languages.js';
 import { env } from '../env.js';
 
@@ -199,5 +205,54 @@ describe('languageWarnings', () => {
     expect(warnings).toMatch(/translator/i);
     // The machine drafts need a native speaker.
     expect(warnings).toMatch(/native speaker/i);
+  });
+});
+
+describe('admin translation editing (FR-12.12)', () => {
+  const english = { hello: 'Hello', gone: '{name} was removed', size: 'Limit {mb} MB for {name}' };
+
+  it('accepts plain language codes and rejects English and junk', () => {
+    expect(isValidLanguageCode('am')).toBe(true);
+    expect(isValidLanguageCode('sid')).toBe(true);
+    expect(isValidLanguageCode('pt-BR')).toBe(true);
+    expect(isValidLanguageCode('en')).toBe(false);
+    expect(isValidLanguageCode('A')).toBe(false);
+    expect(isValidLanguageCode('../x')).toBe(false);
+  });
+
+  it('lists placeholders once, sorted', () => {
+    expect(placeholdersOf('{name} {mb} {name}')).toEqual(['mb', 'name']);
+    expect(placeholdersOf('none here')).toEqual([]);
+  });
+
+  it('flags unknown keys and altered placeholders, not blanks', () => {
+    const problems = checkTranslation(english, {
+      hello: 'Selam',
+      gone: 'removed', // dropped {name}
+      size: '{mb} MB',  // dropped {name}
+      extra: 'x',
+    });
+    expect(problems.map((p) => p.key).sort()).toEqual(['extra', 'gone', 'size']);
+    expect(checkTranslation(english, { gone: '', hello: '  ' })).toEqual([]);
+    expect(checkTranslation(english, { gone: '{name} ተወግዷል' })).toEqual([]);
+  });
+
+  it('treats blanks as absent when deciding whether text changed', () => {
+    expect(stringsChanged({ a: 'x' }, { a: 'x', b: '' })).toBe(false);
+    expect(stringsChanged({ a: 'x' }, { a: 'y' })).toBe(true);
+    expect(stringsChanged({ a: 'x' }, {})).toBe(true);
+  });
+
+  it('lets an admin overlay replace a file language but never English', () => {
+    setLanguageOverlay({
+      am: { name: 'Amharic', nativeName: 'አማርኛ', reviewed: true, strings: { hello: 'X' } },
+      en: { name: 'Hacked', nativeName: 'Hacked', reviewed: true, strings: {} },
+      xx: { name: 'New', nativeName: 'New', reviewed: false, strings: { hello: 'Y' } },
+    });
+    const langs = loadLanguages().languages;
+    expect(langs.am!.strings.hello).toBe('X');
+    expect(langs.en!.name).not.toBe('Hacked');
+    expect(langs.xx!.name).toBe('New');
+    expect(fileLanguages().xx).toBeUndefined();
   });
 });

@@ -113,24 +113,12 @@ function Brand() {
  * The vertical navigation. One component serves the desktop sidebar and the
  * mobile drawer, so the two can never drift apart.
  */
-function SideNav({ items, canCreate }: { items: NavItem[]; canCreate: boolean }) {
+function SideNav({ items }: { items: NavItem[] }) {
   return (
     <div className="flex h-full flex-col gap-6 p-4">
       <div className="px-2 pt-1">
         <Brand />
       </div>
-
-      {canCreate && (
-        <Link
-          to="/issues/new"
-          className={clsx(
-            'inline-flex items-center justify-center rounded-full bg-[#171717] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#2b2b2b]',
-            focusRing,
-          )}
-        >
-          New issue
-        </Link>
-      )}
 
       <nav aria-label="Main" className="flex flex-col gap-1">
         {items.map((item) => (
@@ -194,7 +182,7 @@ export function AppLayout() {
     >
       {/* The sidebar, from the lg breakpoint up. */}
       <aside className="hidden w-64 shrink-0 border-r border-[#E3E8EB] bg-white lg:sticky lg:top-0 lg:block lg:h-screen">
-        <SideNav items={items} canCreate={can('issue.create')} />
+        <SideNav items={items} />
       </aside>
 
       {/* Below lg the same navigation becomes a slide-over drawer. */}
@@ -211,7 +199,7 @@ export function AppLayout() {
             aria-label="Navigation"
             className="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-[#E3E8EB] bg-white shadow-xl"
           >
-            <SideNav items={items} canCreate={can('issue.create')} />
+            <SideNav items={items} />
           </aside>
         </div>
       )}
@@ -219,8 +207,8 @@ export function AppLayout() {
       <div className="min-w-0 flex-1">
         {/*
           The utility strip. The sidebar owns navigation, so this holds only
-          what belongs to the person rather than the product: notifications
-          and the account menu. No border — the page title below it should be
+          what belongs to the person rather than the product: the New issue
+          action, notifications and the account menu. No border — the page title below it should be
           what the eye lands on, not a bar of chrome.
         */}
         <div className="sticky top-0 z-20 bg-[#F7F8F9]/90 backdrop-blur">
@@ -254,6 +242,19 @@ export function AppLayout() {
             </div>
 
             <div className="ml-auto flex items-center gap-2">
+              {/* Lives here, not in the sidebar, so it stays visible with the menu hidden. */}
+              {can('issue.create') && (
+                <Link
+                  to="/issues/new"
+                  className={clsx(
+                    'inline-flex items-center justify-center rounded-full bg-[#171717] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#2b2b2b]',
+                    focusRing,
+                  )}
+                >
+                  New issue
+                </Link>
+              )}
+
               {/* FR-5.2 - unread count and a popup of recent notifications. */}
               <NotificationBell />
 

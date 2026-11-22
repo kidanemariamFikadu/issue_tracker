@@ -19,6 +19,7 @@ import {
 } from './context.js';
 import { renderModulePage } from './module-page.js';
 import { selectLanguage, stringTable } from '../../domain/languages.js';
+import { ensureFreshLanguages } from '../admin/language-store.js';
 
 /**
  * FR-12.5 .. FR-12.9 - the module API.
@@ -66,6 +67,7 @@ embedRouter.get(
      * phone. Real users never reach it: without the flag, production serves
      * only reviewed languages.
      */
+    await ensureFreshLanguages(); // admin edits to translations (FR-12.12)
     const allowUnreviewed = req.query.preview === '1';
     const language = selectLanguage({
       requested: typeof req.query.lang === 'string' ? req.query.lang : null,

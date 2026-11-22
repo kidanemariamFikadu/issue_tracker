@@ -30,6 +30,8 @@ export type LanguageEntry = {
   ethiopicMonths?: string[];
   /** Reviewed separately from the interface text: see `showsEthiopicDates`. */
   ethiopicMonthsReviewed?: boolean;
+  /** Right-to-left script; the module page sets its direction from this. */
+  rtl?: boolean;
 };
 
 type StringsFile = {
@@ -38,6 +40,14 @@ type StringsFile = {
 };
 
 let cache: StringsFile | null = null;
+let merged: StringsFile | null = null;
+/**
+ * Languages edited or added by an admin (the module_languages table). Held in
+ * memory so every function here stays synchronous and the unit tests need no
+ * database; `language-store.ts` fills it. English is never overlaid: its keys
+ * are the contract the code is written against.
+ */
+let overlay: Record<string, LanguageEntry> = {};
 
 function stringsPath(): string {
   // Resolved from the server workspace; the file belongs with the documents a
@@ -45,7 +55,7 @@ function stringsPath(): string {
   return path.resolve(process.cwd(), '..', 'docs', 'translations', 'module-strings-draft.json');
 }
 
-export function loadLanguages(): StringsFile {
+function loadFile(): StringsFile {
   if (cache) return cache;
   try {
     cache = JSON.parse(fs.readFileSync(stringsPath(), 'utf8')) as StringsFile;
@@ -57,8 +67,32 @@ export function loadLanguages(): StringsFile {
   return cache;
 }
 
+/** The file's languages with the admin's edits laid over them. */
+export function loadLanguages(): StringsFile {
+  if (merged) return merged;
+  const file = loadFile();
+  const languages = { ...file.languages };
+  for (const [code, entry] of Object.entries(overlay)) {
+    if (code !== SOURCE_LANGUAGE) languages[code] = entry;
+  }
+  merged = { ...file, languages };
+  return merged;
+}
+
+/** The languages the JSON file defines, ignoring admin edits. */
+export function fileLanguages(): Record<string, LanguageEntry> {
+  return loadFile().languages;
+}
+
+export function setLanguageOverlay(entries: Record<string, LanguageEntry>): void {
+  overlay = entries;
+  merged = null;
+}
+
 export function resetLanguageCache(): void {
   cache = null;
+  merged = null;
+  overlay = {};
 }
 
 /** Every language the file defines, in a stable order with English first. */
@@ -214,7 +248,7 @@ export function showsEthiopicDates(code: string, allowUnreviewed: boolean): bool
  */
 export function stringTable(allowUnreviewed: boolean): {
   strings: Record<string, Record<string, string>>;
-  meta: Record<string, { name: string; nativeName: string; reviewed: boolean }>;
+  meta: Record<string, { name: string; nativeName: string; reviewed: boolean; rtl: boolean }>;
   /** Q17 - month names only for languages actually showing Ethiopian dates. */
   ethiopic: Record<string, string[]>;
 } {
@@ -222,7 +256,7 @@ export function stringTable(allowUnreviewed: boolean): {
   const english = file.languages[SOURCE_LANGUAGE]?.strings ?? {};
 
   const strings: Record<string, Record<string, string>> = { [SOURCE_LANGUAGE]: english };
-  const meta: Record<string, { name: string; nativeName: string; reviewed: boolean }> = {};
+  const meta: Record<string, { name: string; nativeName: string; reviewed: boolean; rtl: boolean }> = {};
   const ethiopic: Record<string, string[]> = {};
 
   for (const [code, entry] of Object.entries(file.languages)) {
@@ -230,6 +264,7 @@ export function stringTable(allowUnreviewed: boolean): {
       name: entry.name,
       nativeName: entry.nativeName,
       reviewed: entry.reviewed === true,
+      rtl: entry.rtl === true,
     };
     if (code === SOURCE_LANGUAGE) continue;
     if (!isOfferable(code, allowUnreviewed)) continue;
@@ -275,4 +310,78 @@ export function languageWarnings(): string[] {
   }
 
   return warnings;
+}
+
+/* ---------------------------------------------------------------------------
+ * Admin editing of translations (FR-12.12).
+ *
+ * The rules for what an edit may contain live here so the route stays thin and
+ * the unit tests need no database.
+ * ------------------------------------------------------------------------- */
+
+/** `am`, `om`, `sid`, or a regional form such as `pt-BR`. English is taken. */
+const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+
+export function isValidLanguageCode(code: string): boolean {
+  return LANGUAGE_CODE.test(code) && code !== SOURCE_LANGUAGE;
+}
+
+/** The `{name}`-style placeholders in a string, sorted, duplicates kept once. */
+export function placeholdersOf(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)) found.add(match[1]!);
+  return [...found].sort();
+}
+
+export type TranslationProblem = { key: string; message: string };
+
+/**
+ * Checks a set of translated strings against the English source. A key English
+ * does not have would never be shown; a missing or altered placeholder would
+ * print `{name}` at a farmer or drop the file name from an error. Empty text is
+ * not a problem — it means "fall back to English".
+ */
+export function checkTranslation(
+  english: Record<string, string>,
+  strings: Record<string, string>,
+): TranslationProblem[] {
+  const problems: TranslationProblem[] = [];
+  for (const [key, text] of Object.entries(strings)) {
+    if (!(key in english)) {
+      problems.push({ key, message: 'This text does not exist in the module.' });
+      continue;
+    }
+    if (text.trim() === '') continue;
+    const want = placeholdersOf(english[key] ?? "").join(',');
+    const have = placeholdersOf(text).join(',');
+    if (want !== have) {
+      const wanted = placeholdersOf(english[key] ?? "").map((p) => `{${p}}`).join(' ') || 'none';
+      problems.push({
+        key,
+        message: `Keep the placeholders exactly as in English (${wanted}).`,
+      });
+    }
+  }
+  return problems;
+}
+
+/** Strings with blank entries removed, so a cleared box falls back to English. */
+export function cleanStrings(strings: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, text] of Object.entries(strings)) {
+    if (text.trim() !== '') out[key] = text;
+  }
+  return out;
+}
+
+/** True when two string tables differ in any translated text. */
+export function stringsChanged(
+  before: Record<string, string>,
+  after: Record<string, string>,
+): boolean {
+  const a = cleanStrings(before);
+  const b = cleanStrings(after);
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) if (a[key] !== b[key]) return true;
+  return false;
 }
