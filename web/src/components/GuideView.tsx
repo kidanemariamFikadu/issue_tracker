@@ -514,27 +514,30 @@ function renderBlock(block: GuideBlock, i: number, guide: Guide, headingId?: str
 }
 
 /** Renders a guide's blocks. No markdown: a fixed set of block types only. */
-export function GuideView({ guide }: { guide: Guide }) {
+export function GuideView({ guide, chapter }: { guide: Guide; chapter?: number }) {
   const ids = headingIds(guide.blocks);
   let headingIndex = 0;
+  let chapterAt = 0;
 
   return (
     <div className="min-w-0 space-y-4 text-[15px] leading-relaxed text-slate-700">
-      {guide.blocks.map((block, i) =>
-        renderBlock(block, i, guide, block.type === 'heading' ? ids[headingIndex++]?.id : undefined),
-      )}
-      <p className="pt-4">
-        <a
-          href="#top"
-          onClick={(e) => {
-            e.preventDefault();
-            window.scrollTo({ top: 0 });
-          }}
-          className={clsx('rounded text-sm font-medium text-primary underline', focusRing)}
-        >
-          Back to top
-        </a>
-      </p>
+      {guide.blocks.map((block, i) => {
+        // Blocks before the first heading (the introduction) belong to the first chapter.
+        if (block.type === 'heading') chapterAt = headingIndex;
+        const rendered = renderBlock(
+          block,
+          i,
+          guide,
+          block.type === 'heading' ? ids[headingIndex++]?.id : undefined,
+        );
+        // On screen only the chapter being read shows; printing shows them all.
+        const shown = chapter === undefined || chapter === chapterAt;
+        return (
+          <div key={i} className={shown ? undefined : 'hidden print:block'}>
+            {rendered}
+          </div>
+        );
+      })}
     </div>
   );
 }

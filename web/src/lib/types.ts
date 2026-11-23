@@ -114,6 +114,8 @@ export type IssueListItem = {
   assignee: NamedRef | null;
   resolver: NamedRef | null;
   _count: { comments: number; attachments: number };
+  /** Where the viewer may move this issue now (a hint; the server re-checks). */
+  availableTransitions: IssueStatus[];
 };
 
 export type Issue = IssueListItem & {
@@ -130,8 +132,6 @@ export type Issue = IssueListItem & {
   attachments: Attachment[];
   isFollowing: boolean;
   isCreator: boolean;
-  /** FR-2.5 - what this viewer may do next, from the server's lifecycle. */
-  availableTransitions: IssueStatus[];
   reopenWindowDays: number;
   /** FR-8.5 - set when an admin is looking at a deleted issue. */
   isDeleted?: boolean;

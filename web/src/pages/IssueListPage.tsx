@@ -25,7 +25,18 @@ import type {
 } from '../lib/types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
 import { BulkTriageBar } from '../components/BulkTriageBar';
-import { Page, PageHeader, Panel, Pill, fieldLabel, focusRing, table } from '../components/design';
+import {
+  Page,
+  PageHeader,
+  Panel,
+  Pill,
+  Segmented,
+  fieldLabel,
+  focusRing,
+  table,
+} from '../components/design';
+import { IssueBoard } from '../components/IssueBoard';
+import { viewOf } from '../lib/board';
 
 type SortKey = 'issueNumber' | 'issue' | 'status' | 'priority' | 'createdAt' | 'updatedAt';
 
@@ -92,6 +103,20 @@ export function IssueListPage() {
   });
 
   const showingDeleted = get('deleted') === 'true';
+  /** The board is the default; ?view=table keeps the table (URL param, so it can be shared). Deleted issues stay in the table, which can restore them. */
+  const view = showingDeleted ? 'table' : viewOf(params.get('view'));
+  /** What every board column shares: the filters, not the sort, page size or status. */
+  const boardFilters = query({
+    search: get('search'),
+    applicationId: get('applicationId'),
+    categoryId: get('categoryId'),
+    priority: get('priority'),
+    assignedTo: get('assignedTo'),
+    source: get('source'),
+    externalReporterId: get('externalReporterId'),
+    mine: get('mine'),
+    assignedToMe: get('assignedToMe'),
+  });
 
   const issues = useQuery({
     queryKey: ['issues', requestQuery],
@@ -169,6 +194,17 @@ export function IssueListPage() {
         }
         actions={
           <>
+            {!showingDeleted && (
+              <Segmented
+                label="View"
+                value={view}
+                options={[
+                  { value: 'table', label: 'Table' },
+                  { value: 'board', label: 'Board' },
+                ]}
+                onChange={(next) => update({ view: next === 'table' ? 'table' : null })}
+              />
+            )}
             {/* FR-4.5 - admins export the current filtered result set. */}
             {can('issue.export') && (
               <a
@@ -219,7 +255,11 @@ export function IssueListPage() {
         {activeFilters > 0 && (
           <button
             type="button"
-            onClick={() => setParams(new URLSearchParams(), { replace: true })}
+            onClick={() =>
+              setParams(view === 'table' && !showingDeleted ? new URLSearchParams({ view: 'table' }) : new URLSearchParams(), {
+                replace: true,
+              })
+            }
             className={clsx(
               'rounded-full px-3.5 py-2 text-sm text-slate-500 transition hover:bg-slate-100 hover:text-slate-900',
               focusRing,
@@ -330,6 +370,9 @@ export function IssueListPage() {
       </Panel>
 
       {/* The list itself. */}
+      {view === 'board' ? (
+        <IssueBoard filters={boardFilters} statusFilter={get('status')} />
+      ) : (
       <Panel>
         {issues.isLoading ? (
           <Spinner label="Loading issues" />
@@ -501,9 +544,10 @@ export function IssueListPage() {
           </>
         )}
       </Panel>
+      )}
 
       {/* FR-2.9 - appears only once something is ticked. */}
-      {canBulk && selected.length > 0 && (
+      {view === 'table' && canBulk && selected.length > 0 && (
         <BulkTriageBar
           selected={selected}
           onClear={() => setSelected([])}

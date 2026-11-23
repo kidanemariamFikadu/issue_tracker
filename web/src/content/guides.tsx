@@ -297,6 +297,7 @@ const usingTracker: Guide = {
 
     h('The issue list'),
     p('Search, filters, sort order and page number are all kept in the web address. That means you can bookmark a view or share its link with a colleague and they will see the same list.'),
+    p('The issue list opens as a board with one column per status; the Table / Board switch at the top changes to the table, which shows the same issues. Drag a card to another column to change its status. Only columns you are allowed to move that issue to will accept it, and closing an Open or In Progress issue asks for a reason. Search and filters apply to both views; the board is not available while viewing deleted issues.'),
     bullets(
       'Use the "mine" shortcut to see only your issues.',
       'Administrators can export the list to CSV.',

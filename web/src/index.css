@@ -23,6 +23,37 @@
       sans-serif;
   }
 
+  /* Printing a built-in guide: plain page, no menus, tables and figures kept whole. */
+  @media print {
+    @page {
+      margin: 16mm 16mm 20mm;
+      /* Page numbers. Chrome and Edge draw these; Firefox and Safari ignore them
+         and keep the browser's own header and footer option instead. */
+      @bottom-center {
+        content: 'Page ' counter(page) ' of ' counter(pages);
+        font-size: 9pt;
+        color: #64748b;
+      }
+    }
+    body {
+      background: #fff;
+    }
+    article table,
+    article pre,
+    article figure,
+    article h2,
+    article h3 {
+      break-inside: avoid;
+    }
+    article h2,
+    article h3 {
+      break-after: avoid;
+    }
+    article a {
+      text-decoration: underline;
+    }
+  }
+
   /* NFR-4 - the app is usable at mobile widths; tables scroll rather than squash. */
   .table-scroll {
     @apply -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0;

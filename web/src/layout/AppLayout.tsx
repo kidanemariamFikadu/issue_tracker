@@ -344,13 +344,13 @@ export function AppLayout() {
       style={{ fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif" }}
     >
       {/* The sidebar, from the lg breakpoint up. */}
-      <aside className="hidden w-64 shrink-0 border-r border-[#E3E8EB] bg-white lg:sticky lg:top-0 lg:block lg:h-screen">
+      <aside className="hidden w-64 shrink-0 border-r border-[#E3E8EB] bg-white lg:sticky lg:top-0 lg:block lg:h-screen print:hidden">
         <SideNav items={items} />
       </aside>
 
       {/* Below lg the same navigation becomes a slide-over drawer. */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div className="fixed inset-0 z-40 lg:hidden print:hidden">
           <div
             className="absolute inset-0 bg-[#171717]/40"
             onClick={() => setDrawerOpen(false)}
@@ -374,7 +374,7 @@ export function AppLayout() {
           action, notifications and the account menu. No border — the page title below it should be
           what the eye lands on, not a bar of chrome.
         */}
-        <div className="sticky top-0 z-20 bg-[#F7F8F9]/90 backdrop-blur">
+        <div className="sticky top-0 z-20 bg-[#F7F8F9]/90 backdrop-blur print:hidden">
           <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4">
             <div className="flex items-center gap-2 lg:hidden">
               <button

@@ -715,3 +715,16 @@ never fails the run: it is undrafted on purpose). The same rule runs in `npm tes
 (`languages.coverage.test.ts`), so a new module string without drafts in Amharic, Afaan Oromo,
 Tigrinya and Somali fails the build. Drafts are machine-written and stay unreviewed until a native
 speaker marks them reviewed in Settings → Languages.
+
+### Adding demo history
+
+```bash
+npm --workspace server run seed:history                      # issues from 2025-01-01 to now
+npm --workspace server run seed:history -- --from 2025-06-01 --force
+```
+
+`seed` wipes and rebuilds the demo data; `seed:history` only **adds** issues (with the status,
+priority and assignee events and staff replies the dashboard trend and the response-time, reopen and
+backlog reports are rebuilt from). Run `seed` first so there are applications and users. It refuses
+production, and refuses to run twice unless you pass `--force`. Issue numbers follow the existing ones,
+so older dates carry higher numbers.

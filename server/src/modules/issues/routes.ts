@@ -71,7 +71,21 @@ issuesRouter.get(
     ]);
 
     // FR-12.11 - strip reporter contact details for anyone who may not see them.
-    res.json(paginated(data.map((issue) => shapeIssue(issue, user.role)), total, query.page, query.perPage));
+    // The board view needs to know where a card may be dropped. This is a hint
+    // for the UI only; PATCH /:id/status re-checks every move (FR-2.5).
+    const withMoves = data.map((issue) => ({
+      ...shapeIssue(issue, user.role),
+      availableTransitions: availableTransitions({
+        from: issue.status,
+        actor: { kind: 'user', role: user.role, userId: user.id },
+        issue: {
+          createdById: issue.creator?.id ?? null,
+          externalReporterId: issue.externalReporter?.id ?? null,
+          resolvedAt: issue.resolvedAt,
+        },
+      }),
+    }));
+    res.json(paginated(withMoves, total, query.page, query.perPage));
   }),
 );
 

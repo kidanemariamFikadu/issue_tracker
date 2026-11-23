@@ -12,6 +12,7 @@
     "prisma:deploy": "dotenv -e ../.env -- prisma migrate deploy",
     "prisma:studio": "dotenv -e ../.env -- prisma studio",
     "seed": "tsx prisma/seed.ts",
+    "seed:history": "tsx prisma/seed-history.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "schedule": "tsx src/commands/scheduler.ts",
