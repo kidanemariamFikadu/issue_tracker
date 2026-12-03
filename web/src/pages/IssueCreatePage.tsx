@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, query } from '../lib/api';
 import { Alert, Button, Card, Field, StatusBadge, inputClass } from '../components/ui';
 import { Page, PageHeader } from '../components/design';
 import { AttachmentPicker } from '../components/AttachmentPicker';
+import { useIncidentPrefill } from '../components/incidents/useIncidentPrefill';
 import type { Application, Category, Issue, IssueStatus } from '../lib/types';
 
 type Similar = {
@@ -46,6 +47,15 @@ export function IssueCreatePage() {
     staleTime: 300_000,
   });
 
+  // FR-13.11 - "Create issue from incident": prefilled, and linked once filed.
+  const [params] = useSearchParams();
+  const fromIncident = useIncidentPrefill(params.get('fromIncident'), (values) => {
+    setTitle(values.title);
+    setDescription(values.description);
+    setExpectedActual(values.expectedActual);
+    setApplicationId(values.applicationId);
+  });
+
   // FR-1.6 - up to 5 open issues with a similar title for the same application,
   // looked up as the reporter types rather than only on submit.
   const [debouncedTitle, setDebouncedTitle] = useState('');
@@ -82,7 +92,8 @@ export function IssueCreatePage() {
       const issue = await api.upload<Issue>('/issues', form);
       await queryClient.invalidateQueries({ queryKey: ['issues'] });
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      navigate(`/issues/${issue.id}`, { replace: true });
+      const notice = await fromIncident.link(issue);
+      navigate(`/issues/${issue.id}`, { replace: true, state: notice ? { notice } : null });
     } catch (caught) {
       if (caught instanceof ApiError) {
         setError(caught.message);
@@ -107,6 +118,7 @@ export function IssueCreatePage() {
 
       <div className="max-w-3xl space-y-5">
         {error && <Alert tone="error">{error}</Alert>}
+        {fromIncident.banner}
 
         <form onSubmit={(event) => void submit(event)} className="space-y-5">
           <Card>

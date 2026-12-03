@@ -2,7 +2,8 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.6.docx`](docs/PRD-v1.6.docx) (v1.1 to v1.5 are kept beside it).
+[`docs/PRD-v1.7.docx`](docs/PRD-v1.7.docx) (v1.1 to v1.6 are kept beside it). The
+incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through
 an embedded module that needs no tracker account (FR-12). The tracker-side half
@@ -90,9 +91,11 @@ server/                 Express API
   prisma/seed.ts        demo data
   src/domain/           the rules (see the table below)
   src/modules/          one folder per area: admin, attachments, auth, catalog,
-                        comments, dashboard, embed, issues, notifications, reports
+                        comments, dashboard, embed, incidents, issues, notifications,
+                        reports
   src/middleware/       auth, error handling, upload
-  src/commands/         console commands, the scheduler and the job bodies (jobs.ts)
+  src/commands/         console commands, the scheduler and the job bodies
+                        (jobs.ts, incident-jobs.ts)
   src/test/             integration-test helpers and factories
   storage/              the private upload disk (never served statically)
 web/                    React single-page app
@@ -102,7 +105,7 @@ web/                    React single-page app
   src/layout/           the app shell, sidebar and notification bell
   src/lib/              API client, types, branding and theme, logo colour picker
   src/auth/             session and permission context
-docs/                   the PRD (current: v1.6) and translations/ (module drafts)
+docs/                   the PRD (current: v1.7) and translations/ (module drafts)
 ```
 
 The rules that the whole system depends on live in `server/src/domain/` rather
@@ -123,6 +126,12 @@ be unit-tested without a database:
 | `languages.ts` | FR-12.12 — module language selection and the review gate |
 | `ethiopic.ts` | Q17 — the Gregorian to Ethiopian calendar conversion |
 | `brand-colors.ts` | Branding — which colours an admin may pick (contrast against white) |
+| `incident-lifecycle.ts` | FR-13.6 — the incident status transitions |
+| `incident-visibility.ts` | FR-13.8, NFR-10 — who may see an incident and which parts of it |
+| `incident-rules.ts` | FR-13.18, FR-13.20, FR-13.16 — response targets, the 72-hour duty, retention periods |
+| `incident-notifications.ts` | FR-13.14, FR-13.19 — in-app and email fan-out for incidents |
+| `incident-mail.ts` | FR-13.19 — the only text an incident email may carry |
+| `incident-number.ts` | FR-13.4 — the atomic `INC-00000` counter |
 
 ## Scripts
 
@@ -164,6 +173,9 @@ API never skips a night:
 | Job | When | Requirement |
 |---|---|---|
 | Send and retry outbound webhooks | every minute | FR-12.10 |
+| Send and retry incident email | every minute (a failure is retried after 15 minutes, for about 24 hours) | FR-13.19 |
+| Remind of external reporting deadlines and overdue follow-up actions | every 15 minutes | FR-13.13, FR-13.20 |
+| Remove people's details from incidents after 2 years, security and field records after 7 | 02:45 daily | FR-13.16, FR-13.17 |
 | Close issues resolved 14+ days ago | hourly | FR-2.5 |
 | Delete attachments on issues closed 2+ years | 02:30 daily | NFR-7 |
 | Prune expired sessions and invite links | 03:30 daily | housekeeping |
@@ -205,10 +217,10 @@ Other things worth knowing:
 
 ### Invite and reset links
 
-The PRD rules out email (1.3, Q5), so there is no mail channel. Creating an
+The only email the tracker sends is for SEV1 and SEV2 incidents (FR-13.19). Creating an
 invite or a password reset returns the link to the administrator in the response,
 and they pass it on themselves. The link is a one-time token, hashed at rest, and
-expires in 72 hours. If you later add SMTP, that is the one place to change.
+expires in 72 hours.
 
 ## API
 
@@ -528,6 +540,9 @@ Copy `.env.example` to `.env`. The server reads these (`server/src/env.ts`):
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | — | Used by `docker-compose.yml` |
 | `TRUST_PROXY_HOPS` | `1` | Reverse proxies in front of the API (`0` if reached directly). The rate limits key on the client address, so set it to the real number: too high lets a caller forge `X-Forwarded-For` |
 | `VITE_API_URL` | `/api` | Where the web app finds the API (build time) |
+| `SMTP_HOST` / `SMTP_FROM` | — | Mail server and sender for incident email (FR-13.19). Without both, nothing is sent and the queued messages say so |
+| `SMTP_PORT` | `587` | 465 uses TLS from the start; any other port requires STARTTLS |
+| `SMTP_USER` / `SMTP_PASSWORD` | — | Mail sign-in. Production refuses a placeholder password |
 
 The session row and cookie last one day (a constant in the auth module, not a
 setting). `JWT_TTL` is the lifetime of the token inside the cookie: the code default
@@ -537,6 +552,12 @@ is 12h but `.env.example` sets 24h, so a token can end before the session does. 
 ## Still to do
 
 Tracked against the PRD rather than pretending it is all finished.
+
+- **Incidents (3.13)** are built but have not been checked in a browser, and no
+  message has been sent through a real mail server. Q23 (who a serious security
+  incident is reported to) is open.
+- **GAP-20 — first-response targets for issues (FR-7.4a)** are agreed and not built
+  (Q24: which hours count as working hours).
 
 - **GAP-17 — module languages: the code is done, the review is not.** The
   mechanism is built and tested (FR-12.12): selection in the PRD's order, tag
@@ -569,6 +590,23 @@ scheduler both say so.
 - **GAP-8** — bulk triage (FR-2.9) and admin delete/restore (FR-8.5), below.
 - **GAP-14** — `GET /users/lookup` is narrowed for reporters (FR-4.2, Q11).
 - **GAP-15** — Ethiopian public holidays in the triage SLA (FR-7.3, Q12).
+
+## Incidents
+
+Service, security and field or safety incidents (PRD 3.13) have their own numbers
+(`INC-00001`), severity, lifecycle and timeline, and can be linked to issues. Any
+signed-in user can report one. Service incidents are visible to developers, admins,
+the reporter and users of an affected application; security and field or safety
+incidents only to the reporter, the lead, named participants and admins. To anyone
+else they do not exist.
+
+SEV1 and SEV2 incidents send email, and security ones must be reported outside the
+organization within 72 hours of being noticed. Both need the scheduler running, and
+email needs the `SMTP_*` variables. An email carries only the number, class,
+severity, status and a link.
+
+After pulling this change run `npm install` (adds `nodemailer`) and
+`npm --workspace server run prisma:deploy`.
 
 ## Branding
 

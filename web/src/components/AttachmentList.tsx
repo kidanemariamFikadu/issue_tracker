@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { downloadUrl } from '../lib/api';
+import { downloadUrl, type AttachmentScope } from '../lib/api';
 import { kindOf } from '../lib/attachment-kind';
 import type { Attachment } from '../lib/types';
 import { AttachmentAction } from './AttachmentAction';
@@ -17,7 +17,7 @@ export function AttachmentList({
   scope = 'issue',
 }: {
   attachments: Attachment[];
-  scope?: 'issue' | 'comment';
+  scope?: AttachmentScope;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);

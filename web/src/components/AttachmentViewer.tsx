@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { downloadUrl, viewUrl } from '../lib/api';
+import { downloadUrl, viewUrl, type AttachmentScope as Scope } from '../lib/api';
 import { capText, kindOf } from '../lib/attachment-kind';
 import type { Attachment } from '../lib/types';
 import { focusRing } from './design';
@@ -11,8 +11,6 @@ const TEXT_CAP = 1024 * 1024;
 const btn =
   'inline-flex items-center justify-center rounded-full border border-white/25 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-40 ' +
   focusRing;
-
-type Scope = 'issue' | 'comment';
 
 /**
  * An accessible modal for looking at an attachment. `items` are the non-purged

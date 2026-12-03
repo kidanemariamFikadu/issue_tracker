@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNow } from 'date-fns';
 import { ApiError, api } from '../lib/api';
@@ -16,6 +16,7 @@ import { Page, Panel, focusRing } from '../components/design';
 import { AttachmentList } from '../components/AttachmentList';
 import { CommentThread } from '../components/CommentThread';
 import { IssueHistory } from '../components/IssueHistory';
+import { LinkedIncidentsPanel } from '../components/incidents/LinkedIncidentsPanel';
 import { TriagePanel } from '../components/TriagePanel';
 import type { Issue, IssueStatus } from '../lib/types';
 import { STATUS_LABELS } from '../lib/types';
@@ -26,6 +27,8 @@ export function IssueDetailPage() {
   const { can, session } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  /** Set when an issue filed from an incident could not be linked back to it (FR-13.11). */
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
   const [actionError, setActionError] = useState<string | null>(null);
 
   const issueQuery = useQuery({
@@ -135,6 +138,7 @@ export function IssueDetailPage() {
       </div>
 
       {actionError && <Alert tone="error">{actionError}</Alert>}
+      {notice && <Alert tone="warning">{notice}</Alert>}
 
       {/* FR-8.5 - a deleted issue is still readable by an admin, clearly marked. */}
       {issue.isDeleted && (
@@ -351,6 +355,9 @@ export function IssueDetailPage() {
           {(can('issue.triage') || can('issue.assign')) && !issue.isDeleted && (
             <TriagePanel issue={issue} onError={setActionError} />
           )}
+
+          {/* FR-13.11 - only the incidents this viewer can see; nothing otherwise. */}
+          <LinkedIncidentsPanel issueId={issue.id} />
 
           {/* FR-8.5 - deletion is an admin action, and reversible. */}
           {can('issue.delete') && !issue.isDeleted && (

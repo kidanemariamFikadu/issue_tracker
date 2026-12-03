@@ -190,7 +190,8 @@ function looksBinary(buffer: Buffer): boolean {
  */
 export async function storeFile(
   file: { originalname: string; mimetype: string; buffer: Buffer },
-  scope: 'issues' | 'comments' | 'avatars' | 'branding',
+  /** 'incidents' - FR-13.2 / NFR-10: stored like issue files, served behind the incident rule. */
+  scope: 'issues' | 'comments' | 'avatars' | 'branding' | 'incidents',
 ): Promise<StoredFile> {
   const { mimeType } = await validateUpload(file);
   const ext = path.extname(file.originalname).toLowerCase();

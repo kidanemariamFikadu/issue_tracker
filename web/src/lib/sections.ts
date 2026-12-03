@@ -9,7 +9,14 @@ export type SectionDef<K extends string = string> = {
   description: string;
 };
 
-export type ReportSection = 'general' | 'user' | 'triage' | 'response' | 'reopens' | 'backlog';
+export type ReportSection =
+  | 'general'
+  | 'user'
+  | 'triage'
+  | 'response'
+  | 'reopens'
+  | 'backlog'
+  | 'incidents';
 export const REPORT_SECTIONS: SectionDef<ReportSection>[] = [
   {
     key: 'general',
@@ -41,6 +48,12 @@ export const REPORT_SECTIONS: SectionDef<ReportSection>[] = [
     label: 'Backlog trend',
     description: 'How many issues were open at the end of each day or month, and what moved them.',
   },
+  {
+    key: 'incidents',
+    label: 'Incidents',
+    description:
+      'Incidents by class, type and severity, response times, follow-up actions and external reporting.',
+  },
 ];
 
 export type SettingsSection =
@@ -48,6 +61,7 @@ export type SettingsSection =
   | 'applications'
   | 'categories'
   | 'manuals'
+  | 'incident-types'
   | 'languages'
   | 'branding';
 export const SETTINGS_SECTIONS: SectionDef<SettingsSection>[] = [
@@ -59,6 +73,11 @@ export const SETTINGS_SECTIONS: SectionDef<SettingsSection>[] = [
   },
   { key: 'categories', label: 'Categories', description: 'The triage taxonomy for issues.' },
   { key: 'manuals', label: 'User manuals', description: 'The guides people read inside the tracker.' },
+  {
+    key: 'incident-types',
+    label: 'Incident types',
+    description: 'The types people choose from within each incident class. The three classes are fixed.',
+  },
   {
     key: 'languages',
     label: 'Languages',

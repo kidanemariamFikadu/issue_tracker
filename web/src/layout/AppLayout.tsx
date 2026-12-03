@@ -30,7 +30,7 @@ type NavItem = {
   children?: SectionDef[];
 };
 
-/** One shared stroke style, so the five icons read as a set. */
+/** One shared stroke style, so the icons read as a set. */
 function Icon({ children }: { children: ReactNode }) {
   return (
     <svg
@@ -69,6 +69,16 @@ const NAV: NavItem[] = [
       <Icon>
         <circle cx="12" cy="12" r="9" />
         <circle cx="12" cy="12" r="2" fill="currentColor" />
+      </Icon>
+    ),
+  },
+  {
+    to: '/incidents',
+    label: 'Incidents',
+    icon: (
+      <Icon>
+        <path d="M12 3.5 21 19.5H3L12 3.5z" />
+        <path d="M12 10v4M12 17h.01" />
       </Icon>
     ),
   },

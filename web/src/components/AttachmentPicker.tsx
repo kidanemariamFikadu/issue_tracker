@@ -50,12 +50,15 @@ export function AttachmentPicker({
   onChange,
   existingCount = 0,
   label = 'Attachments',
+  holder = 'an issue',
 }: {
   files: File[];
   onChange: (files: File[]) => void;
-  /** Files already on the issue, which count towards the limit of 10. */
+  /** Files already on the record, which count towards the limit of 10. */
   existingCount?: number;
   label?: string;
+  /** What holds the files, for the message when it is full. */
+  holder?: string;
 }) {
   const [rejected, setRejected] = useState<string[]>([]);
 
@@ -99,7 +102,7 @@ export function AttachmentPicker({
         continue; // already picked
       }
       if (accepted.length >= room) {
-        problems.push(`${file.name}: an issue can hold at most ${MAX_FILES} files.`);
+        problems.push(`${file.name}: ${holder} can hold at most ${MAX_FILES} files.`);
         continue;
       }
       accepted.push(file);

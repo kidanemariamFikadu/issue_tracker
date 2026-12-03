@@ -1,3 +1,5 @@
+import type { IncidentClass, IncidentSeverity, IncidentStatus } from './incident-api-types';
+
 export type Role = 'user' | 'dev' | 'admin';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export type Priority = 'not_set' | 'low' | 'medium' | 'high';
@@ -27,7 +29,11 @@ export type Permission =
   | 'application.manage'
   | 'category.manage'
   | 'manual.manage'
-  | 'agent.manage';
+  | 'agent.manage'
+  | 'incident.report'
+  | 'incident.manage'
+  | 'incident.export'
+  | 'incident.types';
 
 export type CurrentUser = {
   id: string;
@@ -183,6 +189,25 @@ export type Notification = {
     duplicateOf?: string;
   };
 };
+
+/** FR-13.14 - an incident notification carries no title or description (NFR-10). */
+export type IncidentNotification = {
+  id: string;
+  type: `incident.${string}`;
+  readAt: string | null;
+  createdAt: string;
+  data: {
+    incidentId: string;
+    incidentNumber: string;
+    incidentClass: IncidentClass;
+    severity: IncidentSeverity;
+    status: IncidentStatus;
+    actorName: string;
+  };
+};
+
+/** What the notification endpoints return: issue events and incident events. */
+export type AnyNotification = Notification | IncidentNotification;
 
 export type Paginated<T> = {
   data: T[];

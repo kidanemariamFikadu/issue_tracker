@@ -83,7 +83,7 @@ export const api = {
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  delete: <T>(path: string, body?: unknown) => request<T>(path, { method: 'DELETE', body }),
   upload: <T>(path: string, formData: FormData, method: 'POST' | 'PATCH' = 'POST') =>
     request<T>(path, { method, formData }),
 };
@@ -103,13 +103,23 @@ export function query(params: Record<string, unknown>): string {
 export const attachmentUrl = (id: string) => `${BASE}/attachments/${id}`;
 export const commentAttachmentUrl = (id: string) => `${BASE}/attachments/comments/${id}`;
 
-type AttachmentScope = 'issue' | 'comment';
+/** FR-13.2 / NFR-10 - incident files, behind the incident visibility rule. */
+export const incidentAttachmentUrl = (id: string) => `${BASE}/attachments/incidents/${id}`;
+
+export type AttachmentScope = 'issue' | 'comment' | 'incident';
+const SCOPE_URL: Record<AttachmentScope, (id: string) => string> = {
+  issue: attachmentUrl,
+  comment: commentAttachmentUrl,
+  incident: incidentAttachmentUrl,
+};
 /** Download = the plain URL (PDF and text then force a download). */
-export const downloadUrl = (id: string, scope: AttachmentScope = 'issue') =>
-  scope === 'issue' ? attachmentUrl(id) : commentAttachmentUrl(id);
+export const downloadUrl = (id: string, scope: AttachmentScope = 'issue') => SCOPE_URL[scope](id);
 /** View = inline; PDF and text need ?view=1, images and video ignore it. */
 export const viewUrl = (id: string, scope: AttachmentScope = 'issue') =>
   `${downloadUrl(id, scope)}?view=1`;
+
+/** A link the browser follows itself, such as a CSV export. */
+export const apiHref = (path: string) => `${BASE}${path}`;
 
 /** FR-10.1 - a user's profile photo, served from the private disk (NFR-3). */
 export const photoUrl = (userId: string) => `${BASE}/auth/users/${userId}/photo`;

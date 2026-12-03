@@ -34,6 +34,14 @@ export const PERMISSIONS = {
   'category.manage': ['admin'],
   'manual.manage': ['admin'],
   'agent.manage': ['admin'],
+
+  /** FR-13.2 - any signed-in, active user can report an incident. */
+  'incident.report': ['user', 'dev', 'admin'],
+  /** FR-13.7, FR-13.17 - participants, class, deletion, external report, access log. */
+  'incident.manage': ['admin'],
+  'incident.export': ['admin'],
+  /** FR-13.1 - incident types. */
+  'incident.types': ['admin'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

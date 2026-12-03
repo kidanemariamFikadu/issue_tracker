@@ -22,6 +22,9 @@ import { languagesRouter } from './modules/admin/languages.js';
 import { brandingRouter } from './modules/admin/branding.js';
 import { catalogRouter } from './modules/catalog/routes.js';
 import { embedRouter } from './modules/embed/routes.js';
+import { incidentsRouter } from './modules/incidents/routes.js';
+import { incidentReportRouter } from './modules/incidents/report.js';
+import { incidentTypesRouter } from './modules/incidents/types.js';
 
 export function createApp() {
   const app = express();
@@ -64,6 +67,10 @@ export function createApp() {
   guarded.use('/attachments', attachmentsRouter);
   guarded.use('/notifications', notificationsRouter);
   guarded.use('/dashboard', dashboardRouter);
+  // FR-13 - incidents. Staff accounts only: the embed module above never reaches them.
+  guarded.use('/incidents', incidentsRouter);
+  guarded.use('/reports/incidents', incidentReportRouter);
+  guarded.use('/admin/incident-types', incidentTypesRouter);
   guarded.use('/reports', reportsRouter);
   guarded.use('/admin', adminRouter);
   guarded.use('/admin', integrationsRouter); // FR-12.1 app registration

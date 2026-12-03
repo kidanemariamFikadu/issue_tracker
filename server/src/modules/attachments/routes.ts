@@ -6,6 +6,7 @@ import { notFound } from '../../lib/errors.js';
 import { currentUser } from '../../middleware/auth.js';
 import { canViewIssue, commentVisibilityFilter } from '../../domain/visibility.js';
 import { fileHeaders, resolveStoredPath } from '../../domain/uploads.js';
+import { canViewIncident, isRestricted } from '../../domain/incident-visibility.js';
 
 export const attachmentsRouter = Router();
 
@@ -65,6 +66,46 @@ attachmentsRouter.get(
       throw notFound('That file does not exist.');
     }
     send(res, req.query.view === '1', attachment);
+  }),
+);
+
+/**
+ * NFR-10 / FR-13.17 - incident files, behind the incident visibility rule. To
+ * anyone outside it the file does not exist; a read of a restricted incident's
+ * file is recorded in its access log.
+ */
+attachmentsRouter.get(
+  '/incidents/:id',
+  handler(async (req, res) => {
+    const user = currentUser(req);
+    const id = req.params.id!;
+    const attachment = /^[0-9a-f-]{36}$/i.test(id)
+      ? await prisma.incidentAttachment.findUnique({
+          where: { id },
+          select: {
+            path: true,
+            originalName: true,
+            mimeType: true,
+            incidentId: true,
+            incident: { select: { number: true, class: true } },
+          },
+        })
+      : null;
+    if (!attachment || !(await canViewIncident(user, attachment.incidentId))) {
+      throw notFound('That file does not exist.');
+    }
+    if (isRestricted(attachment.incident.class)) {
+      await prisma.incidentAccessLog.create({
+        data: {
+          incidentId: attachment.incidentId,
+          incidentNumber: attachment.incident.number,
+          userId: user.id,
+          action: 'attachment_read',
+        },
+      });
+    }
+    // Incident files are kept with the record (FR-13.17) and never purged on their own.
+    send(res, req.query.view === '1', { ...attachment, purgedAt: null });
   }),
 );
 

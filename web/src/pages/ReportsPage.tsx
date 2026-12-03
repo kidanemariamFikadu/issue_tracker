@@ -24,7 +24,9 @@ import {
 import { C, Page, PageHeader, Panel, card, table } from '../components/design';
 import { ReportFilters } from '../components/ReportFilters';
 import { useReportFilters, type ReportFiltersState } from '../lib/report-filters';
-import { REPORT_SECTIONS, type ReportSection } from '../lib/sections';
+import { REPORT_SECTIONS, type SectionDef } from '../lib/sections';
+import type { ReportKind } from '../lib/report-range';
+import { IncidentReport } from './IncidentReport';
 import { BacklogTrendReport, ReopenRateReport, ResponseTimeReport } from './FlowReports';
 import type { IssueStatus, Priority } from '../lib/types';
 
@@ -107,10 +109,25 @@ function QueryError({ error }: { error: unknown }) {
 export function ReportsPage() {
   const { report } = useParams();
   const section = REPORT_SECTIONS.find((item) => item.key === report);
-  const kind: ReportSection = section?.key ?? 'general';
+  if (!section) return <Navigate to="/reports/general" replace />;
+
+  // FR-13.15 - the incident report has its own period and filters, not the issue ones.
+  if (section.key === 'incidents') {
+    return (
+      <Page>
+        <PageHeader title={section.label} subtitle={section.description} />
+        <IncidentReport />
+      </Page>
+    );
+  }
+
+  return <IssueReport section={section as SectionDef<ReportKind>} />;
+}
+
+function IssueReport({ section }: { section: SectionDef<ReportKind> }) {
+  const kind = section.key;
   // Every filter lives in the URL so a view can be shared (FR-4.4).
   const filters = useReportFilters(kind);
-  if (!section) return <Navigate to="/reports/general" replace />;
 
   return (
     <Page>

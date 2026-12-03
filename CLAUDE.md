@@ -5,8 +5,13 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.6.docx` is the specification (v1.1 to v1.5 are kept as previous
-versions). v1.6 adds the response-time, reopen and backlog reports (3.7, FR-7.4–FR-7.7)
+`docs/PRD-v1.7.docx` is the specification (v1.1 to v1.6 are kept as previous
+versions). v1.7 specifies the incident reporting module (3.13, FR-13, NFR-10) for
+service, security and field/safety incidents, which **is built** (closes GAP-19; see "Incidents"
+below). Q18–Q22 are answered (email for SEV1/SEV2, 7-year records, 72-hour external
+reporting for serious security incidents, first-response targets by priority, GAP-20);
+Q23 (who is told) and Q24 (working hours) are open —
+and records the issue board view (FR-4.6) and guide chapters and printing (FR-8.7). v1.6 adds the response-time, reopen and backlog reports (3.7, FR-7.4–FR-7.7)
 and records the admin Languages tab, the built-in guides and Settings → Branding
 (FR-8.6–FR-8.8). v1.5 specified the redesigned dashboard (3.6, FR-6.1–FR-6.7): a
 Week/Month/Year period and application filter kept in the URL, trend,
@@ -23,7 +28,7 @@ marked `reviewed: false`, and Sidamo is empty. A language stays English in
 production until a native speaker checks it and sets `reviewed: true`; append
 `?lang=<code>&preview=1` to the module URL to review one on a phone. Never fill
 Sidamo with machine output. Q17 is answered: Amharic and Tigrinya show Ethiopian dates, behind a second
-review of the month names (`ethiopicMonthsReviewed`). Still open: Q13, Q16.
+review of the month names (`ethiopicMonthsReviewed`). Still open: Q13 (app not yet named), Q16, Q23, Q24.
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update
@@ -51,6 +56,11 @@ Business rules belong in `server/src/domain/`, not in route handlers:
   `modules/admin/language-store.ts`, so it stays synchronous and database-free
 - `ethiopic.ts` — the only Gregorian to Ethiopian calendar conversion (Q17)
 - `brand-colors.ts` — the only rule for which brand colours an admin may pick (contrast)
+- `incident-lifecycle.ts` — the only place that decides an incident status change (FR-13.6)
+- `incident-visibility.ts` — the only definition of who sees an incident and which parts (NFR-10)
+- `incident-rules.ts` — response targets, the 72-hour external duty, retention periods
+- `incident-notifications.ts` — the only incident fan-out, in-app and email
+- `incident-mail.ts` — the only text an incident email may carry
 
 If you find yourself re-deriving one of these in a route, import it instead. Each
 has unit tests beside it; a rule change should start with the test.
@@ -111,6 +121,19 @@ has unit tests beside it; a rule change should start with the test.
 - **An external reporter's email and phone are for developers and admins only**
   (FR-12.11). Issues leave the API through `shapeIssue`, which strips them;
   route them through it rather than selecting the fields by hand.
+
+## Incidents (FR-13)
+
+- **A restricted incident does not exist** for anyone outside it: filter every query, count,
+  report, export and attachment through `incidentVisibilityFilter`, and answer **404**.
+- Names and phone numbers of people involved live only in `incident_people` (lead and admins).
+  Never copy them into `details`, a timeline entry, a notification or an email.
+- The timeline is append-only. A close must write a `status` event with `toValue = 'closed'`;
+  the retention job relies on it.
+- Tell people only through `notifyIncident` and `queueIncidentEmail`. Email carries the number,
+  class, severity, status and a sign-in link, nothing else, over an encrypted connection.
+- Incidents never appear in the embedded module or a webhook, and their text is not logged.
+- The access log has no foreign keys on purpose: it outlives a removed record.
 
 ## Conventions
 

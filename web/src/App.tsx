@@ -27,6 +27,20 @@ const ReportsPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
+/* FR-13 - the incident screens are loaded only by someone who opens them (NFR-4). */
+const IncidentListPage = lazy(() =>
+  import('./pages/IncidentListPage').then((m) => ({ default: m.IncidentListPage })),
+);
+const IncidentCreatePage = lazy(() =>
+  import('./pages/IncidentCreatePage').then((m) => ({ default: m.IncidentCreatePage })),
+);
+const IncidentDetailPage = lazy(() =>
+  import('./pages/IncidentDetailPage').then((m) => ({ default: m.IncidentDetailPage })),
+);
+
+const incidentPage = (page: React.ReactNode) => (
+  <Suspense fallback={<Spinner label="Loading incidents" />}>{page}</Suspense>
+);
 
 export function App() {
   const { session, loading } = useAuth();
@@ -66,6 +80,9 @@ export function App() {
         <Route path="/issues" element={<IssueListPage />} />
         <Route path="/issues/new" element={<IssueCreatePage />} />
         <Route path="/issues/:id" element={<IssueDetailPage />} />
+        <Route path="/incidents" element={incidentPage(<IncidentListPage />)} />
+        <Route path="/incidents/new" element={incidentPage(<IncidentCreatePage />)} />
+        <Route path="/incidents/:id" element={incidentPage(<IncidentDetailPage />)} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/manuals" element={<ManualsPage />} />
         <Route path="/manuals/:slug" element={<GuidePage />} />

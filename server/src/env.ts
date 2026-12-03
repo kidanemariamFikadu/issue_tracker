@@ -19,6 +19,9 @@ for (const candidate of [
   }
 }
 
+/** A variable left empty in `.env` is the same as one left out. */
+const optionalText = z.preprocess((v) => (v === '' ? undefined : v), z.string().optional());
+
 const schema = z.object({
   // Production unless said otherwise: forgetting to set it must fail safe (stricter
   // secrets, no error details), not fail open.
@@ -45,6 +48,19 @@ const schema = z.object({
    * is reached directly.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+  /**
+   * FR-13.19 - the mail server for SEV1 and SEV2 incident email. All optional:
+   * without a host and a sender nothing is sent, and the queued messages say so.
+   * Port 465 is TLS from the start; any other port must upgrade with STARTTLS.
+   */
+  SMTP_HOST: optionalText,
+  SMTP_PORT: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().positive().max(65535).default(587),
+  ),
+  SMTP_USER: optionalText,
+  SMTP_PASSWORD: optionalText,
+  SMTP_FROM: optionalText,
 });
 
 const parsed = schema.safeParse(process.env);

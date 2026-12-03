@@ -5,7 +5,8 @@ import { formatDistanceToNow } from 'date-fns';
 import clsx from 'clsx';
 import { api } from '../lib/api';
 import { C, card, focusRing } from '../components/design';
-import type { Notification } from '../lib/types';
+import type { AnyNotification } from '../lib/types';
+import { describeIncident, incidentSummary, isIncidentNotification } from '../lib/incidents';
 
 /** FR-5.2 - the header shows an unread count and a popup of recent notifications. */
 export function NotificationBell() {
@@ -16,7 +17,7 @@ export function NotificationBell() {
   const { data } = useQuery({
     queryKey: ['notifications', 'summary'],
     queryFn: () =>
-      api.get<{ unreadCount: number; recent: Notification[] }>('/notifications/summary'),
+      api.get<{ unreadCount: number; recent: AnyNotification[] }>('/notifications/summary'),
     refetchInterval: 60_000,
   });
 
@@ -32,10 +33,10 @@ export function NotificationBell() {
 
   const unread = data?.unreadCount ?? 0;
 
-  const openNotification = (notification: Notification) => {
+  const openNotification = (notification: AnyNotification) => {
     setOpen(false);
     if (!notification.readAt) markRead.mutate(notification.id);
-    navigate(`/issues/${notification.data.issueId}`);
+    navigate(notificationPath(notification));
   };
 
   return (
@@ -101,12 +102,14 @@ export function NotificationBell() {
                   >
                     <p className="text-sm text-slate-800">
                       <span className="font-mono text-xs font-semibold" style={{ color: C.indigo }}>
-                        {notification.data.issueNumber}
+                        {notificationNumber(notification)}
                       </span>{' '}
                       {describe(notification)}
                     </p>
                     <p className="mt-0.5 truncate text-xs text-slate-500">
-                      {notification.data.title}
+                      {isIncidentNotification(notification)
+                        ? incidentSummary(notification)
+                        : notification.data.title}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-400">
                       {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
@@ -133,8 +136,20 @@ export function NotificationBell() {
   );
 }
 
-/** One sentence per event type from FR-5.1. */
-export function describe(notification: Notification): string {
+/** Where a notification leads, and the number it is known by. */
+export const notificationPath = (notification: AnyNotification) =>
+  isIncidentNotification(notification)
+    ? `/incidents/${notification.data.incidentId}`
+    : `/issues/${notification.data.issueId}`;
+
+export const notificationNumber = (notification: AnyNotification) =>
+  isIncidentNotification(notification)
+    ? notification.data.incidentNumber
+    : notification.data.issueNumber;
+
+/** One sentence per event type from FR-5.1, and FR-13.14 for incidents. */
+export function describe(notification: AnyNotification): string {
+  if (isIncidentNotification(notification)) return describeIncident(notification);
   const who = notification.data.actorName;
   switch (notification.type) {
     case 'issue.created':

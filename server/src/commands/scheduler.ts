@@ -2,6 +2,8 @@ import cron from 'node-cron';
 import { env } from '../env.js';
 import { prisma } from '../prisma.js';
 import { autoCloseResolvedIssues, purgeExpiredAttachments, pruneExpiredSessions } from './jobs.js';
+import { deliverIncidentEmails, incidentDeadlines, incidentRetention } from './incident-jobs.js';
+import { createMailer } from '../lib/mailer.js';
 import { deliverDueWebhooks } from '../domain/webhooks.js';
 import { holidayWarnings, resetHolidayCache } from '../domain/holidays.js';
 
@@ -30,6 +32,21 @@ async function run(name: string, task: () => Promise<unknown>) {
 
 // FR-12.10 / NFR-8 - send and retry outbound webhooks, every minute.
 cron.schedule('* * * * *', () => void run('webhooks', () => deliverDueWebhooks()));
+
+// FR-13.19 - send and retry incident email, every minute.
+const mailer = createMailer();
+if (!mailer) {
+  console.warn(
+    `[${new Date().toISOString()}] incident-email: mail is not configured (SMTP_HOST and SMTP_FROM); nothing will be sent.`,
+  );
+}
+cron.schedule('* * * * *', () => void run('incident-email', () => deliverIncidentEmails(mailer)));
+
+// FR-13.20 external reporting reminders and FR-13.13 overdue actions, every 15 minutes.
+cron.schedule('*/15 * * * *', () => void run('incident-deadlines', () => incidentDeadlines()));
+
+// FR-13.16 / FR-13.17 - incident retention, 02:45.
+cron.schedule('45 2 * * *', () => void run('incident-retention', () => incidentRetention()));
 
 // FR-2.5 - close Resolved issues 14 days after resolution. Hourly, so the
 // 14-day window ends close to when it actually expires.
@@ -61,7 +78,8 @@ cron.schedule('0 4 * * *', checkHolidayConfig);
 checkHolidayConfig();
 
 console.log(
-  'Scheduler started. Jobs: webhooks, auto-close, attachment-retention, prune-sessions, holiday-config.',
+  'Scheduler started. Jobs: webhooks, incident-email, incident-deadlines, incident-retention, ' +
+    'auto-close, attachment-retention, prune-sessions, holiday-config.',
 );
 
 const shutdown = async () => {

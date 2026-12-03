@@ -6,8 +6,9 @@ import clsx from 'clsx';
 import { api, query } from '../lib/api';
 import { Button, EmptyState, Spinner } from '../components/ui';
 import { C, Page, PageHeader, Panel, Pill, focusRing } from '../components/design';
-import { describe } from '../layout/NotificationBell';
-import type { Notification, Paginated } from '../lib/types';
+import { describe, notificationNumber, notificationPath } from '../layout/NotificationBell';
+import { incidentSummary, isIncidentNotification } from '../lib/incidents';
+import type { AnyNotification, Paginated } from '../lib/types';
 
 /** FR-5.2 - the dedicated page listing the full notification history. */
 export function NotificationsPage() {
@@ -18,7 +19,7 @@ export function NotificationsPage() {
   const notifications = useQuery({
     queryKey: ['notifications', 'list', page, unreadOnly],
     queryFn: () =>
-      api.get<Paginated<Notification> & { unreadCount: number }>(
+      api.get<Paginated<AnyNotification> & { unreadCount: number }>(
         `/notifications${query({ page, perPage: 20, unread: unreadOnly })}`,
       ),
   });
@@ -73,7 +74,8 @@ export function NotificationsPage() {
           <Spinner label="Loading notifications" />
         ) : items.length === 0 ? (
           <EmptyState title={unreadOnly ? 'Nothing unread' : 'No notifications yet'}>
-            You will hear about issues you report, are assigned, or follow.
+            You will hear about issues you report, are assigned, or follow, and incidents you are
+            involved in.
           </EmptyState>
         ) : (
           <>
@@ -89,7 +91,7 @@ export function NotificationsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm text-slate-800">
                       <Link
-                        to={`/issues/${notification.data.issueId}`}
+                        to={notificationPath(notification)}
                         className={clsx(
                           'rounded font-mono text-xs font-semibold hover:underline',
                           focusRing,
@@ -99,18 +101,23 @@ export function NotificationsPage() {
                           if (!notification.readAt) markRead.mutate(notification.id);
                         }}
                       >
-                        {notification.data.issueNumber}
+                        {notificationNumber(notification)}
                       </Link>{' '}
                       {describe(notification)}
                     </p>
-                    <p className="mt-0.5 text-sm text-slate-600">{notification.data.title}</p>
-                    {notification.data.excerpt && (
+                    <p className="mt-0.5 text-sm text-slate-600">
+                      {isIncidentNotification(notification)
+                        ? incidentSummary(notification)
+                        : notification.data.title}
+                    </p>
+                    {!isIncidentNotification(notification) && notification.data.excerpt && (
                       <p className="mt-1 border-l-2 border-[#E3E8EB] pl-2 text-xs italic text-slate-500">
                         {notification.data.excerpt}
                       </p>
                     )}
                     <p className="mt-1 text-xs text-slate-400">
-                      {notification.data.application} ·{' '}
+                      {!isIncidentNotification(notification) &&
+                        `${notification.data.application} · `}
                       <time
                         dateTime={notification.createdAt}
                         title={format(new Date(notification.createdAt), 'PPpp')}

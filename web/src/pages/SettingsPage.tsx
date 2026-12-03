@@ -19,6 +19,7 @@ import { Page, PageHeader, focusRing, table } from '../components/design';
 import { AppIntegrationPanel } from '../components/AppIntegrationPanel';
 import { BrandingPanel } from '../components/BrandingPanel';
 import { LanguagesPanel } from '../components/LanguagesPanel';
+import { IncidentTypesPanel } from '../components/incidents/IncidentTypesPanel';
 import type {
   AdminUser,
   Application,
@@ -42,6 +43,7 @@ export function SettingsPage() {
       {current.key === 'applications' && <ApplicationsSection />}
       {current.key === 'categories' && <CategoriesSection />}
       {current.key === 'manuals' && <ManualsSection />}
+      {current.key === 'incident-types' && <IncidentTypesPanel />}
       {current.key === 'languages' && <LanguagesPanel />}
       {current.key === 'branding' && <BrandingPanel />}
     </Page>

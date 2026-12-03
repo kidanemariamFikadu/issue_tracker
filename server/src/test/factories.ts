@@ -1,5 +1,6 @@
 import argon2 from 'argon2';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import supertest from 'supertest';
 import type { Application, Category, IssueStatus, Priority, Role, User } from '@prisma/client';
 import { createApp } from '../app.js';
@@ -8,9 +9,39 @@ import { formatIssueNumber } from '../domain/issue-number.js';
 import { encryptSecret, generatePublicKey, generateSecretKey } from '../domain/integrations.js';
 import { hashToken, signSessionToken, AUTH_COOKIE } from '../middleware/auth.js';
 
-/** One app instance for the whole suite; it holds no per-request state. */
+/** One app instance per test file; it holds no per-request state. */
 export const app = createApp();
-export const api = () => supertest(app);
+
+/**
+ * One listening server and one kept-alive connection pool per test file.
+ *
+ * `supertest(app)` on its own opens a new server and a new TCP connection for
+ * every request, thousands in a full run. Node 24.15.0 on Windows now and then
+ * kills the whole process inside that connect (libuv `uv__tcp_connect` fails its
+ * stack cookie check, exit code 0xC0000409), which vitest can only report as
+ * "Worker exited unexpectedly". A plain `http.get` loop with no project code
+ * crashes the same way, so it is not something the app does. Reusing connections
+ * means a handful of connects per file instead of hundreds; it makes the crash
+ * far less likely rather than impossible.
+ */
+const server = app.listen(0);
+// Never close an idle connection under the client's feet: a slow step between
+// two requests would otherwise race the default 5 second timeout.
+server.keepAliveTimeout = 0;
+server.unref();
+const connections = new http.Agent({ keepAlive: true });
+
+export function api() {
+  const request = supertest(server);
+  return {
+    get: (path: string) => request.get(path).agent(connections),
+    post: (path: string) => request.post(path).agent(connections),
+    patch: (path: string) => request.patch(path).agent(connections),
+    put: (path: string) => request.put(path).agent(connections),
+    delete: (path: string) => request.delete(path).agent(connections),
+    options: (path: string) => request.options(path).agent(connections),
+  };
+}
 
 export const TEST_PASSWORD = 'IntegrationPass123';
 
