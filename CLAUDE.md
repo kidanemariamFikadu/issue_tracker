@@ -5,13 +5,19 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.7.docx` is the specification (v1.1 to v1.6 are kept as previous
-versions). v1.7 specifies the incident reporting module (3.13, FR-13, NFR-10) for
+`docs/PRD-v1.8.docx` is the specification (v1.1 to v1.7 are kept as previous
+versions). v1.8 records the answers to Q23 and Q24 and adds rules **not built yet**:
+Saturday as a working day for every response target, first-response working hours
+(Mon–Fri 08:30–17:30 less 12:30–13:30, Sat 08:30–12:30, East Africa Time; Not set takes the
+medium target) (GAP-20); and, for incidents, rejected ones out of report figures, people's
+details expiring on rejected and stale records, and external reporting recorded per audience
+(national cyber security authority, affected partners, affected individuals) (GAP-21).
+v1.7 specifies the incident reporting module (3.13, FR-13, NFR-10) for
 service, security and field/safety incidents, which **is built** (closes GAP-19; see "Incidents"
 below). Q18–Q22 are answered (email for SEV1/SEV2, 7-year records, 72-hour external
 reporting for serious security incidents, first-response targets by priority, GAP-20);
-Q23 (who is told) and Q24 (working hours) are open —
-and records the issue board view (FR-4.6) and guide chapters and printing (FR-8.7). v1.6 adds the response-time, reopen and backlog reports (3.7, FR-7.4–FR-7.7)
+Q23 (who is told) and Q24 (working hours) are answered in v1.8. v1.7
+also records the issue board view (FR-4.6) and guide chapters and printing (FR-8.7). v1.6 adds the response-time, reopen and backlog reports (3.7, FR-7.4–FR-7.7)
 and records the admin Languages tab, the built-in guides and Settings → Branding
 (FR-8.6–FR-8.8). v1.5 specified the redesigned dashboard (3.6, FR-6.1–FR-6.7): a
 Week/Month/Year period and application filter kept in the URL, trend,
@@ -28,7 +34,7 @@ marked `reviewed: false`, and Sidamo is empty. A language stays English in
 production until a native speaker checks it and sets `reviewed: true`; append
 `?lang=<code>&preview=1` to the module URL to review one on a phone. Never fill
 Sidamo with machine output. Q17 is answered: Amharic and Tigrinya show Ethiopian dates, behind a second
-review of the month names (`ethiopicMonthsReviewed`). Still open: Q13 (app not yet named), Q16, Q23, Q24.
+review of the month names (`ethiopicMonthsReviewed`). Still open: Q13 (the agent-facing app, not yet named), Q16 (no review date yet).
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update

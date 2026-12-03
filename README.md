@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.7.docx`](docs/PRD-v1.7.docx) (v1.1 to v1.6 are kept beside it). The
+[`docs/PRD-v1.8.docx`](docs/PRD-v1.8.docx) (v1.1 to v1.7 are kept beside it). The
 incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through
@@ -105,7 +105,7 @@ web/                    React single-page app
   src/layout/           the app shell, sidebar and notification bell
   src/lib/              API client, types, branding and theme, logo colour picker
   src/auth/             session and permission context
-docs/                   the PRD (current: v1.7) and translations/ (module drafts)
+docs/                   the PRD (current: v1.8) and translations/ (module drafts)
 ```
 
 The rules that the whole system depends on live in `server/src/domain/` rather
@@ -554,10 +554,12 @@ is 12h but `.env.example` sets 24h, so a token can end before the session does. 
 Tracked against the PRD rather than pretending it is all finished.
 
 - **Incidents (3.13)** are built but have not been checked in a browser, and no
-  message has been sent through a real mail server. Q23 (who a serious security
-  incident is reported to) is open.
-- **GAP-20 — first-response targets for issues (FR-7.4a)** are agreed and not built
-  (Q24: which hours count as working hours).
+  message has been sent through a real mail server.
+- **GAP-21 — incident rules agreed in v1.8** are not built: rejected incidents out
+  of report figures, people's details expiring on rejected and stale incidents, and
+  external reporting recorded per audience (FR-13.15, FR-13.16, FR-13.20).
+- **GAP-20 — first-response targets for issues (FR-7.4a)** and Saturday as a
+  working day (FR-7.3) are agreed and not built.
 
 - **GAP-17 — module languages: the code is done, the review is not.** The
   mechanism is built and tested (FR-12.12): selection in the PRD's order, tag
