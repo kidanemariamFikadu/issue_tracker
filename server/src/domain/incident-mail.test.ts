@@ -21,8 +21,11 @@ const secrets = {
   lead: { name: 'SECRET-LEAD' },
   people: [{ name: 'SECRET-PERSON', contact: 'SECRET-PHONE' }],
   attachments: [{ originalName: 'SECRET-FILE.png' }],
-  externalRecipient: 'SECRET-RECIPIENT',
-  externalReference: 'SECRET-REFERENCE',
+  // FR-13.20 - per-audience records and the audiences still outstanding.
+  externalNotices: [
+    { audience: 'SECRET-AUDIENCE', recipient: 'SECRET-RECIPIENT', reference: 'SECRET-REFERENCE', noneReason: 'SECRET-REASON' },
+  ],
+  outstandingAudiences: ['SECRET-OUTSTANDING'],
 };
 
 const KINDS = ['reported', 'raised', 'status', 'lead', 'external_reminder', 'external_overdue'];

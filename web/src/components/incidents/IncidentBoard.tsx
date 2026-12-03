@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { api } from '../../lib/api';
 import type { IncidentListItem, IncidentStatus } from '../../lib/incident-api-types';
-import { CLASS_LABELS, STATUS_LABELS, boardColumns, boardQuery, type ListState } from '../../lib/incidents';
+import { CLASS_LABELS, STATUS_LABELS, boardColumns, boardQuery, externalFlag, type ListState } from '../../lib/incidents';
 import type { Paginated } from '../../lib/types';
 import { EmptyState, Spinner } from '../ui';
 import { focusRing } from '../design';
@@ -105,9 +105,11 @@ function Card({ incident }: { incident: IncidentListItem }) {
       <p className="mt-1 text-xs text-slate-500">
         {CLASS_LABELS[incident.class]} · {incident.lead?.name ?? 'No lead'}
       </p>
-      {incident.external.state === 'overdue' && (
+      {externalFlag(incident.external) && (
         <p className="mt-2">
-          <Flag tone="bad">External report overdue</Flag>
+          <Flag tone={incident.external.state === 'overdue' ? 'bad' : 'warn'}>
+            {externalFlag(incident.external)}
+          </Flag>
         </p>
       )}
     </article>

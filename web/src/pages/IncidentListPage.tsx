@@ -12,6 +12,7 @@ import type {
 import {
   CLASSES,
   CLASS_LABELS,
+  externalFlag,
   PAGE_SIZES,
   SEVERITIES,
   SEVERITY_LABELS,
@@ -269,9 +270,11 @@ export function IncidentListPage() {
                           {CLASS_LABELS[incident.class]} · {incident.type.name}
                           {incident.region ? ` · ${incident.region}` : ''}
                         </span>
-                        {incident.external.state === 'overdue' && (
+                        {externalFlag(incident.external) && (
                           <span className="mt-1 block">
-                            <Flag tone="bad">External report overdue</Flag>
+                            <Flag tone={incident.external.state === 'overdue' ? 'bad' : 'warn'}>
+                              {externalFlag(incident.external)}
+                            </Flag>
                           </span>
                         )}
                       </td>

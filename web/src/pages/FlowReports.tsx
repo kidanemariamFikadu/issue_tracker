@@ -34,6 +34,12 @@ type Timing = {
   p90Hours: number | null;
 };
 type WithinDay = { within: number; late: number; pct: number | null };
+/** FR-7.4a - `pending` is unanswered and still inside the target, so in no share. */
+type WithinTarget = WithinDay & { pending: number };
+type ResponseTarget = { unit: 'working_hours' | 'working_days'; value: number };
+
+const targetText = ({ unit, value }: ResponseTarget) =>
+  `${value} working ${unit === 'working_hours' ? 'hour' : 'day'}${value === 1 ? '' : 's'}`;
 
 /** Under 1 h -> minutes, under 48 h -> hours, else days and hours. */
 export function formatDuration(hours: number | null | undefined): string {
@@ -111,6 +117,9 @@ type ResponseGroup = {
   assignment: Timing;
   response: Timing;
   withinOneWorkingDay: WithinDay;
+  withinTarget: WithinTarget;
+  /** On the rows by priority only. */
+  target?: ResponseTarget;
 };
 
 type ResponseReport = {
@@ -119,6 +128,7 @@ type ResponseReport = {
   assignment: Timing;
   response: Timing;
   withinOneWorkingDay: WithinDay;
+  withinTarget: WithinTarget;
   byPriority: ResponseGroup[];
   byApplication: ResponseGroup[];
 };
@@ -145,13 +155,14 @@ function ResponseBody({ data }: { data: ResponseReport }) {
   const p90 = (t: Timing) =>
     t.p90Hours == null ? undefined : `9 in 10 within ${formatDuration(t.p90Hours)}`;
   const within = data.withinOneWorkingDay;
+  const target = data.withinTarget;
 
   const priorityLabel = (row: ResponseGroup) =>
     PRIORITY_LABELS[(row.priority ?? 'not_set') as Priority] ?? row.priority ?? 'Not set';
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Stat
           label="Median time to first assignment"
           value={formatDuration(data.assignment.medianHours)}
@@ -163,7 +174,12 @@ function ResponseBody({ data }: { data: ResponseReport }) {
           hint={p90(data.response)}
         />
         <Stat
-          label="Answered within one working day"
+          label="Answered within target"
+          value={pctText(target.pct)}
+          hint={`${target.within} within, ${target.late} late, ${target.pending} pending`}
+        />
+        <Stat
+          label="Answered before the next working day"
           value={pctText(within.pct)}
           hint={`${within.within} within, ${within.late} late`}
         />
@@ -177,7 +193,12 @@ function ResponseBody({ data }: { data: ResponseReport }) {
       <Note>
         {rangeText(data.range)} · {data.issues} {data.issues === 1 ? 'issue' : 'issues'}. A first
         response is the first staff comment the reporter can read; internal notes do not count.
-        Weekends and public holidays are not working days, the same rule as the triage report.
+        Targets go by the issue&rsquo;s current priority: High 4 working hours, Medium and Not set 1
+        working day, Low 3 working days. A target in days runs to the end of that many working days
+        after the day of filing. Working hours are Monday to Friday 08:30&ndash;17:30 less
+        12:30&ndash;13:30, and Saturday 08:30&ndash;12:30, East Africa Time. Sundays and public
+        holidays are not working days. An unanswered issue still inside its target is pending and
+        left out of the share.
       </Note>
 
       <Panel title="By priority">
@@ -187,6 +208,7 @@ function ResponseBody({ data }: { data: ResponseReport }) {
           rows={data.byPriority.map((row) => ({
             key: row.priority ?? 'not_set',
             name: priorityLabel(row),
+            detail: row.target && `Target: ${targetText(row.target)}`,
             row,
           }))}
         />
@@ -213,14 +235,14 @@ function ResponseTable({
 }: {
   caption: string;
   firstColumn: string;
-  rows: { key: string; name: string; row: ResponseGroup }[];
+  rows: { key: string; name: string; detail?: string; row: ResponseGroup }[];
 }) {
   if (rows.length === 0) return <EmptyState title="Nothing to show" />;
   const num = 'py-3 pr-3 text-right tabular-nums text-slate-700';
   const head = `${table.headCell} text-right`;
   return (
     <div className={`${table.wrap} relative`}>
-      <table className="w-full min-w-[44rem] text-sm">
+      <table className="w-full min-w-[52rem] text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className={table.head}>
@@ -240,7 +262,10 @@ function ResponseTable({
               Response P90
             </th>
             <th scope="col" className={head}>
-              Within 1 working day
+              Within target
+            </th>
+            <th scope="col" className={head}>
+              Before next working day
             </th>
             <th scope="col" className={head}>
               Waiting
@@ -248,15 +273,22 @@ function ResponseTable({
           </tr>
         </thead>
         <tbody className={table.body}>
-          {rows.map(({ key, name, row }) => (
+          {rows.map(({ key, name, detail, row }) => (
             <tr key={key} className={table.row}>
               <th scope="row" className="py-3 pr-3 text-left font-medium text-slate-900">
                 {name}
+                {detail && <span className="block text-xs font-normal text-slate-500">{detail}</span>}
               </th>
               <td className={num}>{row.issues}</td>
               <td className={num}>{formatDuration(row.assignment.medianHours)}</td>
               <td className={num}>{formatDuration(row.response.medianHours)}</td>
               <td className={num}>{formatDuration(row.response.p90Hours)}</td>
+              <td className={num}>
+                {pctText(row.withinTarget.pct)}
+                {row.withinTarget.pending > 0 && (
+                  <span className="block text-xs text-slate-500">{row.withinTarget.pending} pending</span>
+                )}
+              </td>
               <td className={num}>{pctText(row.withinOneWorkingDay.pct)}</td>
               <td className={num}>{row.response.pending}</td>
             </tr>

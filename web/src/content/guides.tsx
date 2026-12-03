@@ -275,8 +275,19 @@ const usingTracker: Guide = {
     inShort('Each step has one actor, and the tracker tells everyone with an interest except the person who acted.'),
 
     h('Priority and triage'),
-    p('Priority is High, Medium, Low or Not set. Triage means giving an issue an assignee and a priority, so the right person sees it and the urgent ones come first. The target is to triage each issue within one working day. Weekends and Ethiopian public holidays do not count as working days.'),
-    p('For example: an issue filed late on a Friday is not late on Saturday. The clock starts again on the next working day.'),
+    p('Priority is High, Medium, Low or Not set. Triage means giving an issue an assignee and a priority, so the right person sees it and the urgent ones come first. The target is to triage each issue within one working day. Monday to Saturday are working days; Sundays and Ethiopian public holidays are not.'),
+    p('For example: an issue filed late on a Saturday is not late on Sunday. The clock starts again on the next working day.'),
+    p('A first reply the reporter can read has a target too, set by the issue\'s current priority.'),
+    table(
+      'Target for the first reply to an issue',
+      ['Priority', 'Target'],
+      [
+        ['High', 'Within 4 working hours'],
+        ['Medium or Not set', 'Within 1 working day: by the end of the next working day after filing'],
+        ['Low', 'Within 3 working days: by the end of the third working day after filing'],
+      ],
+    ),
+    p('Working hours are Monday to Friday 08:30 to 17:30, not counting 12:30 to 13:30, and Saturday 08:30 to 12:30, East Africa Time, excluding public holidays.'),
     inShort('Triage means owner plus priority, within one working day.'),
 
     h('Comments, following and notifications'),
@@ -329,7 +340,7 @@ const usingTracker: Guide = {
       'General: issues created and resolved over time, median time to resolve, resolved per person and open issues by age.',
       'By user: the same figures for one person, as reporter and as resolver.',
       'Triage health: the open issues still waiting for a priority or an assignee for more than one working day. It is a live view of the queue, so it has no date range.',
-      'Response time: how long reporters wait for a first assignment and a first reply they can read, with the median, the 90th percentile and the share answered within one working day.',
+      'Response time: how long reporters wait for a first assignment and a first reply they can read, with the median, the 90th percentile, the share answered within the target for each priority (an unanswered issue still inside its target is pending and not counted) and the share answered before the next working day began.',
       'Reopen rate: how many resolved issues came back, by application, category and the person who resolved them. An automatic close is not a reopen.',
       'Backlog trend: how many issues were Open or In Progress at the end of each day or month, and whether the backlog is growing.',
       'Incidents: see "The incident list and report" in the incidents part of this guide.',
@@ -415,6 +426,7 @@ const usingTracker: Guide = {
         ['SEV4', 'Within 3 working days'],
       ],
     ),
+    p('Hours are clock hours. Working days are Monday to Saturday, not counting Ethiopian public holidays.'),
     inShort('Acknowledge, lead, keep the timeline, resolve with a summary, then review and close.'),
 
     h('Review, actions and external reporting'),
@@ -423,8 +435,9 @@ const usingTracker: Guide = {
       'A follow-up action has a description, an owner, a due date and can point to a linked issue. The owner must be someone who can already see the incident.',
       'The owner can mark their action done, or dropped with a reason. The lead, participants and administrators can also edit or reopen it.',
       'An action is overdue from the day after its due date. Closing the incident does not close its actions. The Incidents page lists your open actions; administrators also see every overdue one there.',
+      'A rejected incident takes no follow-up actions. Those it already has stay on the record as history: they cannot be added to or changed, are never overdue, are not listed with your actions, and send no reminders. Rejection cannot be undone.',
     ),
-    p('A security incident at SEV1 or SEV2 must be reported outside the organization within 72 hours of the time it was noticed, even if it was raised to that level later. The incident shows the deadline and the time left. Administrators and the lead are reminded 48 hours after it was noticed, and again when the deadline passes. An administrator records when it was reported, to whom and under what reference. Lowering the severity removes the duty, and the reason for the change is recorded. A record rejected as not an incident carries no such duty and no acknowledgement target; a report already recorded on it is kept.'),
+    p('A security incident at SEV1 or SEV2 must be reported outside the organization within 72 hours of the time it was noticed, even if it was raised to that level later. The incident shows the deadline and the time left. Administrators and the lead are reminded 48 hours after it was noticed, and again when the deadline passes. Three audiences must be told: the national cyber security authority, affected partners and affected individuals. For each, an administrator records when they were told, to whom and under what reference. If no partners or no individuals are affected, an administrator can mark that group as none affected and give the reason; the authority must always be told. A "none affected" decision counts from the moment it is recorded, so one recorded after the deadline counts as late. The duty is overdue until all three are settled, and the reminders continue until then; the in-app reminder names the groups still to be told, while the email does not. Once all three are settled it shows as reported, or reported late if any group was settled after the deadline. Administrators write and send the report themselves; it should say what happened and when, what data and which people are affected, what has been done to contain it so far, and whom to contact. Lowering the severity removes the duty, and the reason for the change is recorded; once all three groups are settled, the deadline and the record stay. A record rejected as not an incident carries no such duty and no acknowledgement target; anything already recorded on it is kept.'),
     inShort('Review serious incidents, follow up with owned and dated actions, and meet the 72-hour deadline for serious security incidents.'),
 
     h('Incident notifications and email'),
@@ -451,9 +464,9 @@ const usingTracker: Guide = {
       'Search and filter by class, type, severity, status, application, region (the exact name), lead and the date reported. Filters, sort, page and view are kept in the web address.',
       'Administrators can export the filtered list to CSV. The ordinary export leaves out the names of people involved; including them is a separate button that asks you to confirm.',
       'Administrators can delete a record entered in error, with a reason, view deleted records and restore them. Numbers are never reused.',
-      'Reports, Incidents (administrators): counts by class, type and severity, median and 90th percentile times to acknowledge, contain and resolve, acknowledgement targets, reopened incidents, open and overdue actions, and external reports outstanding, overdue or late. It covers the last 90 days unless you choose other dates. Actions and external reports are shown as they stand now.',
+      'Reports, Incidents (administrators): counts by class, type and severity, median and 90th percentile times to acknowledge, contain and resolve, acknowledgement targets, reopened incidents, open and overdue actions, and external reports outstanding, overdue or late, with the groups still to be told and those told late. It covers the last 90 days unless you choose other dates. Actions and external reports are shown as they stand now. Rejected incidents are left out of all of these figures; the report shows only how many were rejected in the period. They stay in the list, the board and the CSV export.',
     ),
-    p('Records are kept for a limited time. Names and contacts of people involved are removed 2 years after the incident is closed. Security and field and safety incidents, with their files, are removed 7 years after closing.'),
+    p('Records are kept for a limited time. Names and contacts of people involved are removed 2 years after the incident is closed, or 2 years after it is rejected. For an incident that is neither (including a reopened one), they are removed 2 years after it was reported, unless someone has updated it in the last 6 months. Only the people details go; the rest of the record stays. Security and field and safety incidents, with their files, are removed 7 years after closing. Service incidents are kept indefinitely.'),
     inShort('Filter the list, share its address, and use the report to see how quickly incidents are handled.'),
 
     h('Settings (administrators)'),
@@ -496,7 +509,7 @@ const usingTracker: Guide = {
         { term: 'Follow', def: 'Choosing to be notified about changes on an issue you do not own.' },
         { term: 'Soft delete', def: 'Deleting an issue hides it but keeps it. An administrator can restore it, and its number is never used again.' },
         { term: 'Source (in-app)', def: 'Where an issue was filed: in the tracker itself, or from inside another app through the reporting widget (shown as "from inside the app").' },
-        { term: 'Working day', def: 'A day that counts toward the triage target. Weekends and Ethiopian public holidays do not.' },
+        { term: 'Working day', def: 'A day that counts toward the triage, first-reply and acknowledgement targets: Monday to Saturday. Sundays and Ethiopian public holidays do not.' },
       ],
     },
 

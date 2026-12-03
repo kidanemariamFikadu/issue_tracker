@@ -10,7 +10,10 @@ import {
   EXTERNAL_REMINDER_HOURS,
   PEOPLE_RETENTION_YEARS,
   RECORD_RETENTION_YEARS,
+  activityCutoff,
+  EXTERNAL_AUDIENCES,
   externalState,
+  outstandingAudiences,
   retentionCutoff,
 } from '../domain/incident-rules.js';
 
@@ -190,8 +193,9 @@ export async function incidentDeadlines(now = new Date()): Promise<DeadlineResul
     // A rejected record is not an incident, so nothing has to be reported.
     status: { not: 'rejected' },
     externalReportDueAt: { not: null },
-    externallyReportedAt: null,
     externalOverdueSentAt: null,
+    // FR-13.20 - reminders continue while any audience is unsettled.
+    OR: EXTERNAL_AUDIENCES.map((audience) => ({ externalNotices: { none: { audience } } })),
   } satisfies Prisma.IncidentWhereInput;
 
   const candidates = await prisma.incident.findMany({
@@ -200,13 +204,15 @@ export async function incidentDeadlines(now = new Date()): Promise<DeadlineResul
       id: true,
       detectedAt: true,
       externalReportDueAt: true,
-      externallyReportedAt: true,
       externalReminderSentAt: true,
+      externalNotices: { select: { audience: true, settledAt: true } },
     },
   });
 
   for (const incident of candidates) {
-    const overdue = externalState(incident, now) === 'overdue';
+    const overdue =
+      externalState({ externalReportDueAt: incident.externalReportDueAt, notices: incident.externalNotices }, now) ===
+      'overdue';
     const reminderDue =
       !incident.externalReminderSentAt &&
       now.getTime() >= incident.detectedAt.getTime() + EXTERNAL_REMINDER_HOURS * HOUR;
@@ -227,9 +233,19 @@ export async function incidentDeadlines(now = new Date()): Promise<DeadlineResul
             : { externalReminderSentAt: now },
         });
         if (claim.count === 0) return false;
+        // In-app only: which audiences are still to be told. Email never says (FR-13.19).
+        const settled = await tx.incidentExternalNotice.findMany({
+          where: { incidentId: incident.id },
+          select: { audience: true },
+        });
         await notifyIncident(
           `incident.${kind}`,
-          { incidentId: incident.id, actorId: null, actorName: 'Scheduler' },
+          {
+            incidentId: incident.id,
+            actorId: null,
+            actorName: 'Scheduler',
+            outstandingAudiences: outstandingAudiences(settled),
+          },
           tx,
         );
         await queueIncidentEmail(incident.id, kind, tx);
@@ -241,13 +257,14 @@ export async function incidentDeadlines(now = new Date()): Promise<DeadlineResul
     }
   }
 
-  // FR-13.13 - overdue from the day after the due date. Closing the incident does not close them.
+  // FR-13.13 - overdue from the day after the due date. Closing the incident does
+  // not close them. FR-13.15 - those on a rejected record are never chased.
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const late = {
     state: 'open',
     dueDate: { lt: today },
     overdueNotifiedAt: null,
-    incident: { ...notDeleted },
+    incident: { ...notDeleted, status: { not: 'rejected' } },
   } satisfies Prisma.IncidentActionWhereInput;
 
   const actions = await prisma.incidentAction.findMany({
@@ -299,6 +316,39 @@ function closedBefore(cutoff: Date) {
   } satisfies Prisma.IncidentWhereInput;
 }
 
+/**
+ * FR-13.16 - rejected, and rejected that long ago. The timeline entry of the
+ * rejection is the only record of when it happened.
+ */
+function rejectedBefore(cutoff: Date) {
+  return {
+    status: 'rejected',
+    events: {
+      some: { kind: 'status', toValue: 'rejected', createdAt: { lte: cutoff } },
+      none: { kind: 'status', toValue: 'rejected', createdAt: { gt: cutoff } },
+    },
+  } satisfies Prisma.IncidentWhereInput;
+}
+
+/**
+ * FR-13.16 - neither closed nor rejected (a reopened incident is not closed),
+ * reported that long ago, and not updated since `quietSince`. An update is a
+ * timeline entry written by a person: every change a person makes records one.
+ * `updatedAt` is not used, because the scheduled jobs move it too, and entries
+ * with no actor are the system's own, such as the note this job leaves.
+ */
+function abandonedBefore(cutoff: Date, quietSince: Date) {
+  return {
+    status: { notIn: ['closed', 'rejected'] },
+    createdAt: { lte: cutoff },
+    events: { none: { actorId: { not: null }, createdAt: { gt: quietSince } } },
+  } satisfies Prisma.IncidentWhereInput;
+}
+
+/**
+ * The scheduled retention (FR-13.16, FR-13.17). Deleted incidents are not
+ * exempt: a soft delete does not extend how long anything is kept.
+ */
 export async function incidentRetention(now = new Date()): Promise<RetentionResult> {
   const result: RetentionResult = { peoplePurged: 0, removed: 0, failed: 0 };
 
@@ -349,9 +399,12 @@ export async function incidentRetention(now = new Date()): Promise<RetentionResu
     }
   }
 
-  // FR-13.16 - names and contacts go after 2 years; the rest of the record stays.
+  // FR-13.16 - names and contacts go 2 years after closing or rejection, or, for
+  // an incident that is neither, 2 years after reporting once 6 months quiet.
+  // The rest of the record stays.
+  const cutoff = retentionCutoff(PEOPLE_RETENTION_YEARS, now);
   const stale = {
-    ...closedBefore(retentionCutoff(PEOPLE_RETENTION_YEARS, now)),
+    OR: [closedBefore(cutoff), rejectedBefore(cutoff), abandonedBefore(cutoff, activityCutoff(now))],
     people: { some: {} },
   } satisfies Prisma.IncidentWhereInput;
 

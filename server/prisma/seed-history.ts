@@ -147,7 +147,7 @@ function plan(now: Date): Plan[] {
     for (let i = 0; i < count; i++) {
       let at = new Date(between(lower, end));
       // Mostly working days, mostly daytime.
-      if ([0, 6].includes(at.getUTCDay()) && chance(0.7)) at = new Date(at.getTime() + 2 * DAY);
+      if (at.getUTCDay() === 0 && chance(0.7)) at = new Date(at.getTime() + DAY);
       at = new Date(Math.min(at.getTime(), now.getTime() - HOUR));
       at.setUTCHours(Math.floor(between(6, 16)), Math.floor(between(0, 60)), 0, 0);
       const r = rand();

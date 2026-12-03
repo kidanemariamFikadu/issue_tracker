@@ -93,7 +93,7 @@ type TriageReport = {
   };
   /** FR-7.3 - what the working-day arithmetic actually excluded. */
   workingDays: {
-    excludesWeekends: boolean;
+    excludesSundays: boolean;
     holidaysApplied: number;
     warnings: string[];
   };
@@ -548,7 +548,7 @@ function TriageTab({ filters }: { filters: ReportFiltersState }) {
 
       {/* FR-7.3 - say what counted as a working day, and flag a stale calendar. */}
       <p className="text-xs text-slate-500">
-        A working day excludes Saturdays, Sundays and Ethiopian public holidays
+        Every day is a working day except Sundays and Ethiopian public holidays
         {report.data.workingDays.holidaysApplied > 0 &&
           ` (${report.data.workingDays.holidaysApplied} fell inside this backlog)`}
         .

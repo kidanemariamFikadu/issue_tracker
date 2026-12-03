@@ -1,4 +1,5 @@
 import type { IncidentClass, IncidentStatus, Prisma } from '@prisma/client';
+import type { ExternalAudience } from '../../domain/incident-rules.js';
 import { prisma, type Tx } from '../../prisma.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { notFound } from '../../lib/errors.js';
@@ -14,9 +15,16 @@ import {
   ACK_TARGETS,
   ackState,
   CLASS_LABELS,
+  EXTERNAL_AUDIENCE_LABELS,
+  EXTERNAL_AUDIENCES,
+  externalSettledAt,
   externalState,
+  isLateNotice,
+  outstandingAudiences,
   INCIDENT_STATUS_LABELS,
   SEVERITY_LABELS,
+  isActionOverdue,
+  takesFollowUps,
 } from '../../domain/incident-rules.js';
 import type { ListIncidentsQuery } from './schemas.js';
 
@@ -93,7 +101,7 @@ export const incidentListSelect = {
   resolvedAt: true,
   closedAt: true,
   externalReportDueAt: true,
-  externallyReportedAt: true,
+  externalNotices: { select: { audience: true, outcome: true, settledAt: true } },
   deletedAt: true,
   reporterId: true,
   leadId: true,
@@ -135,11 +143,7 @@ export function shapeListItem(row: ListRow, user: AuthUser, now = new Date()) {
     lead: row.lead,
     applications: row.applications.map((a) => a.application),
     ackState: ackState(row, now),
-    external: {
-      dueAt: row.externalReportDueAt,
-      reportedAt: row.externallyReportedAt,
-      state: externalState(row, now),
-    },
+    external: externalSummary(row.externalReportDueAt, row.externalNotices, now),
     isDeleted: row.deletedAt !== null,
     availableTransitions:
       row.deletedAt === null
@@ -158,6 +162,37 @@ export function shapeListItem(row: ListRow, user: AuthUser, now = new Date()) {
       incidentRights(user, { leadId: row.leadId, participantIds }),
       row.deletedAt !== null,
     ),
+  };
+}
+
+/**
+ * FR-13.20 - the external duty as any viewer of the incident may see it: the
+ * deadline, the overall state, and for each audience whether and when it was
+ * settled. To whom, the reference and the reason are added for admins only.
+ */
+export function externalSummary(
+  dueAt: Date | null,
+  notices: { audience: ExternalAudience; outcome: 'told' | 'none_affected'; settledAt: Date }[],
+  now = new Date(),
+) {
+  const state = externalState({ externalReportDueAt: dueAt, notices }, now);
+  const byAudience = new Map(notices.map((n) => [n.audience, n]));
+  return {
+    dueAt,
+    state,
+    /** When the last audience was settled; null while any is outstanding. */
+    reportedAt: externalSettledAt(notices),
+    outstanding: dueAt ? outstandingAudiences(notices) : [],
+    audiences: EXTERNAL_AUDIENCES.map((audience) => {
+      const n = byAudience.get(audience);
+      return {
+        audience,
+        label: EXTERNAL_AUDIENCE_LABELS[audience],
+        outcome: n?.outcome ?? null,
+        settledAt: n?.settledAt ?? null,
+        late: n ? isLateNotice(n, dueAt) : false,
+      };
+    }),
   };
 }
 
@@ -180,7 +215,8 @@ export type LoadedIncident = {
   detectedAt: Date;
   acknowledgedAt: Date | null;
   externalReportDueAt: Date | null;
-  externallyReportedAt: Date | null;
+  /** FR-13.20 - the audiences already settled. */
+  notices: { audience: ExternalAudience; outcome: 'told' | 'none_affected'; settledAt: Date }[];
   participantIds: string[];
   applicationIds: number[];
   hasReview: boolean;
@@ -211,16 +247,17 @@ export async function loadVisibleIncident(user: AuthUser, id: string): Promise<L
       detectedAt: true,
       acknowledgedAt: true,
       externalReportDueAt: true,
-      externallyReportedAt: true,
+      externalNotices: { select: { audience: true, outcome: true, settledAt: true } },
       participants: { select: { userId: true } },
       applications: { select: { applicationId: true } },
       review: { select: { incidentId: true } },
     },
   });
   if (!row) throw notFound(NOT_FOUND);
-  const { participants, applications, review, ...rest } = row;
+  const { participants, applications, review, externalNotices, ...rest } = row;
   return {
     ...rest,
+    notices: externalNotices,
     participantIds: participants.map((p) => p.userId),
     applicationIds: applications.map((a) => a.applicationId),
     hasReview: review !== null,
@@ -296,8 +333,19 @@ const detailSelect = {
   description: true,
   details: true,
   resolutionSummary: true,
-  externalRecipient: true,
-  externalReference: true,
+  externalNotices: {
+    select: {
+      audience: true,
+      outcome: true,
+      settledAt: true,
+      toldAt: true,
+      recipient: true,
+      reference: true,
+      noneReason: true,
+      updatedAt: true,
+      recordedBy: userRef,
+    },
+  },
   peoplePurgedAt: true,
   deleteReason: true,
   participants: {
@@ -359,11 +407,6 @@ type DetailRow = Prisma.IncidentGetPayload<{ select: typeof detailSelect }>;
 /** YYYY-MM-DD for a @db.Date column. */
 export const dateString = (d: Date) => d.toISOString().slice(0, 10);
 
-/** FR-13.13 - open and past its due date (the due day itself is still on time). */
-export function isOverdue(action: { state: string; dueDate: Date }, now = new Date()): boolean {
-  return action.state === 'open' && dateString(action.dueDate) < dateString(now);
-}
-
 /** Issues among `ids` this viewer can see (FR-13.11: a link never widens visibility). */
 export async function visibleIssues(user: AuthUser, ids: string[]) {
   if (ids.length === 0) return new Map<string, { id: string; issueNumber: string; issue: string; status: string }>();
@@ -410,6 +453,8 @@ async function shapeDetail(row: DetailRow, user: AuthUser, now = new Date()) {
   const isReporter = row.reporterId === user.id;
   const base = shapeListItem({ ...row, participants: participantIds.map((userId) => ({ userId })) }, user, now);
 
+  // FR-13.13, FR-13.15 - a rejected record keeps its actions, read-only.
+  const followUps = takesFollowUps(row.status);
   const actions = rights.respond ? row.actions : row.actions.filter((a) => a.ownerId === user.id);
   const issueIds = [
     ...row.issues.map((i) => i.issueReportId),
@@ -443,9 +488,22 @@ async function shapeDetail(row: DetailRow, user: AuthUser, now = new Date()) {
     restricted: isRestrictedClass,
     ackTarget: ACK_TARGETS[row.severity],
     participants: row.participants.map((p) => p.user),
+    // FR-13.20 - to whom, the reference and the reason are for administrators.
     external: {
       ...base.external,
-      ...(rights.admin ? { recipient: row.externalRecipient, reference: row.externalReference } : {}),
+      ...(rights.admin
+        ? {
+            records: row.externalNotices.map((n) => ({
+              audience: n.audience,
+              toldAt: n.toldAt,
+              recipient: n.recipient,
+              reference: n.reference,
+              noneReason: n.noneReason,
+              recordedBy: n.recordedBy,
+              updatedAt: n.updatedAt,
+            })),
+          }
+        : {}),
     },
     hasReview: row.review !== null,
     // FR-13.9 - unshared notes only for those working the incident.
@@ -465,12 +523,12 @@ async function shapeDetail(row: DetailRow, user: AuthUser, now = new Date()) {
         state: a.state,
         droppedReason: a.droppedReason,
         doneAt: a.doneAt,
-        overdue: isOverdue(a, now),
+        overdue: isActionOverdue(a, row.status, now),
         issue,
         createdAt: a.createdAt,
         updatedAt: a.updatedAt,
-        canEdit: offered.respond,
-        canChangeState: !deleted && (rights.respond || a.ownerId === user.id),
+        canEdit: offered.respond && followUps,
+        canChangeState: !deleted && followUps && (rights.respond || a.ownerId === user.id),
       };
     }),
     // FR-13.16 - names and contacts for the lead and admins only; absent otherwise.
@@ -494,12 +552,12 @@ async function shapeDetail(row: DetailRow, user: AuthUser, now = new Date()) {
       addNotes: offered.respond,
       addAttachments: !deleted && (rights.respond || isReporter),
       linkIssues: offered.respond,
-      manageActions: offered.respond,
+      manageActions: offered.respond && followUps,
       editPeople: !deleted && rights.seePeople && row.class === 'field_safety',
       recordExternalReport:
         !deleted &&
         rights.admin &&
-        (row.externalReportDueAt !== null || row.externallyReportedAt !== null),
+        (row.externalReportDueAt !== null || row.externalNotices.length > 0),
       // FR-13.7 - a developer may take a service incident with no lead.
       takeLead: !deleted && user.role === 'dev' && row.class === 'service' && row.leadId === null,
     },

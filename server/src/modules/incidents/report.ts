@@ -19,6 +19,9 @@ import { summariseIncidents } from './report-metrics.js';
  * see (narrowed by class), because an overdue duty does not stop mattering when
  * its incident falls out of the period. All figures go through the incident
  * visibility rule, so they cover only what the viewer may see.
+ *
+ * Rejected incidents are in no total, breakdown, timing or action count; the
+ * report only says how many the period and filters held (`rejected`).
  */
 export const incidentReportRouter = Router();
 
@@ -49,6 +52,8 @@ incidentReportRouter.get(
     const inPeriod: Prisma.IncidentWhereInput = {
       AND: [scope, { createdAt: { gte: window.since, lt: window.until } }],
     };
+    // FR-13.15 - a rejected record is not an incident: nothing recorded on it counts.
+    const notRejected: Prisma.IncidentWhereInput = { AND: [scope, { status: { not: 'rejected' } }] };
 
     const [rows, actions, externals] = await Promise.all([
       prisma.incident.findMany({
@@ -68,19 +73,23 @@ incidentReportRouter.get(
         },
       }),
       prisma.incidentAction.findMany({
-        where: { state: 'open', incident: scope },
+        where: { state: 'open', incident: notRejected },
         select: { state: true, dueDate: true },
       }),
       prisma.incident.findMany({
         where: {
           AND: [
-            scope,
-            // A rejected record is not an incident: even a report recorded on it is not counted.
-            { status: { not: 'rejected' } },
-            { OR: [{ externalReportDueAt: { not: null } }, { externallyReportedAt: { not: null } }] },
+            // Even a report recorded on a rejected record is not counted.
+            notRejected,
+            { OR: [{ externalReportDueAt: { not: null } }, { externalNotices: { some: {} } }] },
           ],
         },
-        select: { id: true, number: true, externalReportDueAt: true, externallyReportedAt: true },
+        select: {
+          id: true,
+          number: true,
+          externalReportDueAt: true,
+          externalNotices: { select: { audience: true, settledAt: true } },
+        },
         orderBy: { externalReportDueAt: 'asc' },
       }),
     ]);
@@ -96,7 +105,7 @@ incidentReportRouter.get(
       incidents: rows.map(({ type, ...r }) => ({ ...r, typeName: type.name })),
       statusEvents,
       actions,
-      externals,
+      externals: externals.map(({ externalNotices, ...x }) => ({ ...x, notices: externalNotices })),
       now,
     });
     res.json({ period: { from, to }, class: q.class ?? null, ...summary });

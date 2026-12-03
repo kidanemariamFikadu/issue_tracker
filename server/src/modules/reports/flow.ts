@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { requirePermission } from '../../middleware/auth.js';
+import { RESPONSE_TARGETS, answeredWithinTarget } from '../../domain/response-targets.js';
 import { filterShape, ormFilter, refineRange, resolveWindow } from './filters.js';
 import {
   backlogSeries,
@@ -36,7 +37,7 @@ const querySchema = z
   .object({ ...filterShape, resolvedById: z.string().uuid().optional() })
   .superRefine(refineRange);
 
-const PRIORITY_ORDER = ['high', 'medium', 'low', 'not_set'];
+const PRIORITY_ORDER = ['high', 'medium', 'low', 'not_set'] as const;
 
 /** What was applied, so a screen can show it and a shared link can be checked. */
 function echoFilters(q: z.infer<typeof querySchema>) {
@@ -49,7 +50,7 @@ function echoFilters(q: z.infer<typeof querySchema>) {
   };
 }
 
-/** GET /api/reports/response - FR-7.4 */
+/** GET /api/reports/response - FR-7.4, FR-7.4a */
 flowReportsRouter.get(
   '/response',
   handler(async (req, res) => {
@@ -103,7 +104,8 @@ flowReportsRouter.get(
           (issue.source === 'staff' || c.visibleToReporter),
       );
       return {
-        priority: issue.priority as string,
+        // FR-7.4a - the priority the issue has now decides its target.
+        priority: issue.priority,
         applicationId: issue.applicationId,
         application: issue.application.name,
         createdAt: issue.createdAt,
@@ -126,11 +128,14 @@ flowReportsRouter.get(
           subset.length - answered.length,
         ),
         withinOneWorkingDay: respondedInTime(subset, now),
+        // FR-7.4a
+        withinTarget: answeredWithinTarget(subset, now),
       };
     };
 
     const byPriority = PRIORITY_ORDER.map((priority) => ({
       priority,
+      target: RESPONSE_TARGETS[priority],
       ...timings(rows.filter((r) => r.priority === priority)),
     })).filter((g) => g.issues > 0);
 

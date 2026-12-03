@@ -291,7 +291,9 @@ export function IncidentCreatePage() {
                     <Alert tone="info">
                       Names and contact details are seen only by the incident’s lead and
                       administrators. After you submit, you will not see them unless you are one of
-                      those. They are removed 2 years after the incident is closed.
+                      those. They are removed 2 years after the incident is closed or rejected, or,
+                      if it is neither, 2 years after it was reported once nobody has updated it for
+                      6 months.
                     </Alert>
                     {people.map((person, index) => (
                       <div

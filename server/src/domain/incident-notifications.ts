@@ -1,6 +1,6 @@
 import { prisma, type Tx } from '../prisma.js';
 import { canSeeIncidentShape } from './incident-visibility.js';
-import { isSevere } from './incident-rules.js';
+import { isSevere, type ExternalAudience } from './incident-rules.js';
 
 /**
  * FR-13.14 and FR-13.19 - the only fan-out table for incidents, both in-app and
@@ -51,6 +51,11 @@ export async function notifyIncident(
     actorId: string | null;
     actorName: string;
     targetUserId?: string | null;
+    /**
+     * FR-13.20 - the external reminders name the audiences still to be told.
+     * In-app only: queueIncidentEmail never carries it.
+     */
+    outstandingAudiences?: ExternalAudience[];
   },
   client: Tx = prisma,
 ): Promise<number> {
@@ -120,6 +125,7 @@ export async function notifyIncident(
     status: incident.status,
     actorId: ctx.actorId,
     actorName: ctx.actorName,
+    ...(ctx.outstandingAudiences ? { outstandingAudiences: ctx.outstandingAudiences } : {}),
   };
   await client.notification.createMany({
     data: allowed.map((u) => ({ type, notifiableId: u.id, data })),

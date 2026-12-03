@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import type { IncidentClass, IncidentSeverity, Prisma } from '@prisma/client';
+import type { IncidentClass, IncidentSeverity, IncidentStatus, Prisma } from '@prisma/client';
 import { prisma, notDeleted, type Tx } from '../../prisma.js';
 import { csvRow, handler, paginated } from '../../lib/http.js';
 import { conflict, forbidden, notFound, unprocessable } from '../../lib/errors.js';
@@ -22,20 +22,27 @@ import {
 } from '../../domain/incident-visibility.js';
 import {
   ACK_TARGETS,
+  canMarkNoneAffected,
   CLASS_LABELS,
+  EXTERNAL_AUDIENCE_LABELS,
+  EXTERNAL_AUDIENCES,
   externalReportDueAt,
   externalState,
+  isLateNotice,
+  keepsDueDate,
   INCIDENT_STATUS_LABELS,
   isSevere,
   SEVERITY_LABELS,
   timeProblem,
+  isActionOverdue,
+  takesFollowUps,
 } from '../../domain/incident-rules.js';
 import {
   CLASSES,
   createActionSchema,
   createIncidentSchema,
   deleteSchema,
-  externalReportSchema,
+  externalNoticeSchema,
   leadSchema,
   linkIssueSchema,
   listIncidentsSchema,
@@ -59,7 +66,6 @@ import {
   incidentDetail,
   incidentListSelect,
   incidentOrderBy,
-  isOverdue,
   loadVisibleIncident,
   logAccess,
   NOT_FOUND,
@@ -200,7 +206,7 @@ incidentsRouter.get(
         resolvedAt: true,
         closedAt: true,
         externalReportDueAt: true,
-        externallyReportedAt: true,
+        externalNotices: { select: { audience: true, outcome: true, settledAt: true } },
         type: { select: { name: true } },
         reporter: { select: { name: true } },
         lead: { select: { name: true } },
@@ -233,6 +239,8 @@ incidentsRouter.get(
       'Lead',
       'External report due',
       'External report',
+      // FR-13.20 - one column per audience: settled how and when, or outstanding.
+      ...EXTERNAL_AUDIENCES.map((a) => `External: ${EXTERNAL_AUDIENCE_LABELS[a]}`),
       ...(withPeople ? ['People involved'] : []),
     ];
     const now = new Date();
@@ -260,7 +268,14 @@ incidentsRouter.get(
         r.reporter.name,
         r.lead?.name ?? '',
         iso(r.externalReportDueAt),
-        externalState(r, now),
+        externalState({ externalReportDueAt: r.externalReportDueAt, notices: r.externalNotices }, now),
+        ...EXTERNAL_AUDIENCES.map((a) => {
+          const n = r.externalNotices.find((x) => x.audience === a);
+          if (!n) return r.externalReportDueAt ? 'Outstanding' : '';
+          const how = n.outcome === 'told' ? 'Told' : 'None affected';
+          const late = isLateNotice(n, r.externalReportDueAt) ? ' (late)' : '';
+          return `${how} ${iso(n.settledAt)}${late}`;
+        }),
         ...(withPeople
           ? [(people ?? []).map((p) => `${p.role}: ${p.name}${p.contact ? ` (${p.contact})` : ''}`).join('; ')]
           : []),
@@ -289,7 +304,8 @@ incidentsRouter.get(
 
 /**
  * GET /api/incidents/actions/mine - FR-13.13: the caller's open actions, and for
- * admins every overdue one, only on incidents the caller can see.
+ * admins every overdue one, only on incidents the caller can see. Nothing on a
+ * rejected record is listed (FR-13.15).
  */
 incidentsRouter.get(
   '/actions/mine',
@@ -300,7 +316,7 @@ incidentsRouter.get(
     const rows = await prisma.incidentAction.findMany({
       where: {
         state: 'open',
-        incident: filter,
+        incident: { AND: [filter, { status: { not: 'rejected' } }] },
         OR: [{ ownerId: user.id }, ...(user.role === 'admin' ? [{ dueDate: { lt: today } }] : [])],
       },
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
@@ -321,7 +337,7 @@ incidentsRouter.get(
       data: rows.map((a) => ({
         ...a,
         dueDate: dateString(a.dueDate),
-        overdue: isOverdue(a, now),
+        overdue: isActionOverdue(a, a.incident.status, now),
         mine: a.owner.id === user.id,
       })),
     });
@@ -616,10 +632,15 @@ incidentsRouter.patch(
             : `${INCIDENT_STATUS_LABELS[from]} to ${INCIDENT_STATUS_LABELS[to]}.`;
       await addEvent(tx, incident.id, user.id, 'status', text, { shared: true, fromValue: from, toValue: to });
       if (to === 'rejected') {
-        // FR-13.20 - not an incident, so nothing to report outside. A report
-        // already recorded is kept, with its due date.
+        // FR-13.20 - not an incident, so nothing to report outside. A duty with
+        // every audience settled keeps its due date (keepsDueDate); what was
+        // recorded is never removed.
         const cleared = await tx.incident.updateMany({
-          where: { id: incident.id, externallyReportedAt: null, externalReportDueAt: { not: null } },
+          where: {
+            id: incident.id,
+            externalReportDueAt: { not: null },
+            OR: EXTERNAL_AUDIENCES.map((audience) => ({ externalNotices: { none: { audience } } })),
+          },
           data: { externalReportDueAt: null, externalReminderSentAt: null, externalOverdueSentAt: null },
         });
         if (cleared.count) await addEvent(tx, incident.id, user.id, 'external_duty', externalDutyText(null));
@@ -894,6 +915,13 @@ incidentsRouter.put(
   }),
 );
 
+/** FR-13.13, FR-13.15 - called after the visibility and rights checks, never before. */
+function assertTakesFollowUps(status: IncidentStatus) {
+  if (!takesFollowUps(status)) {
+    throw conflict('This incident was rejected. Its follow-up actions are kept as history and cannot be changed.');
+  }
+}
+
 /** POST /api/incidents/:id/actions - FR-13.13 */
 incidentsRouter.post(
   '/:id/actions',
@@ -903,6 +931,7 @@ incidentsRouter.post(
     if (!rightsFor(user, incident).respond) {
       throw forbidden('Only the lead, participants and administrators can add follow-up actions.');
     }
+    assertTakesFollowUps(incident.status);
     const body = createActionSchema.parse(req.body);
     await assertOwner(incident, body.ownerId);
     if (body.issueId) await findIssue(user, { issueId: body.issueId });
@@ -944,6 +973,7 @@ incidentsRouter.patch(
     if (!action || (!rights.respond && action.ownerId !== user.id)) {
       throw notFound('That action does not exist.');
     }
+    assertTakesFollowUps(incident.status);
     const body = updateActionSchema.parse(req.body);
     if (!rights.respond) {
       const others = (['description', 'ownerId', 'dueDate', 'issueId'] as const).filter((k) => body[k] !== undefined);
@@ -961,6 +991,12 @@ incidentsRouter.patch(
     if (ownerChange) await assertOwner(incident, body.ownerId!);
     const dueChange = body.dueDate !== undefined && body.dueDate !== dateString(action.dueDate);
     if (body.issueId) await findIssue(user, { issueId: body.issueId });
+    const edited =
+      ownerChange ||
+      dueChange ||
+      (body.description !== undefined && body.description !== action.description) ||
+      (body.issueId !== undefined && body.issueId !== action.issueReportId) ||
+      droppedReason !== action.droppedReason;
 
     await prisma.$transaction(async (tx) => {
       await tx.incidentAction.update({
@@ -982,6 +1018,9 @@ incidentsRouter.patch(
           fromValue: action.state,
           toValue: state,
         });
+      } else if (edited) {
+        // FR-13.16 - the timeline is how retention knows an incident was updated.
+        await addEvent(tx, incident.id, user.id, 'action', 'Follow-up action edited.');
       }
     });
     if (ownerChange) {
@@ -1039,7 +1078,12 @@ incidentsRouter.delete(
   }),
 );
 
-/** PATCH /api/incidents/:id/external-report - FR-13.20, admin. */
+/**
+ * PATCH /api/incidents/:id/external-report - FR-13.20, admin. Records one
+ * audience: told (when, to whom, the reference), or none affected (with a
+ * reason; never the authority). Sending it again corrects the record. The
+ * reminders stop by themselves once all three audiences are settled.
+ */
 incidentsRouter.patch(
   '/:id/external-report',
   handler(async (req, res) => {
@@ -1048,28 +1092,67 @@ incidentsRouter.patch(
     if (!can(user.role, 'incident.manage')) {
       throw forbidden('Only an administrator can record the external report.');
     }
-    if (!incident.externalReportDueAt && !incident.externallyReportedAt) {
+    if (!incident.externalReportDueAt && incident.notices.length === 0) {
       throw unprocessable('This incident does not need to be reported outside the organization.');
     }
-    const body = externalReportSchema.parse(req.body);
-    if (body.reportedAt.getTime() > Date.now() + 60_000) {
-      throw fieldError('reportedAt', 'The time cannot be in the future.');
+    const body = externalNoticeSchema.parse(req.body);
+    const label = EXTERNAL_AUDIENCE_LABELS[body.audience];
+    const now = new Date();
+    const existing = incident.notices.find((n) => n.audience === body.audience) ?? null;
+
+    let data: {
+      outcome: 'told' | 'none_affected';
+      toldAt: Date | null;
+      recipient: string | null;
+      reference: string | null;
+      noneReason: string | null;
+      settledAt: Date;
+    };
+    if (body.outcome === 'told') {
+      if (body.toldAt.getTime() > now.getTime() + 60_000) {
+        throw fieldError('toldAt', 'The time cannot be in the future.');
+      }
+      if (body.toldAt < incident.detectedAt) {
+        throw fieldError('toldAt', 'They cannot have been told before the incident was noticed.');
+      }
+      data = {
+        outcome: 'told',
+        toldAt: body.toldAt,
+        recipient: body.recipient,
+        reference: body.reference,
+        noneReason: null,
+        settledAt: body.toldAt,
+      };
+    } else {
+      if (!canMarkNoneAffected(body.audience)) {
+        throw fieldError('outcome', 'The national cyber security authority must always be told.');
+      }
+      // Settled when the decision is recorded, never backdated: a correction of
+      // the reason keeps the original time.
+      data = {
+        outcome: 'none_affected',
+        toldAt: null,
+        recipient: null,
+        reference: null,
+        noneReason: body.reason,
+        settledAt: existing?.outcome === 'none_affected' ? existing.settledAt : now,
+      };
     }
+
     await prisma.$transaction(async (tx) => {
-      await tx.incident.update({
-        where: { id: incident.id },
-        data: {
-          externallyReportedAt: body.reportedAt,
-          externalRecipient: body.recipient,
-          externalReference: body.reference,
-        },
+      await tx.incidentExternalNotice.upsert({
+        where: { incidentId_audience: { incidentId: incident.id, audience: body.audience } },
+        create: { incidentId: incident.id, audience: body.audience, recordedById: user.id, ...data },
+        update: { recordedById: user.id, ...data },
       });
+      const what = data.outcome === 'told' ? `${label}: told.` : `${label}: none affected.`;
       await addEvent(
         tx,
         incident.id,
         user.id,
         'external_report',
-        incident.externallyReportedAt ? 'External report details corrected.' : 'External report recorded.',
+        existing ? `External report corrected. ${what}` : `External report recorded. ${what}`,
+        { fromValue: existing?.outcome ?? null, toValue: `${body.audience}:${data.outcome}` },
       );
     });
     res.json(await detailOrNotFound(user, incident.id));
@@ -1282,8 +1365,8 @@ function assertClassFields(
 /**
  * FR-13.20 - the external-report fields after a class or severity change (never
  * a new duty on a rejected record: externalReportDueAt says so).
- * Empty when nothing changes. A report already recorded is kept, with its due
- * date, even when the duty would otherwise go away; a moved due date resets
+ * Empty when nothing changes. Once all three audiences are settled, the due
+ * date is kept even when the duty would otherwise go away (keepsDueDate); a moved due date resets
  * the reminder stamps so the scheduler warns again.
  */
 function dueUpdate(
@@ -1291,7 +1374,7 @@ function dueUpdate(
   next: { class: IncidentClass; severity: IncidentSeverity },
 ): { externalReportDueAt?: Date | null; externalReminderSentAt?: null; externalOverdueSentAt?: null } {
   const due = externalReportDueAt({ ...next, status: incident.status, detectedAt: incident.detectedAt });
-  if (due === null && incident.externallyReportedAt) return {};
+  if (due === null && keepsDueDate(incident.notices)) return {};
   if ((due?.getTime() ?? null) === (incident.externalReportDueAt?.getTime() ?? null)) return {};
   return { externalReportDueAt: due, externalReminderSentAt: null, externalOverdueSentAt: null };
 }

@@ -6,12 +6,13 @@ holds the conventions that are easy to break.
 ## The source of truth is the PRD
 
 `docs/PRD-v1.8.docx` is the specification (v1.1 to v1.7 are kept as previous
-versions). v1.8 records the answers to Q23 and Q24 and adds rules **not built yet**:
+versions). v1.8 records the answers to Q23 and Q24 and adds rules that **are built** (GAP-20, GAP-21):
 Saturday as a working day for every response target, first-response working hours
 (Mon–Fri 08:30–17:30 less 12:30–13:30, Sat 08:30–12:30, East Africa Time; Not set takes the
 medium target) (GAP-20); and, for incidents, rejected ones out of report figures, people's
 details expiring on rejected and stale records, and external reporting recorded per audience
-(national cyber security authority, affected partners, affected individuals) (GAP-21).
+(national cyber security authority, affected partners, affected individuals) (GAP-21). Follow-up
+actions on a rejected incident are ignored everywhere (FR-13.13).
 v1.7 specifies the incident reporting module (3.13, FR-13, NFR-10) for
 service, security and field/safety incidents, which **is built** (closes GAP-19; see "Incidents"
 below). Q18–Q22 are answered (email for SEV1/SEV2, 7-year records, 72-hour external
@@ -54,7 +55,9 @@ Business rules belong in `server/src/domain/`, not in route handlers:
 - `notifications.ts` — the only fan-out table
 - `uploads.ts` — the only allow-list and size table
 - `issue-number.ts` — the only issue-number format and counter
-- `holidays.ts` — the only definition of a working day (FR-7.3)
+- `holidays.ts` — the only definition of a working day (Sundays and holidays are not; Saturday
+  is) and of working hours (FR-7.3, FR-7.4a)
+- `response-targets.ts` — the only first-response targets for issues (FR-7.4a)
 - `integrations.ts` — the only key handling and identity-token verification (FR-12)
 - `webhooks.ts` — the only outbound event signing and retry policy (FR-12.10)
 - `languages.ts` — the only language selection and review gate (FR-12.12); admin edits
@@ -136,6 +139,9 @@ has unit tests beside it; a rule change should start with the test.
   Never copy them into `details`, a timeline entry, a notification or an email.
 - The timeline is append-only. A close must write a `status` event with `toValue = 'closed'`;
   the retention job relies on it.
+- External reporting is settled per audience (`incident_external_notices`); the authority can
+  never be "none affected". `incident-rules.ts` decides what is outstanding or late.
+- A rejected incident takes no follow-up actions: use `takesFollowUps` / `isActionOverdue`.
 - Tell people only through `notifyIncident` and `queueIncidentEmail`. Email carries the number,
   class, severity, status and a sign-in link, nothing else, over an encrypted connection.
 - Incidents never appear in the embedded module or a webhook, and their text is not logged.

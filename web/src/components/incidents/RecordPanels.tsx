@@ -305,7 +305,9 @@ export function ReviewPanel({ incident }: { incident: IncidentDetail }) {
               />
             </Field>
           ))}
-          <p className="text-xs text-slate-500">Add follow-up actions in the panel below.</p>
+          {incident.status !== 'rejected' && (
+            <p className="text-xs text-slate-500">Add follow-up actions in the panel below.</p>
+          )}
           <div className="flex gap-2">
             <Button type="submit" size="sm" variant="primary" disabled={save.isPending}>
               Save review
@@ -366,16 +368,20 @@ export function ReviewPanel({ incident }: { incident: IncidentDetail }) {
 
 export function ActionsPanel({ incident }: { incident: IncidentDetail }) {
   const [adding, setAdding] = useState(false);
+  // The server offers no right on a deleted or a rejected record (FR-13.13, FR-13.15).
   const manage = incident.rights.manageActions && !incident.isDeleted;
+  const rejected = incident.status === 'rejected';
   if (!incident.rights.manageActions && incident.actions.length === 0) return null;
 
   return (
     <Panel
       title="Follow-up actions"
       description={
-        incident.rights.manageActions || incident.isDeleted
-          ? 'Closing the incident does not close its actions.'
-          : 'The actions that are yours.'
+        rejected
+          ? 'Kept as history. A rejected incident takes no follow-up actions.'
+          : incident.rights.manageActions || incident.isDeleted
+            ? 'Closing the incident does not close its actions.'
+            : 'The actions that are yours.'
       }
     >
       <div className="space-y-3">
@@ -410,9 +416,9 @@ function ActionRow({ incident, action }: { incident: IncidentDetail; action: Inc
       api.patch<IncidentDetail>(`/incidents/${incident.id}/actions/${action.id}`, body),
     { onDone: () => setMode('view') },
   );
-  const live = !incident.isDeleted;
+  const live = !incident.isDeleted && incident.status !== 'rejected';
 
-  if (mode === 'edit') {
+  if (mode === 'edit' && live) {
     return (
       <li className="py-3">
         <ActionForm incident={incident} action={action} onClose={() => setMode('view')} />
@@ -651,7 +657,7 @@ export function PeoplePanel({ incident }: { incident: IncidentDetail }) {
   return (
     <Panel
       title="People involved"
-      description="Seen only by the lead and administrators. Removed 2 years after the incident is closed."
+      description="Seen only by the lead and administrators. Removed 2 years after the incident is closed or rejected, or, if it is neither, 2 years after it was reported once nobody has updated it for 6 months."
     >
       <div className="space-y-3 text-sm">
         <ServerError error={add.error ?? remove.error} />

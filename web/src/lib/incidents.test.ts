@@ -6,6 +6,8 @@ import {
   boardColumns,
   boardQuery,
   buildDetails,
+  audienceList,
+  externalFlag,
   describeIncident,
   detailForm,
   detailRows,
@@ -210,5 +212,33 @@ describe('notifications (FR-13.14)', () => {
     expect(describeIncident(n)).toBe('was moved to Contained by Meron.');
     expect(incidentSummary(n)).toBe('Security incident · SEV2 High · Contained');
     expect(describeIncident({ ...n, type: 'incident.action_overdue' })).not.toContain('Meron');
+  });
+
+  it('names the audiences still to be told on an external reminder (FR-13.20)', () => {
+    const reminder: IncidentNotification = {
+      ...n,
+      type: 'incident.external_overdue',
+      data: { ...n.data, outstandingAudiences: ['partners', 'individuals'] },
+    };
+    expect(describeIncident(reminder)).toBe(
+      'is past its deadline for reporting outside the organization. Still to be told: affected partners and affected individuals.',
+    );
+    expect(describeIncident({ ...n, type: 'incident.external_reminder' })).toBe(
+      'must soon be reported outside the organization.',
+    );
+    expect(audienceList(['authority', 'partners', 'individuals'])).toBe(
+      'national cyber security authority, affected partners and affected individuals',
+    );
+    expect(audienceList(['authority'])).toBe('national cyber security authority');
+  });
+
+  it('marks an open duty in the list with the audiences left (FR-13.20)', () => {
+    expect(externalFlag({ state: 'overdue', outstanding: ['individuals'] })).toBe(
+      'External report overdue: 1 of 3 audience to tell',
+    );
+    expect(externalFlag({ state: 'outstanding', outstanding: ['authority', 'partners', 'individuals'] })).toBe(
+      'External report due: 3 of 3 audiences to tell',
+    );
+    expect(externalFlag({ state: 'reported_late', outstanding: [] })).toBeNull();
   });
 });

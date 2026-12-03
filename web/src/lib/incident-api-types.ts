@@ -20,6 +20,38 @@ export type IncidentStatus =
   | 'rejected';
 export type AckState = 'met' | 'missed' | 'pending' | 'none';
 export type ExternalState = 'none' | 'outstanding' | 'overdue' | 'reported' | 'reported_late';
+/** FR-13.20 (Q23) - the three audiences of the 72-hour duty. */
+export type ExternalAudience = 'authority' | 'partners' | 'individuals';
+export type ExternalOutcome = 'told' | 'none_affected';
+
+/** Every viewer: whether and when each audience was settled. */
+export type ExternalAudienceState = {
+  audience: ExternalAudience;
+  label: string;
+  outcome: ExternalOutcome | null;
+  settledAt: string | null;
+  late: boolean;
+};
+
+/** Admins only: what was recorded for an audience. */
+export type ExternalRecord = {
+  audience: ExternalAudience;
+  toldAt: string | null;
+  recipient: string | null;
+  reference: string | null;
+  noneReason: string | null;
+  recordedBy: NamedRef | null;
+  updatedAt: string;
+};
+
+export type ExternalSummary = {
+  dueAt: string | null;
+  state: ExternalState;
+  /** When the last audience was settled; null while any is outstanding. */
+  reportedAt: string | null;
+  outstanding: ExternalAudience[];
+  audiences: ExternalAudienceState[];
+};
 export type ActionState = 'open' | 'done' | 'dropped';
 export type AckTarget = { unit: 'hours' | 'working_days'; value: number };
 
@@ -64,7 +96,7 @@ export type IncidentListItem = {
   lead: NamedRef | null;
   applications: { id: number; name: string }[];
   ackState: AckState;
-  external: { dueAt: string | null; reportedAt: string | null; state: ExternalState };
+  external: ExternalSummary;
   isDeleted: boolean;
   availableTransitions: IncidentStatus[];
   rights: IncidentRights;
@@ -159,10 +191,7 @@ export type IncidentDetail = Omit<IncidentListItem, 'rights' | 'external'> & {
   restricted: boolean;
   ackTarget: AckTarget;
   participants: (NamedRef & { role: Role })[];
-  external: IncidentListItem['external'] & {
-    recipient?: string | null;
-    reference?: string | null;
-  };
+  external: ExternalSummary & { records?: ExternalRecord[] };
   hasReview: boolean;
   timeline: TimelineEntry[];
   review?: IncidentReview | null;
@@ -231,12 +260,16 @@ export type ExternalRow = {
   number: string;
   dueAt: string | null;
   reportedAt: string | null;
+  outstanding: ExternalAudience[];
+  late: ExternalAudience[];
 };
 
 export type IncidentReportData = {
   period: { from: string; to: string };
   class: IncidentClass | null;
   total: number;
+  /** FR-13.15 - rejected incidents are in no other figure. */
+  rejected: number;
   byClass: { class: IncidentClass; label: string; count: number }[];
   byType: { typeId: number; name: string; class: IncidentClass; count: number }[];
   bySeverity: { severity: IncidentSeverity; label: string; count: number }[];

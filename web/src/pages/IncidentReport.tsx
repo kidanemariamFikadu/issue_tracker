@@ -1,8 +1,8 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import type { DurationStats, ExternalRow, IncidentReportData } from '../lib/incident-api-types';
-import { CLASSES, CLASS_LABELS, formatHours, reportRequest } from '../lib/incidents';
+import type { DurationStats, ExternalAudience, ExternalRow, IncidentReportData } from '../lib/incident-api-types';
+import { CLASSES, CLASS_LABELS, EXTERNAL_AUDIENCE_LABELS, formatHours, reportRequest } from '../lib/incidents';
 import { PRESETS, presetRange } from '../lib/report-range';
 import { EmptyState, Spinner, inputClass } from '../components/ui';
 import { Panel, card, fieldLabel, focusRing, table } from '../components/design';
@@ -10,7 +10,10 @@ import { day, ServerError, when } from '../components/incidents/shared';
 
 const pill = `rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 ${focusRing}`;
 
-/** FR-13.15 - the admin incident report. The period and class live in the URL. */
+/**
+ * FR-13.15 - the admin incident report. The period and class live in the URL.
+ * Rejected incidents are in no figure; only their number is shown.
+ */
 export function IncidentReport() {
   const [params, setParams] = useSearchParams();
   const request = reportRequest(params);
@@ -102,6 +105,10 @@ function Figures({ data }: { data: IncidentReportData }) {
         <Stat label="Open actions" value={data.actions.open} hint="as of now" />
         <Stat label="Overdue actions" value={data.actions.overdue} hint="as of now" />
       </div>
+      <p className="text-sm text-slate-600">
+        Rejected (not an incident) in this period: <span className="font-semibold">{data.rejected}</span>.
+        Rejected incidents are left out of every other figure on this report.
+      </p>
 
       <div className="grid gap-5 lg:grid-cols-3">
         <Counts title="By class" rows={data.byClass.map((r) => [r.label, r.count])} />
@@ -150,7 +157,7 @@ function Figures({ data }: { data: IncidentReportData }) {
       >
         <div className="space-y-5">
           <div className="grid grid-cols-3 gap-3">
-            <Stat label="Outstanding" value={data.external.outstanding} hint="due, not yet reported" />
+            <Stat label="Outstanding" value={data.external.outstanding} hint="due, an audience not yet told" />
             <Stat label="Overdue" value={data.external.overdue} hint="deadline passed" />
             <Stat label="Reported late" value={data.external.late} hint="after the deadline" />
           </div>
@@ -177,16 +184,22 @@ function ExternalList({ title, rows }: { title: string; rows: ExternalRow[] }) {
     <div>
       <h3 className="mb-2 text-sm font-semibold">{title}</h3>
       <Table
-        head={['Incident', 'Deadline', 'Reported']}
+        head={['Incident', 'Deadline', 'Still to tell', 'Told late', 'Settled']}
         rows={rows.map((r) => [
           <IncidentRef key={r.id} id={r.id} number={r.number} />,
           r.dueAt ? when(r.dueAt) : '—',
+          // FR-13.20 - per audience: who is still outstanding, and who was settled late.
+          r.outstanding.length ? audienceNames(r.outstanding) : '—',
+          r.late.length ? audienceNames(r.late) : '—',
           r.reportedAt ? when(r.reportedAt) : 'Not yet',
         ])}
       />
     </div>
   );
 }
+
+const audienceNames = (audiences: ExternalAudience[]) =>
+  audiences.map((a) => EXTERNAL_AUDIENCE_LABELS[a]).join(', ');
 
 function Counts({ title, rows }: { title: string; rows: [string, number][] }) {
   return (

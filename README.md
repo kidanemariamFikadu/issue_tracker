@@ -120,7 +120,8 @@ be unit-tested without a database:
 | `notifications.ts` | FR-5.1 — who hears about what, and who never does |
 | `uploads.ts` | FR-1.2, NFR-3 — allowed types, size limits, private storage |
 | `issue-number.ts` | FR-1.3 — the atomic `IR-00000` counter |
-| `holidays.ts` | FR-7.3 — Ethiopian public holidays for the triage SLA |
+| `holidays.ts` | FR-7.3, FR-7.4a — the working calendar: working days, working hours and Ethiopian public holidays |
+| `response-targets.ts` | FR-7.4a — the first-response target of each priority |
 | `integrations.ts` | FR-12.1/12.2 — module keys, secret encryption, identity tokens |
 | `webhooks.ts` | FR-12.10 — outbound events, signing and the retry schedule |
 | `languages.ts` | FR-12.12 — module language selection and the review gate |
@@ -175,7 +176,7 @@ API never skips a night:
 | Send and retry outbound webhooks | every minute | FR-12.10 |
 | Send and retry incident email | every minute (a failure is retried after 15 minutes, for about 24 hours) | FR-13.19 |
 | Remind of external reporting deadlines and overdue follow-up actions | every 15 minutes | FR-13.13, FR-13.20 |
-| Remove people's details from incidents after 2 years, security and field records after 7 | 02:45 daily | FR-13.16, FR-13.17 |
+| Remove people's details from incidents 2 years after closing or rejection (or 2 years after reporting, if neither and quiet for 6 months), and security and field records 7 years after closing | 02:45 daily | FR-13.16, FR-13.17 |
 | Close issues resolved 14+ days ago | hourly | FR-2.5 |
 | Delete attachments on issues closed 2+ years | 02:30 daily | NFR-7 |
 | Prune expired sessions and invite links | 03:30 daily | housekeeping |
@@ -555,12 +556,6 @@ Tracked against the PRD rather than pretending it is all finished.
 
 - **Incidents (3.13)** are built but have not been checked in a browser, and no
   message has been sent through a real mail server.
-- **GAP-21 — incident rules agreed in v1.8** are not built: rejected incidents out
-  of report figures, people's details expiring on rejected and stale incidents, and
-  external reporting recorded per audience (FR-13.15, FR-13.16, FR-13.20).
-- **GAP-20 — first-response targets for issues (FR-7.4a)** and Saturday as a
-  working day (FR-7.3) are agreed and not built.
-
 - **GAP-17 — module languages: the code is done, the review is not.** The
   mechanism is built and tested (FR-12.12): selection in the PRD's order, tag
   matching so `am-ET` and `amh` both mean Amharic, English fallback for any
@@ -592,6 +587,11 @@ scheduler both say so.
 - **GAP-8** — bulk triage (FR-2.9) and admin delete/restore (FR-8.5), below.
 - **GAP-14** — `GET /users/lookup` is narrowed for reporters (FR-4.2, Q11).
 - **GAP-15** — Ethiopian public holidays in the triage SLA (FR-7.3, Q12).
+- **GAP-20** — first-response targets by priority and Saturday as a working day
+  (FR-7.3, FR-7.4a, Q18, Q24). Not yet checked in a browser.
+- **GAP-21** — the incident rules of PRD v1.8: rejected incidents out of the report
+  (FR-13.15), people's details expiring on rejected and stale incidents (FR-13.16),
+  external reporting recorded per audience (FR-13.20). Not yet checked in a browser.
 
 ## Incidents
 
@@ -607,8 +607,50 @@ organization within 72 hours of being noticed. Both need the scheduler running, 
 email needs the `SMTP_*` variables. An email carries only the number, class,
 severity, status and a link.
 
+External reporting (FR-13.20) is recorded per audience: the national cyber
+security authority, affected partners and affected individuals. For each, an admin
+records when they were told, to whom and under what reference
+(`PATCH /incidents/:id/external-report` with `audience`, `outcome: "told"`,
+`toldAt`, `recipient`, `reference`), or marks partners or individuals as none
+affected with a reason (`outcome: "none_affected"`, `reason`; never the
+authority). Sending it again corrects the record and adds a timeline entry. The
+duty is overdue until all three are settled, and the 48-hour and deadline
+reminders go out while any is open; the in-app reminder names the audiences still
+to be told, the email does not. All three settled, it is reported, or reported
+late if any was settled after the deadline. A "none affected" decision is dated
+when it is recorded (it cannot be backdated), so one recorded after the deadline
+counts as late. Lowering the severity, changing the class or rejecting removes a
+duty that is not fully settled; a fully settled one keeps its deadline so the
+on-time or late verdict stays. What was recorded is never removed. The admins
+write and send the report themselves; the incident shows the checklist (what
+happened and when, data and people affected, containment so far, a contact). The
+CSV export has one column per audience (how and when it was settled, or
+outstanding), but not the recipient, reference or reason.
+
+The admin report leaves rejected incidents out of every figure and shows only how
+many there were; the list, board and CSV export still include them (FR-13.15).
+
+A rejected incident takes no follow-up actions (FR-13.13, FR-13.15). Those it
+already has stay on the record as history: none can be added or changed (the API
+answers 409), none is ever overdue or reminded about, and none is listed in
+`GET /incidents/actions/mine`. Rejection is terminal.
+
+Acknowledgement targets in working days use the FR-7.3 calendar, so Saturday
+counts.
+
+Names and contacts of people involved are removed 2 years after an incident is
+closed or rejected. For one that is neither (a reopened one included), they are
+removed 2 years after it was reported, unless a person added to its timeline in
+the last 6 months (every change a person makes does). Security and field or safety
+records go 7 years after closing; service incidents are kept indefinitely
+(FR-13.16, FR-13.17).
+
 After pulling this change run `npm install` (adds `nodemailer`) and
-`npm --workspace server run prisma:deploy`.
+`npm --workspace server run prisma:deploy`. The migration
+`20261203120000_external_notices_per_audience` moves each earlier single external
+report into the authority's record and then drops the old `externally_reported_at`,
+`external_recipient` and `external_reference` columns; run `npm run test:db:setup`
+for the test database too.
 
 ## Branding
 
@@ -643,10 +685,22 @@ Admins see these under **Reports** (FR-7). The first four existed before v1.6:
 - **General** — created and resolved over time, median time to resolve, resolved per
   person, open issues by age.
 - **User**, **Triage** (G3, FR-7.3) and the holiday check.
-- **Response time** (FR-7.4) — median and 90th percentile from creation to first
-  assignment and to first response, the share answered within one working day, by
-  priority and by application. A first response is the first staff comment the reporter
-  can read (on a module-filed issue, one marked visible to the reporter).
+- **Response time** (FR-7.4, FR-7.4a) — median and 90th percentile from creation to first
+  assignment and to first response, the share answered within target and the share
+  answered before the next working day began, by priority and by application. A first
+  response is the first staff comment the reporter can read (on a module-filed issue,
+  one marked visible to the reporter). Targets follow the issue's current priority:
+  high 4 working hours, medium and Not set 1 working day, low 3 working days. A target
+  of N working days runs to the end of the Nth working day after the day of filing (UTC
+  days), as incident acknowledgement does; the older one-working-day share is one day
+  stricter. An unanswered issue still inside its target is counted as pending and left
+  out of the share.
+
+**Working calendar** (FR-7.3, `domain/holidays.ts`): Sundays and Ethiopian public
+holidays are the only non-working days, for the triage target, the dashboard, first
+response and incident acknowledgement alike. Working hours are Monday to Friday
+08:30–17:30 less 12:30–13:30 and Saturday 08:30–12:30, East Africa Time. Figures for
+earlier periods are calculated by this rule too.
 - **Reopen rate** (FR-7.5) — how many resolutions were followed by a reopen, by
   application, category and resolver, split into reopened by the reporter and by staff,
   plus the issues reopened more than once. An automatic close is not a reopen.

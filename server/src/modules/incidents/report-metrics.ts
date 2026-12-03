@@ -2,13 +2,20 @@ import type { IncidentClass, IncidentSeverity, IncidentStatus } from '@prisma/cl
 import {
   ackState,
   CLASS_LABELS,
+  externalSettledAt,
   externalState,
+  isLateNotice,
+  outstandingAudiences,
+  type ExternalAudience,
+  type ExternalNotice,
   SEVERITY_LABELS,
 } from '../../domain/incident-rules.js';
 
 /**
  * FR-13.15 - the arithmetic of the incident report. Pure, so it is unit-tested
- * without a database; the route only fetches rows the viewer may see.
+ * without a database; the route only fetches rows the viewer may see. Rejected
+ * incidents are passed in with the rest and left out here; actions and external
+ * duties of rejected incidents must not be passed in at all.
  */
 
 const HOUR = 3_600_000;
@@ -55,7 +62,7 @@ export type ReportExternal = {
   id: string;
   number: string;
   externalReportDueAt: Date | null;
-  externallyReportedAt: Date | null;
+  notices: Pick<ExternalNotice, 'audience' | 'settledAt'>[];
 };
 
 const CLASSES: IncidentClass[] = ['service', 'security', 'field_safety'];
@@ -77,7 +84,9 @@ export function summariseIncidents(params: {
   now?: Date;
 }) {
   const now = params.now ?? new Date();
-  const { incidents } = params;
+  // FR-13.15 - a rejected record is not an incident: it is left out of every
+  // figure below, and only counted.
+  const incidents = params.incidents.filter((i) => i.status !== 'rejected');
   const today = now.toISOString().slice(0, 10);
 
   const byClass = CLASSES.map((c) => ({
@@ -109,7 +118,6 @@ export function summariseIncidents(params: {
     const counts = { severity: s, label: SEVERITY_LABELS[s], met: 0, missed: 0, pending: 0 };
     for (const i of incidents.filter((x) => x.severity === s)) {
       const state = ackState(i, now);
-      // A rejected record has no target to meet or miss.
       if (state !== 'none') counts[state] += 1;
     }
     return counts;
@@ -130,7 +138,15 @@ export function summariseIncidents(params: {
   const external = { outstanding: [] as ExternalRow[], overdue: [] as ExternalRow[], late: [] as ExternalRow[] };
   for (const x of params.externals) {
     const state = externalState(x, now);
-    const row = { id: x.id, number: x.number, dueAt: x.externalReportDueAt, reportedAt: x.externallyReportedAt };
+    // FR-13.20 - which audiences are still to be told, and which were settled late.
+    const row: ExternalRow = {
+      id: x.id,
+      number: x.number,
+      dueAt: x.externalReportDueAt,
+      reportedAt: externalSettledAt(x.notices),
+      outstanding: x.externalReportDueAt ? outstandingAudiences(x.notices) : [],
+      late: x.notices.filter((n) => isLateNotice(n, x.externalReportDueAt)).map((n) => n.audience),
+    };
     if (state === 'outstanding') external.outstanding.push(row);
     else if (state === 'overdue') external.overdue.push(row);
     else if (state === 'reported_late') external.late.push(row);
@@ -138,6 +154,7 @@ export function summariseIncidents(params: {
 
   return {
     total: incidents.length,
+    rejected: params.incidents.length - incidents.length,
     byClass,
     byType: [...types.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     bySeverity,
@@ -165,4 +182,12 @@ export function summariseIncidents(params: {
   };
 }
 
-type ExternalRow = { id: string; number: string; dueAt: Date | null; reportedAt: Date | null };
+type ExternalRow = {
+  id: string;
+  number: string;
+  dueAt: Date | null;
+  /** When the last audience was settled; null while any is outstanding. */
+  reportedAt: Date | null;
+  outstanding: ExternalAudience[];
+  late: ExternalAudience[];
+};

@@ -1,4 +1,4 @@
-import type { IncidentClass, IncidentSeverity, IncidentStatus } from './incident-api-types';
+import type { ExternalAudience, IncidentClass, IncidentSeverity, IncidentStatus } from './incident-api-types';
 
 export type Role = 'user' | 'dev' | 'admin';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -203,6 +203,8 @@ export type IncidentNotification = {
     severity: IncidentSeverity;
     status: IncidentStatus;
     actorName: string;
+    /** FR-13.20 - on the external reminders: the audiences still to be told. */
+    outstandingAudiences?: ExternalAudience[];
   };
 };
 

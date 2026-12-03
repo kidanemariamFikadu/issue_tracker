@@ -63,6 +63,16 @@ async function world() {
 
 type World = Awaited<ReturnType<typeof world>>;
 
+/** FR-13.20 - every audience told at `at`, the authority under `reference`. */
+async function tellAll(agent: Agent, id: string, at: Date, reference: string) {
+  for (const audience of ['authority', 'partners', 'individuals']) {
+    await agent
+      .patch(`/api/incidents/${id}/external-report`)
+      .send({ audience, outcome: 'told', toldAt: at.toISOString(), recipient: 'Regulator', reference })
+      .expect(200);
+  }
+}
+
 async function report(
   w: World,
   cls: IncidentClass,
@@ -415,19 +425,16 @@ describe('severity and the external duty (FR-13.5, FR-13.20)', () => {
     expect(await prisma.incidentEmail.count({ where: { incidentId: inc.id, kind: 'raised' } })).toBe(1);
 
     // The reporter sees the due date and state, not the recipient or reference.
-    await w.as.admin
-      .patch(`/api/incidents/${inc.id}/external-report`)
-      .send({ reportedAt: new Date().toISOString(), recipient: 'Regulator', reference: 'REF-1' })
-      .expect(200);
+    await tellAll(w.as.admin, inc.id, new Date(), 'REF-1');
     const asReporter = (await w.as.reporter.get(`/api/incidents/${inc.id}`).expect(200)).body;
     expect(asReporter.external.state).toBe('reported');
-    expect(asReporter.external).not.toHaveProperty('recipient');
+    expect(asReporter.external).not.toHaveProperty('records');
     expect(JSON.stringify(asReporter)).not.toContain('REF-1');
 
-    // Lowering keeps a report already recorded.
+    // Lowering keeps a report already complete.
     const lowered = (await w.as.admin.patch(path).send({ severity: 'sev3', reason: 'Not personal data' }).expect(200)).body;
     expect(lowered.external.state).toBe('reported');
-    expect(lowered.external.reference).toBe('REF-1');
+    expect(lowered.external.records.map((r: { reference: string }) => r.reference)).toContain('REF-1');
   });
 
   it('removes an outstanding duty when lowered, and never creates one for a service incident', async () => {
@@ -451,7 +458,7 @@ describe('severity and the external duty (FR-13.5, FR-13.20)', () => {
     await w.as.admin.patch(`/api/incidents/${inc.id}/severity`).send({ severity: 'sev4', reason: 'Again' }).expect(200);
     await w.as.admin
       .patch(`/api/incidents/${inc.id}/external-report`)
-      .send({ reportedAt: new Date().toISOString(), recipient: 'x', reference: 'y' })
+      .send({ audience: 'authority', outcome: 'told', toldAt: new Date().toISOString(), recipient: 'x', reference: 'y' })
       .expect(422);
 
     const svc = await created(w, 'service', { severity: 'sev1' });
@@ -526,22 +533,124 @@ describe('a rejected record counts against nothing (FR-13.6, FR-13.18, FR-13.20)
     });
   });
 
-  it('keeps a report already recorded, without counting it as late', async () => {
+  it('keeps a report already complete, without counting it as late', async () => {
     const w = await world();
     const detectedAt = new Date(Date.now() - 100 * HOUR).toISOString();
     const inc = await created(w, 'security', { severity: 'sev1', occurredAt: detectedAt, detectedAt });
-    await w.as.admin
-      .patch(`/api/incidents/${inc.id}/external-report`)
-      .send({ reportedAt: new Date().toISOString(), recipient: 'Regulator', reference: 'REF-2' })
-      .expect(200);
+    await tellAll(w.as.admin, inc.id, new Date(), 'REF-2');
     const rejected = (
       await w.as.admin.patch(`/api/incidents/${inc.id}/status`).send({ status: 'rejected', reason: 'A drill' }).expect(200)
     ).body;
     expect(rejected.external.dueAt).not.toBeNull();
-    expect(rejected.external.reference).toBe('REF-2');
+    expect(rejected.external.records.map((r: { reference: string }) => r.reference)).toContain('REF-2');
     expect(await prisma.incidentEvent.count({ where: { incidentId: inc.id, kind: 'external_duty' } })).toBe(0);
     const rep = (await w.as.admin.get('/api/reports/incidents').expect(200)).body;
     expect(rep.external.late).toBe(0);
+  });
+});
+
+describe('external reporting per audience (FR-13.20, GAP-21)', () => {
+  const path = (id: string) => `/api/incidents/${id}/external-report`;
+  const told = (audience: string, at: Date, reference = 'REF') => ({
+    audience,
+    outcome: 'told',
+    toldAt: at.toISOString(),
+    recipient: 'Someone',
+    reference,
+  });
+
+  it('is overdue until all three audiences are settled, then late if any was after the deadline', async () => {
+    const w = await world();
+    const detectedAt = new Date(Date.now() - 100 * HOUR);
+    const inc = await created(w, 'security', {
+      severity: 'sev1',
+      occurredAt: detectedAt.toISOString(),
+      detectedAt: detectedAt.toISOString(),
+    });
+    const inTime = new Date(detectedAt.getTime() + 10 * HOUR);
+    await w.as.admin.patch(path(inc.id)).send(told('authority', inTime, 'AUTH-1')).expect(200);
+    const one = (
+      await w.as.admin
+        .patch(path(inc.id))
+        .send({ audience: 'partners', outcome: 'none_affected', reason: 'Only internal systems' })
+        .expect(200)
+    ).body;
+    expect(one.external.state).toBe('overdue');
+    expect(one.external.outstanding).toEqual(['individuals']);
+    // Recorded now, after the deadline: "none affected" counts as late.
+    expect(one.external.audiences.find((a: { audience: string }) => a.audience === 'partners')).toMatchObject({
+      outcome: 'none_affected',
+      late: true,
+    });
+    const done = (await w.as.admin.patch(path(inc.id)).send(told('individuals', inTime)).expect(200)).body;
+    expect(done.external.state).toBe('reported_late');
+    expect(done.external.outstanding).toEqual([]);
+    expect(done.external.records.find((r: { audience: string }) => r.audience === 'partners').noneReason).toBe(
+      'Only internal systems',
+    );
+
+    const list = (await w.as.admin.get('/api/incidents').expect(200)).body.data;
+    expect(list[0].external.state).toBe('reported_late');
+    const rep = (await w.as.admin.get('/api/reports/incidents').expect(200)).body;
+    expect(rep.external.late).toBe(1);
+    expect(rep.external.items.late[0].late).toEqual(['partners']);
+
+    // Correcting partners to "told in time" clears the lateness; the timeline only grows.
+    const before = await prisma.incidentEvent.count({ where: { incidentId: inc.id, kind: 'external_report' } });
+    const fixed = (await w.as.admin.patch(path(inc.id)).send(told('partners', inTime)).expect(200)).body;
+    expect(fixed.external.state).toBe('reported');
+    expect(await prisma.incidentEvent.count({ where: { incidentId: inc.id, kind: 'external_report' } })).toBe(before + 1);
+    expect(await prisma.incidentExternalNotice.count({ where: { incidentId: inc.id } })).toBe(3);
+  });
+
+  it('validates with 422, hides with 404 and refuses non-admins with 403', async () => {
+    const w = await world();
+    const inc = await created(w, 'security', { severity: 'sev2' });
+    const now = new Date();
+    // The authority can never be "none affected".
+    await w.as.admin
+      .patch(path(inc.id))
+      .send({ audience: 'authority', outcome: 'none_affected', reason: 'No one' })
+      .expect(422);
+    await w.as.admin.patch(path(inc.id)).send({ audience: 'partners', outcome: 'none_affected' }).expect(422);
+    await w.as.admin.patch(path(inc.id)).send({ audience: 'press', outcome: 'told' }).expect(422);
+    await w.as.admin.patch(path(inc.id)).send({ ...told('authority', now), reference: '' }).expect(422);
+    await w.as.admin.patch(path(inc.id)).send(told('authority', new Date(now.getTime() + 2 * HOUR))).expect(422);
+    await w.as.admin.patch(path(inc.id)).send(told('authority', new Date(now.getTime() - 10 * HOUR))).expect(422);
+    // The reporter can see it but not record; a stranger cannot see it at all.
+    await w.as.reporter.patch(path(inc.id)).send(told('authority', now)).expect(403);
+    await w.as.stranger.patch(path(inc.id)).send(told('authority', now)).expect(404);
+    expect(await prisma.incidentExternalNotice.count()).toBe(0);
+
+    // Deleted incidents cannot be recorded on.
+    await w.as.admin.delete(`/api/incidents/${inc.id}`).send({ reason: 'Duplicate' }).expect(200);
+    await w.as.admin.patch(path(inc.id)).send(told('authority', now)).expect(404);
+  });
+
+  it('lowering removes a partly settled duty but keeps what was recorded', async () => {
+    const w = await world();
+    const inc = await created(w, 'security', { severity: 'sev1' });
+    await w.as.admin.patch(path(inc.id)).send(told('authority', new Date())).expect(200);
+    const lowered = (
+      await w.as.admin.patch(`/api/incidents/${inc.id}/severity`).send({ severity: 'sev3', reason: 'No data' }).expect(200)
+    ).body;
+    expect(lowered.external).toMatchObject({ dueAt: null, state: 'none', outstanding: [] });
+    expect(lowered.external.records).toHaveLength(1);
+    expect(await prisma.incidentEvent.count({ where: { incidentId: inc.id, kind: 'external_duty' } })).toBe(1);
+  });
+
+  it('exports one escaped column per audience', async () => {
+    const w = await world();
+    const inc = await created(w, 'security', { severity: 'sev1' });
+    await w.as.admin.patch(path(inc.id)).send(told('authority', new Date(), '=HYPERLINK("x")')).expect(200);
+    const csv = (await w.as.admin.get('/api/incidents/export').expect(200)).text;
+    const [header, row] = csv.replace(/^\uFEFF/, '').trim().split('\r\n');
+    expect(header).toContain('External: National cyber security authority');
+    expect(header).toContain('External: Affected individuals');
+    expect(row).toMatch(/Told \d{4}-/);
+    expect(row).toContain('Outstanding');
+    // The reference is not exported at all.
+    expect(csv).not.toContain('HYPERLINK');
   });
 });
 
@@ -653,12 +762,65 @@ describe('follow-up actions (FR-13.13)', () => {
     expect(dropped.body).not.toHaveProperty('review');
     await w.as.stranger.patch(one).send({ state: 'done' }).expect(404);
 
+    // FR-13.16 - an edit that leaves the state alone is still on the timeline.
+    const edits = () =>
+      prisma.incidentEvent.count({ where: { incidentId: inc.id, text: 'Follow-up action edited.' } });
+    await w.as.admin.patch(one).send({ description: 'Rotate all keys' }).expect(200);
+    await w.as.admin.patch(one).send({ description: 'Rotate all keys' }).expect(200);
+    expect(await edits()).toBe(1);
+
     // A new due date clears the overdue stamp so the job warns again.
     await prisma.incidentAction.update({ where: { id: actionId }, data: { overdueNotifiedAt: new Date() } });
     const later = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
     await w.as.admin.patch(one).send({ dueDate: later, state: 'open' }).expect(200);
     const row = await prisma.incidentAction.findUniqueOrThrow({ where: { id: actionId } });
     expect(row.overdueNotifiedAt).toBeNull();
+  });
+});
+
+describe('follow-up actions on a rejected incident (FR-13.13, FR-13.15)', () => {
+  it('keeps them as history: none listed, overdue, added or changed', async () => {
+    const w = await world();
+    const inc = await created(w, 'security');
+    const path = `/api/incidents/${inc.id}/actions`;
+    const due = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const added = await w.as.admin
+      .post(path)
+      .send({ description: 'Rotate keys', ownerId: w.users.reporter.id, dueDate: due })
+      .expect(201);
+    const one = `${path}/${added.body.actions[0].id as string}`;
+    expect((await w.as.reporter.get('/api/incidents/actions/mine').expect(200)).body.data).toHaveLength(1);
+
+    const rejected = (
+      await w.as.admin
+        .patch(`/api/incidents/${inc.id}/status`)
+        .send({ status: 'rejected', reason: 'A drill' })
+        .expect(200)
+    ).body;
+
+    expect(rejected.actions).toHaveLength(1);
+    expect(rejected.actions[0]).toMatchObject({
+      state: 'open',
+      overdue: false,
+      canEdit: false,
+      canChangeState: false,
+    });
+    expect(rejected.rights.manageActions).toBe(false);
+    for (const agent of [w.as.reporter, w.as.admin]) {
+      expect((await agent.get('/api/incidents/actions/mine').expect(200)).body.data).toEqual([]);
+    }
+
+    await w.as.admin
+      .post(path)
+      .send({ description: 'Another', ownerId: w.users.admin.id, dueDate: due })
+      .expect(409);
+    await w.as.admin.patch(one).send({ description: 'Changed' }).expect(409);
+    await w.as.reporter.patch(one).send({ state: 'done' }).expect(409);
+    // Someone who cannot see the incident still learns nothing (NFR-10).
+    await w.as.stranger.patch(one).send({ state: 'done' }).expect(404);
+
+    const rows = await prisma.incidentAction.findMany({ where: { incidentId: inc.id } });
+    expect(rows.map((r) => [r.description, r.state])).toEqual([['Rotate keys', 'open']]);
   });
 });
 
@@ -679,6 +841,35 @@ describe('admin incident types (FR-13.1)', () => {
 });
 
 describe('report (FR-13.15)', () => {
+  it('leaves rejected incidents out of every figure, shows their number and keeps them listed', async () => {
+    const w = await world();
+    await created(w, 'service', { severity: 'sev3' });
+    const gone = await created(w, 'security', { severity: 'sev2' });
+    const due = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    await w.as.admin
+      .post(`/api/incidents/${gone.id}/actions`)
+      .send({ description: 'Follow up', ownerId: w.users.admin.id, dueDate: due })
+      .expect(201);
+    await w.as.admin.patch(`/api/incidents/${gone.id}/status`).send({ status: 'rejected', reason: 'A drill' }).expect(200);
+
+    const rep = (await w.as.admin.get('/api/reports/incidents').expect(200)).body;
+    expect(rep).toMatchObject({ total: 1, rejected: 1, actions: { open: 0, overdue: 0 } });
+    expect(rep.byClass.find((c: { class: string }) => c.class === 'security').count).toBe(0);
+    expect(rep.byType).toHaveLength(1);
+    expect(rep.bySeverity.map((s: { count: number }) => s.count)).toEqual([0, 0, 1, 0]);
+
+    // The rejected number follows the class filter and the period.
+    const service = (await w.as.admin.get('/api/reports/incidents?class=service').expect(200)).body;
+    expect(service).toMatchObject({ total: 1, rejected: 0 });
+    const past = (await w.as.admin.get('/api/reports/incidents?from=2020-01-01&to=2020-01-31').expect(200)).body;
+    expect(past).toMatchObject({ total: 0, rejected: 0 });
+
+    const list = (await w.as.admin.get('/api/incidents').expect(200)).body;
+    expect(list.meta.total).toBe(2);
+    const csv = await w.as.admin.get('/api/incidents/export').expect(200);
+    expect(csv.text).toContain(gone.number);
+  });
+
   it('counts what is in the period, with reopens and targets', async () => {
     const w = await world();
     const a = await created(w, 'service', { severity: 'sev1' });

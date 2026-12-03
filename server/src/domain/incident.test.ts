@@ -4,7 +4,25 @@ import {
   canIncidentTransition,
   type IncidentState,
 } from './incident-lifecycle.js';
-import { ackState, externalReportDueAt, externalState, timeProblem } from './incident-rules.js';
+import {
+  ackState,
+  activityCutoff,
+  canMarkNoneAffected,
+  EXTERNAL_AUDIENCES,
+  externalReportDueAt,
+  externalSettledAt,
+  externalState,
+  isLateNotice,
+  keepsDueDate,
+  outstandingAudiences,
+  type ExternalAudience,
+  type ExternalNotice,
+  PEOPLE_RETENTION_YEARS,
+  retentionCutoff,
+  timeProblem,
+  isActionOverdue,
+  takesFollowUps,
+} from './incident-rules.js';
 import { canSeeIncidentShape, incidentRights, offeredRights } from './incident-visibility.js';
 import { formatIncidentNumber } from './incident-number.js';
 
@@ -121,10 +139,24 @@ describe('incident targets and deadlines', () => {
     expect(ackState({ ...incident, acknowledgedAt: null }, at('2026-12-05T10:30:00Z'))).toBe('pending');
   });
 
-  it('measures SEV3 in working days, so a weekend does not count', () => {
+  it('measures SEV3 in working days: Saturday counts, Sunday does not (Q24)', () => {
+    // 2026-12-04 is a Friday.
     const incident = { severity: 'sev3' as const, status: 'reported' as const, createdAt: at('2026-12-04T15:00:00Z') };
-    expect(ackState({ ...incident, acknowledgedAt: at('2026-12-07T15:00:00Z') })).toBe('met');
-    expect(ackState({ ...incident, acknowledgedAt: at('2026-12-08T09:00:00Z') })).toBe('missed');
+    expect(ackState({ ...incident, acknowledgedAt: at('2026-12-05T15:00:00Z') })).toBe('met');
+    expect(ackState({ ...incident, acknowledgedAt: at('2026-12-07T09:00:00Z') })).toBe('missed');
+    const saturday = { ...incident, createdAt: at('2026-12-05T10:00:00Z') };
+    expect(ackState({ ...saturday, acknowledgedAt: at('2026-12-07T15:00:00Z') })).toBe('met');
+  });
+
+  it('never counts a follow-up action on a rejected record as overdue (FR-13.13, FR-13.15)', () => {
+    const action = { state: 'open', dueDate: at('2026-12-01T00:00:00Z') };
+    const now = at('2026-12-03T12:00:00Z');
+    expect(isActionOverdue(action, 'closed', now)).toBe(true);
+    expect(isActionOverdue(action, 'rejected', now)).toBe(false);
+    expect(isActionOverdue({ ...action, state: 'done' }, 'closed', now)).toBe(false);
+    expect(isActionOverdue({ ...action, dueDate: at('2026-12-03T00:00:00Z') }, 'closed', now)).toBe(false);
+    expect(takesFollowUps('rejected')).toBe(false);
+    expect(takesFollowUps('closed')).toBe(true);
   });
 
   it('measures no target on a rejected record, however old (FR-13.6, FR-13.18)', () => {
@@ -147,12 +179,72 @@ describe('incident targets and deadlines', () => {
     expect(externalReportDueAt({ class: 'service', severity: 'sev1', status: 'reported', detectedAt })).toBeNull();
   });
 
-  it('names the state of an external report', () => {
+  describe('external reporting per audience (FR-13.20, GAP-21)', () => {
     const due = at('2026-12-04T00:00:00Z');
-    const now = at('2026-12-05T00:00:00Z');
-    expect(externalState({ externalReportDueAt: due, externallyReportedAt: null }, now)).toBe('overdue');
-    expect(externalState({ externalReportDueAt: due, externallyReportedAt: now }, now)).toBe('reported_late');
-    expect(externalState({ externalReportDueAt: null, externallyReportedAt: null }, now)).toBe('none');
+    const before = at('2026-12-03T00:00:00Z');
+    const after = at('2026-12-05T00:00:00Z');
+    const told = (audience: ExternalAudience, settledAt = before): ExternalNotice => ({
+      audience,
+      outcome: 'told',
+      settledAt,
+    });
+    const none = (audience: ExternalAudience, settledAt = before): ExternalNotice => ({
+      audience,
+      outcome: 'none_affected',
+      settledAt,
+    });
+
+    it('is outstanding, then overdue, until all three audiences are settled', () => {
+      const two = [told('authority'), told('partners')];
+      expect(externalState({ externalReportDueAt: due, notices: [] }, before)).toBe('outstanding');
+      expect(externalState({ externalReportDueAt: due, notices: two }, before)).toBe('outstanding');
+      expect(externalState({ externalReportDueAt: due, notices: two }, after)).toBe('overdue');
+      expect(outstandingAudiences(two)).toEqual(['individuals']);
+      expect(outstandingAudiences([])).toEqual([...EXTERNAL_AUDIENCES]);
+      expect(externalSettledAt(two)).toBeNull();
+    });
+
+    it('is reported once each audience is told or has none affected, all in time', () => {
+      const all = [told('authority'), none('partners'), told('individuals', at('2026-12-03T12:00:00Z'))];
+      expect(externalState({ externalReportDueAt: due, notices: all }, after)).toBe('reported');
+      expect(externalSettledAt(all)).toEqual(at('2026-12-03T12:00:00Z'));
+    });
+
+    it('is reported late when any audience was settled after the deadline', () => {
+      const lateTold = [told('authority'), none('partners'), told('individuals', after)];
+      expect(externalState({ externalReportDueAt: due, notices: lateTold }, after)).toBe('reported_late');
+      expect(isLateNotice(lateTold[2]!, due)).toBe(true);
+      expect(isLateNotice(lateTold[0]!, due)).toBe(false);
+    });
+
+    it('counts "none affected" recorded after the deadline as late', () => {
+      const lateNone = [told('authority'), none('partners', after), none('individuals')];
+      expect(externalState({ externalReportDueAt: due, notices: lateNone }, after)).toBe('reported_late');
+    });
+
+    it('settles exactly on the deadline in time', () => {
+      const onTime = EXTERNAL_AUDIENCES.map((a) => told(a, due));
+      expect(externalState({ externalReportDueAt: due, notices: onTime }, after)).toBe('reported');
+    });
+
+    it('reads a complete record without a duty as reported, and a partial one or nothing as none', () => {
+      const all = EXTERNAL_AUDIENCES.map((a) => told(a));
+      expect(externalState({ externalReportDueAt: null, notices: all }, after)).toBe('reported');
+      expect(externalState({ externalReportDueAt: null, notices: [told('authority')] }, after)).toBe('none');
+      expect(externalState({ externalReportDueAt: null, notices: [] }, after)).toBe('none');
+    });
+
+    it('keeps the due date through a duty-ending change only once every audience is settled', () => {
+      expect(keepsDueDate(EXTERNAL_AUDIENCES.map((a) => told(a)))).toBe(true);
+      expect(keepsDueDate([told('authority'), none('partners')])).toBe(false);
+      expect(keepsDueDate([])).toBe(false);
+    });
+
+    it('never lets the authority be marked as none affected', () => {
+      expect(canMarkNoneAffected('authority')).toBe(false);
+      expect(canMarkNoneAffected('partners')).toBe(true);
+      expect(canMarkNoneAffected('individuals')).toBe(true);
+    });
   });
 
   it('refuses impossible times (FR-13.2)', () => {
@@ -164,5 +256,26 @@ describe('incident targets and deadlines', () => {
 
   it('formats numbers as INC-00001 (FR-13.4)', () => {
     expect(formatIncidentNumber(1)).toBe('INC-00001');
+  });
+});
+
+describe('retention dates (FR-13.16)', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('counts the 2 years back from now, leaving the input alone', () => {
+    const now = at('2026-12-03T02:45:00Z');
+    expect(retentionCutoff(PEOPLE_RETENTION_YEARS, now)).toEqual(at('2024-12-03T02:45:00Z'));
+    expect(now).toEqual(at('2026-12-03T02:45:00Z'));
+  });
+
+  it('counts the 6 quiet months back from now, across a year end', () => {
+    expect(activityCutoff(at('2026-12-03T02:45:00Z'))).toEqual(at('2026-06-03T02:45:00Z'));
+    expect(activityCutoff(at('2026-03-15T00:00:00Z'))).toEqual(at('2025-09-15T00:00:00Z'));
+  });
+
+  it('stops at the end of a shorter month instead of rolling into the next', () => {
+    expect(activityCutoff(at('2026-08-31T12:00:00Z'))).toEqual(at('2026-02-28T12:00:00Z'));
+    expect(activityCutoff(at('2028-08-31T12:00:00Z'))).toEqual(at('2028-02-29T12:00:00Z'));
+    expect(activityCutoff(at('2026-12-31T12:00:00Z'))).toEqual(at('2026-06-30T12:00:00Z'));
   });
 });

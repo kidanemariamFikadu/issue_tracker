@@ -1,8 +1,16 @@
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useAuth } from '../../auth/AuthContext';
-import type { IncidentDetail, IncidentSeverity, IncidentStatus } from '../../lib/incident-api-types';
+import type {
+  ExternalAudience,
+  ExternalAudienceState,
+  ExternalRecord,
+  IncidentDetail,
+  IncidentSeverity,
+  IncidentStatus,
+} from '../../lib/incident-api-types';
 import {
+  EXTERNAL_REPORT_CHECKLIST,
   EXTERNAL_STATE_LABELS,
   SEVERITIES,
   SEVERITY_HELP,
@@ -96,7 +104,7 @@ function Acknowledgement({ incident }: { incident: IncidentDetail }) {
           ? ` Acknowledged ${when(incident.acknowledgedAt)}.`
           : due
             ? ` Due ${when(due)} (${timeLeft(due, now).text}).`
-            : ' Weekends and public holidays do not count.'}
+            : ' Sundays and public holidays do not count.'}
       </p>
     </div>
   );
@@ -252,7 +260,8 @@ function SeverityChange({ incident }: { incident: IncidentDetail }) {
           ))}
         </select>
       </Field>
-      {dropsDuty && !incident.external.reportedAt && (
+      {/* FR-13.20 - a fully settled duty keeps its due date; anything less is removed. */}
+      {dropsDuty && incident.external.outstanding.length > 0 && (
         <Alert tone="warning">
           Lowering the severity removes the duty to report this outside the organization. Your reason
           is recorded.
@@ -427,13 +436,19 @@ export function ParticipantsPanel({ incident }: { incident: IncidentDetail }) {
   );
 }
 
-/** FR-13.20 - the 72-hour duty: the deadline, the time left, and the record of the report. */
+/**
+ * FR-13.20 - the 72-hour duty: the deadline, the time left, and for each of the
+ * three audiences whether it was told or has nobody affected. To whom, the
+ * reference and the reason are sent to administrators only.
+ */
 export function ExternalReportPanel({ incident }: { incident: IncidentDetail }) {
   const now = useNow();
   const { external, rights } = incident;
-  if (external.state === 'none') return null;
+  const records = external.records ?? [];
+  if (external.state === 'none' && records.length === 0) return null;
   const waiting = external.state === 'outstanding' || external.state === 'overdue';
   const left = waiting && external.dueAt ? timeLeft(external.dueAt, now) : null;
+  const canRecord = rights.recordExternalReport && !incident.isDeleted;
 
   return (
     <Panel title="External reporting">
@@ -442,7 +457,7 @@ export function ExternalReportPanel({ incident }: { incident: IncidentDetail }) 
           <Row label="State">
             <Flag
               tone={
-                external.state === 'reported'
+                external.state === 'reported' || external.state === 'none'
                   ? 'good'
                   : external.state === 'outstanding'
                     ? 'warn'
@@ -458,99 +473,206 @@ export function ExternalReportPanel({ incident }: { incident: IncidentDetail }) 
               <span className={left.overdue ? 'text-red-700' : undefined}>{left.text}</span>
             </Row>
           )}
-          {external.reportedAt && <Row label="Reported">{when(external.reportedAt)}</Row>}
-          {external.recipient && <Row label="To">{external.recipient}</Row>}
-          {external.reference && <Row label="Reference">{external.reference}</Row>}
         </dl>
+        <ul className="space-y-2">
+          {external.audiences.map((a) => (
+            <AudienceItem
+              key={a.audience}
+              state={a}
+              record={records.find((r) => r.audience === a.audience) ?? null}
+              incident={incident}
+              canRecord={canRecord}
+              owed={external.dueAt !== null}
+            />
+          ))}
+        </ul>
         {waiting && (
-          <p className="text-xs text-slate-500">
-            A SEV1 or SEV2 security incident must be reported outside the organization within 72
-            hours of being noticed.
-          </p>
+          <div className="text-xs text-slate-500">
+            <p>
+              A SEV1 or SEV2 security incident must be reported outside the organization within 72
+              hours of being noticed, to all three audiences. Administrators write and send the
+              report themselves. It should say:
+            </p>
+            <ul className="mt-1 list-disc pl-5">
+              {EXTERNAL_REPORT_CHECKLIST.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
         )}
-        {rights.recordExternalReport && !incident.isDeleted && <ExternalForm incident={incident} />}
       </div>
     </Panel>
   );
 }
 
-function ExternalForm({ incident }: { incident: IncidentDetail }) {
-  const { external } = incident;
+function AudienceItem({
+  state,
+  record,
+  incident,
+  canRecord,
+  owed,
+}: {
+  state: ExternalAudienceState;
+  record: ExternalRecord | null;
+  incident: IncidentDetail;
+  canRecord: boolean;
+  owed: boolean;
+}) {
   const [open, setOpen] = useState(false);
-  const [reportedAt, setReportedAt] = useState('');
-  const [recipient, setRecipient] = useState('');
-  const [reference, setReference] = useState('');
-  const record = useIncidentMutation(
+  const status =
+    state.outcome === 'told'
+      ? `Told ${when(state.settledAt!)}`
+      : state.outcome === 'none_affected'
+        ? `None affected (recorded ${when(state.settledAt!)})`
+        : owed
+          ? 'Not yet told'
+          : 'Not recorded';
+
+  return (
+    <li className="rounded-xl border border-slate-200 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium">{state.label}</span>
+        <Flag tone={state.outcome === null ? (owed ? 'warn' : 'good') : state.late ? 'bad' : 'good'}>
+          {state.late ? `${status}, late` : status}
+        </Flag>
+      </div>
+      {record && (
+        <dl className="mt-2 space-y-1 text-xs text-slate-600">
+          {record.recipient && <Row label="To">{record.recipient}</Row>}
+          {record.reference && <Row label="Reference">{record.reference}</Row>}
+          {record.noneReason && <Row label="Why none">{record.noneReason}</Row>}
+          {record.recordedBy && <Row label="Recorded by">{record.recordedBy.name}</Row>}
+        </dl>
+      )}
+      {canRecord &&
+        (open ? (
+          <ExternalForm
+            incident={incident}
+            audience={state.audience}
+            record={record}
+            onClose={() => setOpen(false)}
+          />
+        ) : (
+          <div className="mt-2">
+            <Button size="sm" variant={state.outcome ? 'secondary' : 'primary'} onClick={() => setOpen(true)}>
+              {state.outcome ? 'Correct the record' : 'Record'}
+            </Button>
+          </div>
+        ))}
+    </li>
+  );
+}
+
+function ExternalForm({
+  incident,
+  audience,
+  record,
+  onClose,
+}: {
+  incident: IncidentDetail;
+  audience: ExternalAudience;
+  record: ExternalRecord | null;
+  onClose: () => void;
+}) {
+  // FR-13.20 - the authority must always be told.
+  const noneAllowed = audience !== 'authority';
+  const [outcome, setOutcome] = useState<'told' | 'none_affected'>(
+    record?.noneReason && noneAllowed ? 'none_affected' : 'told',
+  );
+  const [toldAt, setToldAt] = useState(toLocalInput(record?.toldAt ?? new Date()));
+  const [recipient, setRecipient] = useState(record?.recipient ?? '');
+  const [reference, setReference] = useState(record?.reference ?? '');
+  const [reason, setReason] = useState(record?.noneReason ?? '');
+  const save = useIncidentMutation(
     incident.id,
     () =>
-      api.patch<IncidentDetail>(`/incidents/${incident.id}/external-report`, {
-        reportedAt: localToIso(reportedAt),
-        recipient,
-        reference,
-      }),
-    { onDone: () => setOpen(false) },
+      api.patch<IncidentDetail>(
+        `/incidents/${incident.id}/external-report`,
+        outcome === 'told'
+          ? { audience, outcome, toldAt: localToIso(toldAt), recipient, reference }
+          : { audience, outcome, reason },
+      ),
+    { onDone: onClose },
   );
-
-  if (!open) {
-    return (
-      <Button
-        size="sm"
-        variant={external.reportedAt ? 'secondary' : 'primary'}
-        onClick={() => {
-          setReportedAt(toLocalInput(external.reportedAt ?? new Date()));
-          setRecipient(external.recipient ?? '');
-          setReference(external.reference ?? '');
-          record.reset();
-          setOpen(true);
-        }}
-      >
-        {external.reportedAt ? 'Correct the record' : 'Record the report'}
-      </Button>
-    );
-  }
 
   return (
     <form
-      className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3"
+      className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3"
       onSubmit={(event) => {
         event.preventDefault();
-        record.mutate();
+        save.mutate();
       }}
     >
-      <ServerError error={record.error} />
-      <Field label="When was it reported?" required>
-        <input
-          type="datetime-local"
-          className={inputClass}
-          value={reportedAt}
-          max={toLocalInput(new Date())}
-          onChange={(event) => setReportedAt(event.target.value)}
+      <ServerError error={save.error} />
+      {noneAllowed && (
+        <fieldset className="flex flex-wrap gap-4 text-sm">
+          <legend className="sr-only">Outcome</legend>
+          <label className="flex items-center gap-2">
+            <input type="radio" checked={outcome === 'told'} onChange={() => setOutcome('told')} />
+            They were told
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              checked={outcome === 'none_affected'}
+              onChange={() => setOutcome('none_affected')}
+            />
+            None affected
+          </label>
+        </fieldset>
+      )}
+      {outcome === 'told' ? (
+        <>
+          <Field label="When were they told?" required>
+            <input
+              type="datetime-local"
+              className={inputClass}
+              value={toldAt}
+              max={toLocalInput(new Date())}
+              onChange={(event) => setToldAt(event.target.value)}
+              required
+            />
+          </Field>
+          <Field label="To whom?" required>
+            <input
+              className={inputClass}
+              value={recipient}
+              maxLength={255}
+              onChange={(event) => setRecipient(event.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Reference" required>
+            <input
+              className={inputClass}
+              value={reference}
+              maxLength={255}
+              onChange={(event) => setReference(event.target.value)}
+              required
+            />
+          </Field>
+        </>
+      ) : (
+        <Field
+          label="Why is no one in this group affected?"
+          hint="Recorded with the current time. If this is after the deadline, it counts as late."
           required
-        />
-      </Field>
-      <Field label="To whom?" required>
-        <input
-          className={inputClass}
-          value={recipient}
-          maxLength={255}
-          onChange={(event) => setRecipient(event.target.value)}
-          required
-        />
-      </Field>
-      <Field label="Reference" required>
-        <input
-          className={inputClass}
-          value={reference}
-          maxLength={255}
-          onChange={(event) => setReference(event.target.value)}
-          required
-        />
-      </Field>
+        >
+          <textarea
+            className={inputClass}
+            rows={3}
+            value={reason}
+            maxLength={2000}
+            onChange={(event) => setReason(event.target.value)}
+            required
+          />
+        </Field>
+      )}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" variant="primary" disabled={record.isPending}>
+        <Button type="submit" size="sm" variant="primary" disabled={save.isPending}>
           Save
         </Button>
-        <Button type="button" size="sm" onClick={() => setOpen(false)}>
+        <Button type="button" size="sm" onClick={onClose}>
           Cancel
         </Button>
       </div>

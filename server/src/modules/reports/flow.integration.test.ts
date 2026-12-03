@@ -121,6 +121,48 @@ describe('GET /reports/response (FR-7.4)', () => {
     expect(res.body.byPriority[0]).toMatchObject({ priority: 'not_set', issues: 4 });
   });
 
+  it('shows the share answered within the target of each priority (FR-7.4a)', async () => {
+    const a = await admin();
+    const dev = await makeUser({ role: 'dev' });
+    const reporter = await makeUser({ role: 'user' });
+    const app = await makeApplication('Shop');
+    await ensureCounter(1);
+    const file = async (priority: 'high' | 'low' | 'not_set', createdAt: Date, answeredAt?: Date) => {
+      const issue = await makeIssue({ application: app, creator: reporter, priority, createdAt });
+      if (answeredAt) {
+        await prisma.issueComment.create({
+          data: { issueReportId: issue.id, comment: 'On it', createdById: dev.id, createdAt: answeredAt },
+        });
+      }
+    };
+
+    // Answered within a minute is always within; three weeks of silence is always late.
+    const recent = ago(2 * HOUR);
+    await file('high', recent, new Date(recent.getTime() + 60_000));
+    await file('high', ago(21 * DAY));
+    await file('not_set', ago(21 * DAY), ago(1 * HOUR));
+    // Filed this instant and unanswered: pending, in no share.
+    await file('low', new Date());
+
+    const res = await a.get('/api/reports/response?period=month').expect(200);
+    const of = (priority: string) =>
+      res.body.byPriority.find((g: { priority: string }) => g.priority === priority);
+    expect(of('high')).toMatchObject({
+      target: { unit: 'working_hours', value: 4 },
+      withinTarget: { within: 1, late: 1, pending: 0, pct: 50 },
+    });
+    expect(of('not_set')).toMatchObject({
+      target: { unit: 'working_days', value: 1 },
+      withinTarget: { within: 0, late: 1, pending: 0, pct: 0 },
+    });
+    expect(of('low').withinTarget).toEqual({ within: 0, late: 0, pending: 1, pct: null });
+    expect(res.body.withinTarget).toEqual({ within: 1, late: 2, pending: 1, pct: 33 });
+
+    // FR-7.8 - the shared filters apply to it too.
+    const high = await a.get('/api/reports/response?period=month&priority=high').expect(200);
+    expect(high.body.withinTarget).toMatchObject({ within: 1, late: 1, pending: 0 });
+  });
+
   it('narrows to one application and never returns an external reporter contact', async () => {
     const a = await admin();
     const reporter = await makeUser({ role: 'user' });

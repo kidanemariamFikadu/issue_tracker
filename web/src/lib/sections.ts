@@ -36,7 +36,8 @@ export const REPORT_SECTIONS: SectionDef<ReportSection>[] = [
   {
     key: 'response',
     label: 'Response time',
-    description: 'How quickly new issues get an assignee and a first reply the reporter can read.',
+    description:
+      'How quickly new issues get an assignee and a first reply the reporter can read, against the target for their priority.',
   },
   {
     key: 'reopens',

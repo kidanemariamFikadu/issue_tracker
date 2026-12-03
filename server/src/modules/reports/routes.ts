@@ -6,7 +6,12 @@ import { handler } from '../../lib/http.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
 import { flowReportsRouter } from './flow.js';
 import { filterShape, ormFilter, refineRange, sqlFilter, windowForRange } from './filters.js';
-import { holidayDatesBetween, holidaysForYear, holidayWarnings } from '../../domain/holidays.js';
+import {
+  NON_WORKING_ISO_WEEKDAY,
+  holidayDatesBetween,
+  holidaysForYear,
+  holidayWarnings,
+} from '../../domain/holidays.js';
 
 export const reportsRouter = Router();
 
@@ -241,9 +246,9 @@ reportsRouter.get(
 
 /**
  * GET /api/reports/triage - FR-7.3 / G3: issues still at Not set priority or
- * unassigned more than 1 working day after creation. Saturdays, Sundays and
- * Ethiopian public holidays do not count towards the day (Q12), so a Friday
- * report is not overdue on Saturday, nor a report filed the day before Genna.
+ * unassigned more than 1 working day after creation. Sundays and Ethiopian
+ * public holidays do not count towards the day (Q12, Q24), so a Saturday report
+ * is not overdue on Sunday, nor a report filed the day before Genna on Genna.
  */
 reportsRouter.get(
   '/triage',
@@ -286,7 +291,8 @@ reportsRouter.get(
       ),
       aged AS (
         SELECT i.*,
-               -- Working days elapsed: Monday to Friday, minus public holidays.
+               -- Working days elapsed, as domain/holidays.ts counts them: every
+               -- day but Sunday, minus public holidays.
                (
                  SELECT COUNT(*)
                  FROM generate_series(
@@ -294,7 +300,7 @@ reportsRouter.get(
                         date_trunc('day', now()),
                         interval '1 day'
                       ) AS d
-                 WHERE EXTRACT(ISODOW FROM d) < 6
+                 WHERE EXTRACT(ISODOW FROM d)::int <> ${NON_WORKING_ISO_WEEKDAY}::int
                    AND NOT EXISTS (SELECT 1 FROM holidays h WHERE h.day = d::date)
                ) - 1 AS working_days_open
         FROM issue_reports i
@@ -363,7 +369,7 @@ reportsRouter.get(
       },
       // FR-7.3 - so the report can explain why a given day did not count.
       workingDays: {
-        excludesWeekends: true,
+        excludesSundays: true,
         holidaysApplied: holidays.length,
         warnings: holidayWarnings(),
       },

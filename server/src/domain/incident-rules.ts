@@ -72,6 +72,28 @@ export function ackState(
   return incident.acknowledgedAt ? 'met' : 'pending';
 }
 
+/**
+ * FR-13.13, FR-13.15 - a record rejected as not an incident takes no follow-up
+ * work: no action can be added or changed, and none is ever overdue. Those it
+ * already has stay on it as history. Rejection is terminal (FR-13.6).
+ */
+export function takesFollowUps(status: IncidentStatus): boolean {
+  return status !== 'rejected';
+}
+
+/**
+ * FR-13.13 - open and past its due date (the due day itself is still on time),
+ * on a record that still takes follow-up work.
+ */
+export function isActionOverdue(
+  action: { state: string; dueDate: Date },
+  incidentStatus: IncidentStatus,
+  now = new Date(),
+): boolean {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  return takesFollowUps(incidentStatus) && action.state === 'open' && day(action.dueDate) < day(now);
+}
+
 export const EXTERNAL_REPORT_HOURS = 72;
 export const EXTERNAL_REMINDER_HOURS = 48;
 
@@ -92,16 +114,84 @@ export function externalReportDueAt(incident: {
   return new Date(incident.detectedAt.getTime() + EXTERNAL_REPORT_HOURS * HOUR);
 }
 
+/**
+ * FR-13.20 (Q23) - the three audiences that must be told, in the order they
+ * are shown. Each is settled on its own: told, or (not the authority) marked
+ * as having nobody affected.
+ */
+export const EXTERNAL_AUDIENCES = ['authority', 'partners', 'individuals'] as const;
+export type ExternalAudience = (typeof EXTERNAL_AUDIENCES)[number];
+
+export const EXTERNAL_AUDIENCE_LABELS: Record<ExternalAudience, string> = {
+  authority: 'National cyber security authority',
+  partners: 'Affected partners',
+  individuals: 'Affected individuals',
+};
+
+/** FR-13.20 - the authority must always be told; only partners and individuals can be "none affected". */
+export function canMarkNoneAffected(audience: ExternalAudience): boolean {
+  return audience !== 'authority';
+}
+
+/**
+ * One settled audience. `settledAt` is when it was told (entered by the admin),
+ * or, for "none affected", when that decision was recorded (the server's
+ * clock): a decision recorded after the deadline counts as late, because the
+ * duty was overdue until it was recorded.
+ */
+export type ExternalNotice = {
+  audience: ExternalAudience;
+  outcome: 'told' | 'none_affected';
+  settledAt: Date;
+};
+
 export type ExternalState = 'none' | 'outstanding' | 'overdue' | 'reported' | 'reported_late';
 
+/** FR-13.20 - the audiences not yet settled, in display order. */
+export function outstandingAudiences(notices: Pick<ExternalNotice, 'audience'>[]): ExternalAudience[] {
+  const settled = new Set(notices.map((n) => n.audience));
+  return EXTERNAL_AUDIENCES.filter((a) => !settled.has(a));
+}
+
+/** FR-13.20 - the moment the last audience was settled, or null while any is open. */
+export function externalSettledAt(notices: Pick<ExternalNotice, 'audience' | 'settledAt'>[]): Date | null {
+  if (outstandingAudiences(notices).length > 0) return null;
+  return new Date(Math.max(...notices.map((n) => n.settledAt.getTime())));
+}
+
+/**
+ * FR-13.20 - whether a change that ends the duty (lowering the severity, a
+ * class change, rejecting) keeps the due date anyway: only once every audience
+ * is settled, so the on-time or late verdict survives. A partly settled duty
+ * is removed, like an untouched one; what was recorded stays.
+ */
+export function keepsDueDate(notices: Pick<ExternalNotice, 'audience'>[]): boolean {
+  return outstandingAudiences(notices).length === 0;
+}
+
+/** FR-13.20 - an audience settled after the deadline. */
+export function isLateNotice(notice: Pick<ExternalNotice, 'settledAt'>, dueAt: Date | null): boolean {
+  return dueAt !== null && notice.settledAt > dueAt;
+}
+
+/**
+ * FR-13.20 - the duty as a whole. It is outstanding (or overdue, once the
+ * deadline has passed) until all three audiences are settled; settled, it is
+ * reported, or reported late if any audience was settled after the deadline.
+ * With no duty (never owed, or removed by lowering the severity or rejecting),
+ * a complete record still reads as reported; a partial one is not a duty.
+ */
 export function externalState(
-  incident: { externalReportDueAt: Date | null; externallyReportedAt: Date | null },
+  incident: {
+    externalReportDueAt: Date | null;
+    notices: Pick<ExternalNotice, 'audience' | 'settledAt'>[];
+  },
   now = new Date(),
 ): ExternalState {
-  const { externalReportDueAt: due, externallyReportedAt: reported } = incident;
-  if (!due) return reported ? 'reported' : 'none';
-  if (reported) return reported > due ? 'reported_late' : 'reported';
-  return now > due ? 'overdue' : 'outstanding';
+  const { externalReportDueAt: due, notices } = incident;
+  if (!due) return notices.length > 0 && outstandingAudiences(notices).length === 0 ? 'reported' : 'none';
+  if (outstandingAudiences(notices).length > 0) return now > due ? 'overdue' : 'outstanding';
+  return notices.some((n) => isLateNotice(n, due)) ? 'reported_late' : 'reported';
 }
 
 /** FR-13.2 - not in the future, and not noticed before it happened. */
@@ -114,12 +204,35 @@ export function timeProblem(occurredAt: Date, detectedAt: Date, now = new Date()
   return null;
 }
 
+/**
+ * FR-13.16 - names and contacts of people involved are removed this long after
+ * the incident was closed or rejected; for one that is neither, this long after
+ * it was reported, once it has also been quiet (ACTIVITY_MONTHS).
+ */
 export const PEOPLE_RETENTION_YEARS = 2;
+/** FR-13.16 - an open incident updated within this many months keeps its people. */
+export const ACTIVITY_MONTHS = 6;
+/** FR-13.17 - security and field/safety records, counted from closing. */
 export const RECORD_RETENTION_YEARS = 7;
 
-/** The latest closing date whose retention period has run out by `now`. */
+/**
+ * The latest starting date (closed, rejected or reported) whose retention period
+ * has run out by `now`.
+ */
 export function retentionCutoff(years: number, now = new Date()): Date {
   const cutoff = new Date(now);
   cutoff.setUTCFullYear(cutoff.getUTCFullYear() - years);
+  return cutoff;
+}
+
+/**
+ * FR-13.16 - activity after this moment is "in the last 6 months". Where the
+ * month six back is shorter (31 August), it stops at that month's last day
+ * rather than rolling over into the next.
+ */
+export function activityCutoff(now = new Date()): Date {
+  const cutoff = new Date(now);
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - ACTIVITY_MONTHS);
+  if (cutoff.getUTCDate() !== now.getUTCDate()) cutoff.setUTCDate(0);
   return cutoff;
 }

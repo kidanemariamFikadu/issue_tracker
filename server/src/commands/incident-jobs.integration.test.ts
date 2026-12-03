@@ -6,7 +6,7 @@ import type { Prisma, User } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { env } from '../env.js';
 import { makeUser } from '../test/factories.js';
-import { externalReportDueAt } from '../domain/incident-rules.js';
+import { externalReportDueAt, type ExternalAudience } from '../domain/incident-rules.js';
 import { queueIncidentEmail } from '../domain/incident-notifications.js';
 import type { MailMessage } from '../lib/mailer.js';
 import {
@@ -189,6 +189,21 @@ describe('incident email delivery (FR-13.19)', () => {
   });
 });
 
+/** FR-13.20 - record audiences as told, as the admin route would. */
+async function settle(incidentId: string, audiences: ExternalAudience[], at = new Date()) {
+  await prisma.incidentExternalNotice.createMany({
+    data: audiences.map((audience) => ({
+      incidentId,
+      audience,
+      outcome: 'told' as const,
+      toldAt: at,
+      settledAt: at,
+      recipient: 'SECRET-RECIPIENT',
+      reference: 'SECRET-REFERENCE',
+    })),
+  });
+}
+
 describe('external reporting deadlines (FR-13.20)', () => {
   const noticedAgo = (hours: number) => new Date(Date.now() - hours * HOUR);
   const notices = (type: string) => prisma.notification.findMany({ where: { type } });
@@ -236,7 +251,8 @@ describe('external reporting deadlines (FR-13.20)', () => {
     const admin = await makeUser({ role: 'admin' });
     const detectedAt = noticedAgo(100);
     const due = new Date(detectedAt.getTime() + 72 * HOUR);
-    await makeIncident(admin, { detectedAt, externallyReportedAt: new Date() });
+    const reported = await makeIncident(admin, { detectedAt });
+    await settle(reported.id, ['authority', 'partners', 'individuals']);
     await makeIncident(admin, { detectedAt, severity: 'sev3', externalReportDueAt: due });
     await makeIncident(admin, { detectedAt, status: 'rejected' });
     await makeIncident(admin, { detectedAt, deletedAt: new Date() });
@@ -245,6 +261,44 @@ describe('external reporting deadlines (FR-13.20)', () => {
     expect(await incidentDeadlines()).toEqual({ reminders: 0, overdue: 0, actions: 0 });
     expect(await prisma.notification.count()).toBe(0);
     expect(await emails()).toHaveLength(0);
+  });
+
+  it('keeps reminding while any audience is unsettled, naming them in-app only (GAP-21)', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const incident = await makeIncident(admin, { detectedAt: noticedAgo(50) });
+    await settle(incident.id, ['authority']);
+    await prisma.incidentExternalNotice.create({
+      data: {
+        incidentId: incident.id,
+        audience: 'partners',
+        outcome: 'none_affected',
+        noneReason: 'SECRET-REASON',
+        settledAt: new Date(),
+      },
+    });
+
+    expect(await incidentDeadlines()).toMatchObject({ reminders: 1, overdue: 0 });
+    const [reminder] = await notices('incident.external_reminder');
+    expect((reminder!.data as { outstandingAudiences: string[] }).outstandingAudiences).toEqual(['individuals']);
+
+    const at73 = new Date(Date.now() + 23 * HOUR);
+    expect(await incidentDeadlines(at73)).toMatchObject({ overdue: 1 });
+
+    // Email carries only the fixed fields (domain/incident-mail.ts).
+    const box = outbox();
+    await deliverIncidentEmails(box.send, new Date(at73.getTime() + MINUTE));
+    expect(box.sent).toHaveLength(2);
+    const mail = JSON.stringify(box.sent);
+    expect(mail).not.toMatch(/SECRET|individuals|partners|authority/i);
+  });
+
+  it('stops once the last audience is settled', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const incident = await makeIncident(admin, { detectedAt: noticedAgo(50) });
+    await settle(incident.id, ['authority', 'partners']);
+    await settle(incident.id, ['individuals']);
+    expect(await incidentDeadlines(new Date(Date.now() + 30 * HOUR))).toMatchObject({ reminders: 0, overdue: 0 });
+    expect(await prisma.notification.count()).toBe(0);
   });
 });
 
@@ -274,6 +328,26 @@ describe('overdue follow-up actions (FR-13.13)', () => {
     expect(sent.map((n) => n.notifiableId).sort()).toEqual([admin.id, owner.id].sort());
     const saved = await prisma.incidentAction.findUniqueOrThrow({ where: { id: late.id } });
     expect(saved.overdueNotifiedAt).toEqual(now);
+  });
+});
+
+describe('follow-up actions on a rejected incident (FR-13.13, FR-13.15)', () => {
+  it('are never chased', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const incident = await makeIncident(admin, { class: 'service', severity: 'sev3', status: 'rejected' });
+    const action = await prisma.incidentAction.create({
+      data: {
+        incidentId: incident.id,
+        description: 'SECRET-ACTION',
+        ownerId: admin.id,
+        dueDate: new Date('2026-06-01'),
+      },
+    });
+
+    expect(await incidentDeadlines(new Date('2026-06-15T10:00:00Z'))).toMatchObject({ actions: 0 });
+    expect(await prisma.notification.count({ where: { type: 'incident.action_overdue' } })).toBe(0);
+    const saved = await prisma.incidentAction.findUniqueOrThrow({ where: { id: action.id } });
+    expect(saved.overdueNotifiedAt).toBeNull();
   });
 });
 
@@ -315,6 +389,64 @@ describe('incident retention (FR-13.16, FR-13.17)', () => {
     expect(saved.events).toHaveLength(1);
     expect(saved.events[0]!.actorId).toBeNull();
     expect(saved.events[0]!.text).not.toContain('SECRET');
+  });
+
+  const open = { class: 'field_safety' as const, status: 'investigating' as const };
+  const entry = (incidentId: string, createdAt: Date, actorId: string | null, toValue?: string) =>
+    prisma.incidentEvent.create({
+      data: { incidentId, actorId, kind: toValue ? 'status' : 'note', text: 'x', toValue: toValue ?? null, createdAt },
+    });
+  const monthsAgo = (months: number) => new Date(Date.now() - months * 30 * 24 * HOUR);
+  const peopleLeft = async () => (await prisma.incidentPerson.findMany()).map((p) => p.incidentId).sort();
+
+  it('removes people 2 years after a rejection, dated by its timeline entry', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const rejected = { class: 'field_safety' as const, status: 'rejected' as const, createdAt: yearsAgo(5) };
+    const old = await makeIncident(admin, rejected);
+    const recent = await makeIncident(admin, rejected);
+    const deleted = await makeIncident(admin, { ...rejected, deletedAt: new Date() });
+    await entry(old.id, yearsAgo(2), admin.id, 'rejected');
+    await entry(recent.id, yearsAgo(1), admin.id, 'rejected');
+    await entry(deleted.id, yearsAgo(3), admin.id, 'rejected');
+    // Something added to a rejected record lately does not hold its people back.
+    await entry(old.id, new Date(), admin.id);
+    for (const incident of [old, recent, deleted]) await addPerson(incident.id);
+
+    expect(await incidentRetention()).toEqual({ peoplePurged: 2, removed: 0, failed: 0 });
+    expect(await peopleLeft()).toEqual([recent.id]);
+    expect(await prisma.incident.count()).toBe(3);
+  });
+
+  it('removes people from an incident left open for 2 years unless updated in the last 6 months', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const long = { ...open, createdAt: yearsAgo(2) };
+    const quiet = await makeIncident(admin, long);
+    const lapsed = await makeIncident(admin, long);
+    const active = await makeIncident(admin, long);
+    const young = await makeIncident(admin, { ...open, createdAt: yearsAgo(1) });
+    // Closed long ago, then reopened: not closed, so recent work keeps the people.
+    const reopened = await makeIncident(admin, { ...long, closedAt: yearsAgo(2) });
+    // A job moving updatedAt, or the system writing an entry, is not an update.
+    const system = await makeIncident(admin, { ...long, updatedAt: new Date(), externalOverdueSentAt: new Date() });
+    const deleted = await makeIncident(admin, { ...long, status: 'reported', deletedAt: yearsAgo(1) });
+    await entry(lapsed.id, monthsAgo(7), admin.id);
+    await entry(active.id, monthsAgo(5), admin.id);
+    await entry(reopened.id, monthsAgo(1), admin.id, 'investigating');
+    await entry(system.id, new Date(), null);
+    const all = [quiet, lapsed, active, young, reopened, system, deleted];
+    for (const incident of all) await addPerson(incident.id);
+
+    expect(await incidentRetention()).toEqual({ peoplePurged: 4, removed: 0, failed: 0 });
+    expect(await peopleLeft()).toEqual([active.id, young.id, reopened.id].sort());
+    // Only the people go: the records and their status stay.
+    expect(await prisma.incident.count()).toBe(all.length);
+    const saved = await prisma.incident.findUniqueOrThrow({ where: { id: quiet.id } });
+    expect(saved).toMatchObject({ status: 'investigating', title: 'SECRET-TITLE' });
+    expect(saved.peoplePurgedAt).not.toBeNull();
+
+    // What the job itself wrote does not make the incident look active afterwards.
+    await addPerson(quiet.id);
+    expect(await incidentRetention()).toMatchObject({ peoplePurged: 1 });
   });
 
   it('removes restricted records and their files after 7 years, never service ones', async () => {

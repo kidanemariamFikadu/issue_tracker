@@ -7,6 +7,7 @@ import {
   loadMovableHolidays,
   resetHolidayCache,
   workingDaysBetween,
+  workingTimeBetween,
 } from './holidays.js';
 
 /** FR-7.3 / Q12 - Ethiopian public holidays are not working days. */
@@ -136,10 +137,15 @@ describe('workingDaysBetween', () => {
     expect(workingDaysBetween(at('2026-11-16'), at('2026-11-17'))).toBe(1);
   });
 
-  it('does not count the weekend', () => {
-    expect(workingDaysBetween(at('2026-11-20'), at('2026-11-21'))).toBe(0);
-    expect(workingDaysBetween(at('2026-11-20'), at('2026-11-23'))).toBe(1);
-    expect(workingDaysBetween(at('2026-11-21'), at('2026-11-23'))).toBe(0);
+  it('counts Saturday as a working day (Q24)', () => {
+    expect(workingDaysBetween(at('2026-11-20'), at('2026-11-21'))).toBe(1);
+    expect(workingDaysBetween(at('2026-11-20'), at('2026-11-23'))).toBe(2);
+    expect(workingDaysBetween(at('2026-11-21'), at('2026-11-23'))).toBe(1);
+  });
+
+  it('does not count a Sunday', () => {
+    expect(workingDaysBetween(at('2026-11-21'), at('2026-11-22'))).toBe(0);
+    expect(workingDaysBetween(at('2026-11-22'), at('2026-11-23'))).toBe(0);
   });
 
   it('does not count a public holiday', () => {
@@ -149,5 +155,68 @@ describe('workingDaysBetween', () => {
 
   it('never goes negative', () => {
     expect(workingDaysBetween(at('2026-11-17'), at('2026-11-16'))).toBe(0);
+  });
+});
+
+/**
+ * FR-7.4a (Q24) - working hours in East Africa Time. 2026-11-16 is a Monday,
+ * 11-21 a Saturday, 11-22 a Sunday. Genna 2027 (7 January) is a Thursday.
+ */
+describe('workingTimeBetween', () => {
+  const eat = (local: string) => new Date(`${local}:00+03:00`);
+  const hours = (from: string, to: string) => workingTimeBetween(eat(from), eat(to)) / 3_600_000;
+
+  it('counts time inside working hours', () => {
+    expect(hours('2026-11-16T09:00', '2026-11-16T11:30')).toBe(2.5);
+  });
+
+  it('reads the hours in East Africa Time, three ahead of UTC', () => {
+    // 05:30 to 06:30 UTC is 08:30 to 09:30 in Addis Ababa.
+    const ms = workingTimeBetween(new Date('2026-11-16T05:30:00Z'), new Date('2026-11-16T06:30:00Z'));
+    expect(ms).toBe(3_600_000);
+  });
+
+  it('counts nothing before opening or after closing', () => {
+    expect(hours('2026-11-16T06:00', '2026-11-16T08:30')).toBe(0);
+    expect(hours('2026-11-16T17:30', '2026-11-16T23:00')).toBe(0);
+    expect(hours('2026-11-16T08:00', '2026-11-16T09:00')).toBe(0.5);
+    expect(hours('2026-11-16T17:00', '2026-11-17T08:00')).toBe(0.5);
+  });
+
+  it('leaves out lunch', () => {
+    expect(hours('2026-11-16T12:30', '2026-11-16T13:30')).toBe(0);
+    expect(hours('2026-11-16T12:00', '2026-11-16T14:00')).toBe(1);
+    expect(hours('2026-11-16T08:30', '2026-11-16T17:30')).toBe(8);
+  });
+
+  it('counts Saturday morning only', () => {
+    expect(hours('2026-11-21T08:30', '2026-11-21T23:00')).toBe(4);
+    expect(hours('2026-11-21T12:30', '2026-11-21T17:30')).toBe(0);
+    expect(hours('2026-11-21T11:30', '2026-11-21T14:00')).toBe(1);
+  });
+
+  it('counts nothing on a Sunday', () => {
+    expect(hours('2026-11-22T00:00', '2026-11-22T23:59')).toBe(0);
+    expect(hours('2026-11-21T11:30', '2026-11-23T09:30')).toBe(2);
+  });
+
+  it('counts nothing on a public holiday', () => {
+    expect(hours('2027-01-07T08:30', '2027-01-07T17:30')).toBe(0);
+    expect(hours('2027-01-06T16:30', '2027-01-08T09:30')).toBe(2);
+  });
+
+  it('adds up across days', () => {
+    // Friday from 15:30 (2h), Saturday 4h, Sunday 0, Monday 8h, Tuesday until 10:30 (2h).
+    expect(hours('2026-11-20T15:30', '2026-11-24T10:30')).toBe(16);
+  });
+
+  it('carries on into a new year', () => {
+    // Thursday 31 December from 16:30, then Friday 1 January until 09:30.
+    expect(hours('2026-12-31T16:30', '2027-01-01T09:30')).toBe(2);
+  });
+
+  it('is zero when the end is not after the start', () => {
+    expect(hours('2026-11-16T11:00', '2026-11-16T11:00')).toBe(0);
+    expect(hours('2026-11-17T11:00', '2026-11-16T11:00')).toBe(0);
   });
 });

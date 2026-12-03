@@ -92,6 +92,7 @@ model User {
   incidentEvents         IncidentEvent[]
   incidentActions        IncidentAction[]
   incidentEmails         IncidentEmail[]
+  externalNotices        IncidentExternalNotice[]
 
   @@index([status])
   @@map("users")
@@ -624,11 +625,9 @@ model Incident {
   /// FR-13.3 - the class-specific fields. Never holds names or phone numbers (FR-13.16).
   details  Json    @default("{}")
 
-  /// FR-13.20 - external reporting of serious security incidents.
+  /// FR-13.20 - external reporting of serious security incidents. The duty is
+  /// here; what each audience was told is in incident_external_notices.
   externalReportDueAt    DateTime? @map("external_report_due_at")
-  externallyReportedAt   DateTime? @map("externally_reported_at")
-  externalRecipient      String?   @map("external_recipient")
-  externalReference      String?   @map("external_reference")
   externalReminderSentAt DateTime? @map("external_reminder_sent_at")
   externalOverdueSentAt  DateTime? @map("external_overdue_sent_at")
 
@@ -654,6 +653,7 @@ model Incident {
   actions      IncidentAction[]
   attachments  IncidentAttachment[]
   emails       IncidentEmail[]
+  externalNotices IncidentExternalNotice[]
 
   @@index([class, status])
   @@index([reporterId])
@@ -778,6 +778,45 @@ model IncidentAction {
   @@index([ownerId, state])
   @@index([state, dueDate])
   @@map("incident_actions")
+}
+
+/// FR-13.20 (Q23)
+enum ExternalAudience {
+  authority
+  partners
+  individuals
+}
+
+enum ExternalOutcome {
+  told
+  none_affected
+}
+
+/**
+ * FR-13.20 - one row per audience once it is settled: told (when, to whom,
+ * under what reference), or, for partners and individuals only, none affected
+ * with a reason. No row means the audience is still outstanding. A correction
+ * updates the row and writes a timeline entry.
+ */
+model IncidentExternalNotice {
+  incidentId   String           @map("incident_id") @db.Uuid
+  audience     ExternalAudience
+  outcome      ExternalOutcome
+  toldAt       DateTime?        @map("told_at")
+  recipient    String?
+  reference    String?
+  noneReason   String?          @map("none_reason")
+  /// toldAt when told; when the decision was recorded, for none affected.
+  settledAt    DateTime         @map("settled_at")
+  recordedById String?          @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  recordedBy User?    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@id([incidentId, audience])
+  @@map("incident_external_notices")
 }
 
 model IncidentAttachment {

@@ -10,6 +10,7 @@
 import type {
   AckTarget,
   ActionState,
+  ExternalAudience,
   ExternalState,
   IncidentClass,
   IncidentDetailFields,
@@ -93,6 +94,41 @@ export const EXTERNAL_STATE_LABELS: Record<ExternalState, string> = {
   reported: 'Reported',
   reported_late: 'Reported late',
 };
+
+/** FR-13.20 (Q23) - the audiences, in the order they are shown. */
+export const EXTERNAL_AUDIENCES: ExternalAudience[] = ['authority', 'partners', 'individuals'];
+
+export const EXTERNAL_AUDIENCE_LABELS: Record<ExternalAudience, string> = {
+  authority: 'National cyber security authority',
+  partners: 'Affected partners',
+  individuals: 'Affected individuals',
+};
+
+/** FR-13.20 - "affected partners and affected individuals", lower case, for a sentence. */
+export function audienceList(audiences: ExternalAudience[]): string {
+  const names = audiences.map((a) => (EXTERNAL_AUDIENCE_LABELS[a] ?? a).replace(/^./, (c) => c.toLowerCase()));
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * FR-13.20 - the list and board marker: how many audiences are still to be
+ * told while the duty is open; nothing once settled or with no duty.
+ */
+export function externalFlag(external: { state: ExternalState; outstanding: ExternalAudience[] }): string | null {
+  if (external.state !== 'outstanding' && external.state !== 'overdue') return null;
+  const n = external.outstanding.length;
+  const what = `${n} of 3 audience${n === 1 ? '' : 's'} to tell`;
+  return external.state === 'overdue' ? `External report overdue: ${what}` : `External report due: ${what}`;
+}
+
+/** FR-13.20 - what the admin's report should cover; guidance only, nothing is generated. */
+export const EXTERNAL_REPORT_CHECKLIST = [
+  'What happened, and when it happened and was noticed',
+  'What data and which people are affected',
+  'What has been done to contain it so far',
+  'Whom to contact for more information',
+];
 
 export const ACTION_STATE_LABELS: Record<ActionState, string> = {
   open: 'Open',
@@ -542,12 +578,17 @@ export function describeIncident(n: IncidentNotification): string {
     case 'incident.action_overdue':
       return 'has an overdue follow-up action.';
     case 'incident.external_reminder':
-      return 'must soon be reported outside the organization.';
+      return `must soon be reported outside the organization.${stillToTell(n)}`;
     case 'incident.external_overdue':
-      return 'is past its deadline for reporting outside the organization.';
+      return `is past its deadline for reporting outside the organization.${stillToTell(n)}`;
     default:
       return 'changed.';
   }
+}
+
+function stillToTell(n: IncidentNotification): string {
+  const outstanding = n.data.outstandingAudiences ?? [];
+  return outstanding.length ? ` Still to be told: ${audienceList(outstanding)}.` : '';
 }
 
 /** The second line of a notification: there is no title (NFR-10). */

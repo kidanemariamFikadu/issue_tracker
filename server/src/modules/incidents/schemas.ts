@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { IncidentClass } from '@prisma/client';
 import { booleanParam } from '../../lib/params.js';
+import { EXTERNAL_AUDIENCES } from '../../domain/incident-rules.js';
 
 /**
  * FR-13 - request shapes for the incident routes. Business rules (who may do
@@ -212,12 +213,30 @@ export const updateActionSchema = z
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Nothing to change.' });
 
-/** FR-13.20 */
-export const externalReportSchema = z.object({
-  reportedAt: instant,
-  recipient: required(255, 'Say who it was reported to.'),
-  reference: required(255, 'Give the reference.'),
-});
+/**
+ * FR-13.20 - what one audience was told (when, to whom, under what reference),
+ * or that nobody in it is affected (with a reason). Whether "none affected" is
+ * allowed for the audience is decided in domain/incident-rules.ts.
+ */
+const audience = z.enum(EXTERNAL_AUDIENCES, { message: 'Choose who was told.' });
+export const externalNoticeSchema = z.discriminatedUnion(
+  'outcome',
+  [
+    z.object({
+      audience,
+      outcome: z.literal('told'),
+      toldAt: instant,
+      recipient: required(255, 'Say who was told.'),
+      reference: required(255, 'Give the reference.'),
+    }),
+    z.object({
+      audience,
+      outcome: z.literal('none_affected'),
+      reason: required(2000, 'Say why no one in this group is affected.'),
+    }),
+  ],
+  { errorMap: () => ({ message: 'Say whether they were told or none are affected.' }) },
+);
 
 export const deleteSchema = z.object({
   reason: required(2000, 'Say why this incident is being deleted.'),

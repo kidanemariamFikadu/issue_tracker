@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { workingDaysBetween } from '../../domain/holidays.js';
 import { prisma } from '../../prisma.js';
 import {
   ensureCounter,
@@ -155,6 +156,24 @@ describe('the older reports take the same filters', () => {
     expect(inApp.body.data[0].source).toBe('embed');
     const none = await a.get('/api/reports/triage?priority=high').expect(200);
     expect(none.body.data).toHaveLength(0);
+  });
+
+  it('triage: counts working days in SQL as domain/holidays.ts does (FR-7.3)', async () => {
+    const { a, reporter, shop } = await world();
+    // Three weeks of filing days, so Saturdays and Sundays are among them.
+    for (let n = 1; n <= 21; n += 1) {
+      await makeIssue({ application: shop, creator: reporter, createdAt: ago(n * DAY) });
+    }
+    const now = new Date();
+    const res = await a.get('/api/reports/triage').expect(200);
+    const stored = await prisma.issueReport.findMany({ select: { id: true, createdAt: true } });
+    const expected = stored
+      .map((i) => [i.id, workingDaysBetween(i.createdAt, now)] as const)
+      .filter(([, days]) => days >= 1);
+    expect(
+      Object.fromEntries(res.body.data.map((r: { id: string; workingDaysOpen: number }) => [r.id, r.workingDaysOpen])),
+    ).toEqual(Object.fromEntries(expected));
+    expect(res.body.workingDays.excludesSundays).toBe(true);
   });
 
   it('user report: a custom range', async () => {

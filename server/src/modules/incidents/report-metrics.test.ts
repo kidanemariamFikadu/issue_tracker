@@ -113,6 +113,36 @@ describe('summariseIncidents (FR-13.15)', () => {
     expect(s.ackTargets.find((x) => x.severity === 'sev1')).toMatchObject({ met: 0, missed: 0, pending: 0 });
   });
 
+  it('leaves rejected incidents out of every figure and only counts them (FR-13.15)', () => {
+    const s = summariseIncidents({
+      incidents: [
+        incident({ id: 'a' }),
+        incident({
+          id: 'r',
+          class: 'security',
+          severity: 'sev1',
+          status: 'rejected',
+          typeId: 2,
+          typeName: 'Data exposure',
+          acknowledgedAt: new Date(t0.getTime() + H),
+          containedAt: new Date(t0.getTime() + 2 * H),
+          resolvedAt: new Date(t0.getTime() + 3 * H),
+        }),
+      ],
+      statusEvents: [{ incidentId: 'r', fromValue: 'resolved', toValue: 'investigating' }],
+      actions: [],
+      externals: [],
+      now,
+    });
+    expect(s.total).toBe(1);
+    expect(s.rejected).toBe(1);
+    expect(s.byClass.find((c) => c.class === 'security')!.count).toBe(0);
+    expect(s.byType.map((t) => t.typeId)).toEqual([1]);
+    expect(s.bySeverity.map((x) => x.count)).toEqual([0, 0, 1, 0]);
+    expect([s.timeTo.acknowledge.count, s.timeTo.contain.count, s.timeTo.resolve.count]).toEqual([0, 0, 0]);
+    expect(s.reopened.count).toBe(0);
+  });
+
   it('counts reopened incidents once each, only those in the period', () => {
     const s = summariseIncidents({
       incidents: [incident({ id: 'a', number: 'INC-00001' }), incident({ id: 'b' })],
@@ -151,14 +181,41 @@ describe('summariseIncidents (FR-13.15)', () => {
       statusEvents: [],
       actions: [],
       externals: [
-        { id: '1', number: 'INC-00001', externalReportDueAt: due(5), externallyReportedAt: null },
-        { id: '2', number: 'INC-00002', externalReportDueAt: due(-5), externallyReportedAt: null },
-        { id: '3', number: 'INC-00003', externalReportDueAt: due(-50), externallyReportedAt: due(-10) },
-        { id: '4', number: 'INC-00004', externalReportDueAt: due(-50), externallyReportedAt: due(-60) },
+        { id: '1', number: 'INC-00001', externalReportDueAt: due(5), notices: [] },
+        {
+          id: '2',
+          number: 'INC-00002',
+          externalReportDueAt: due(-5),
+          notices: [{ audience: 'authority', settledAt: due(-10) }],
+        },
+        {
+          id: '3',
+          number: 'INC-00003',
+          externalReportDueAt: due(-50),
+          notices: [
+            { audience: 'authority', settledAt: due(-60) },
+            { audience: 'partners', settledAt: due(-60) },
+            { audience: 'individuals', settledAt: due(-10) },
+          ],
+        },
+        {
+          id: '4',
+          number: 'INC-00004',
+          externalReportDueAt: due(-50),
+          notices: [
+            { audience: 'authority', settledAt: due(-60) },
+            { audience: 'partners', settledAt: due(-60) },
+            { audience: 'individuals', settledAt: due(-55) },
+          ],
+        },
       ],
       now,
     });
     expect(s.external).toMatchObject({ outstanding: 1, overdue: 1, late: 1 });
-    expect(s.external.items.late[0]!.number).toBe('INC-00003');
+    // FR-13.20 - the lists name the audiences still to tell, and those told late.
+    expect(s.external.items.outstanding[0]!.outstanding).toEqual(['authority', 'partners', 'individuals']);
+    expect(s.external.items.overdue[0]!.outstanding).toEqual(['partners', 'individuals']);
+    expect(s.external.items.late[0]).toMatchObject({ number: 'INC-00003', late: ['individuals'], outstanding: [] });
+    expect(s.external.items.late[0]!.reportedAt).toEqual(due(-10));
   });
 });
