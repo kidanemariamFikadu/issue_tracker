@@ -50,18 +50,67 @@ for (const [range, prefix] of [
   blocked.addSubnet(range, prefix, 'ipv6');
 }
 
+/**
+ * An IPv6 address as its 16 bytes, or null when it is not one. Works on the bytes
+ * because the same address has many spellings: `64:ff9b::10.0.0.1` and
+ * `64:ff9b::a00:1` are one address, and a string match sees only one of them.
+ */
+export function ipv6Bytes(address: string): number[] | null {
+  let text = address.toLowerCase().split('%')[0]!; // drop a zone id
+  if (net.isIP(text) !== 6) return null;
+  const dotted = text.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    const octets = dotted[2]!.split('.').map(Number);
+    const hex = (a: number, b: number) => ((a << 8) | b).toString(16);
+    text = `${dotted[1]}${hex(octets[0]!, octets[1]!)}:${hex(octets[2]!, octets[3]!)}`;
+  }
+  const [head = '', tail] = text.split('::') as [string, string?];
+  const groupsOf = (part: string) => (part === '' ? [] : part.split(':'));
+  const left = groupsOf(head);
+  const right = tail === undefined ? [] : groupsOf(tail);
+  const missing = 8 - left.length - right.length;
+  if (tail === undefined ? missing !== 0 : missing < 0) return null;
+  const groups = [...left, ...Array<string>(tail === undefined ? 0 : missing).fill('0'), ...right];
+  const bytes: number[] = [];
+  for (const group of groups) {
+    const value = Number.parseInt(group, 16);
+    if (Number.isNaN(value)) return null;
+    bytes.push(value >> 8, value & 0xff);
+  }
+  return bytes.length === 16 ? bytes : null;
+}
+
+const v4 = (bytes: number[]) => bytes.join('.');
+
 /** True for an address the server must not call: private, loopback, link-local, reserved. */
 export function isBlockedAddress(address: string): boolean {
   const ip = address.replace(/^\[|\]$/g, '');
   const family = net.isIP(ip);
   if (family === 4) return blocked.check(ip, 'ipv4');
-  if (family === 6) {
-    // ::ffff:10.0.0.1 is the IPv4 address in an IPv6 coat; NAT64 64:ff9b::/96 likewise.
-    const mapped = ip.toLowerCase().match(/^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return blocked.check(mapped[1]!, 'ipv4');
-    return blocked.check(ip, 'ipv6');
+  if (family !== 6) return true; // not an address at all: refuse rather than guess
+
+  const b = ipv6Bytes(ip);
+  if (!b) return true;
+  if (blocked.check(ip, 'ipv6')) return true;
+
+  const prefixIs = (n: number, ...values: number[]) => values.every((v, i) => i >= n || b[i] === v);
+  const zeroTo = (end: number) => b.slice(0, end).every((x) => x === 0);
+
+  // ::ffff:a.b.c.d (IPv4-mapped) and ::a.b.c.d (deprecated IPv4-compatible): the IPv4 address in an IPv6 coat.
+  if (zeroTo(10) && b[10] === 0xff && b[11] === 0xff) return blocked.check(v4(b.slice(12)), 'ipv4');
+  if (zeroTo(12)) return blocked.check(v4(b.slice(12)), 'ipv4');
+  // 64:ff9b::/96 - NAT64 maps an IPv4 address into the last 32 bits; 64:ff9b:1::/48 is local-use NAT64.
+  if (prefixIs(12, 0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0)) return blocked.check(v4(b.slice(12)), 'ipv4');
+  if (prefixIs(6, 0x00, 0x64, 0xff, 0x9b, 0x00, 0x01)) return true;
+  // 2002::/16 - 6to4 carries the IPv4 address in bits 16 to 47.
+  if (prefixIs(2, 0x20, 0x02)) return blocked.check(v4(b.slice(2, 6)), 'ipv4');
+  // 2001::/32 - Teredo carries the server's IPv4 and the client's, the latter with every bit flipped.
+  if (prefixIs(4, 0x20, 0x01, 0x00, 0x00)) {
+    const server = b.slice(4, 8);
+    const client = b.slice(12, 16).map((x) => x ^ 0xff);
+    return blocked.check(v4(server), 'ipv4') || blocked.check(v4(client), 'ipv4');
   }
-  return true; // not an address at all: refuse rather than guess
+  return false;
 }
 
 const LOCAL_NAMES = /(^|\.)(localhost|local|internal|localdomain|home\.arpa)$/i;

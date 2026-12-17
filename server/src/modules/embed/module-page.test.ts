@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderModulePage } from './module-page.js';
+import { renderModulePage, renderUnavailablePage } from './module-page.js';
 import { toEthiopic } from '../../domain/ethiopic.js';
 import { CONTEXT_LIMITS, clientContextSchema } from './client-context.js';
 
@@ -197,5 +197,43 @@ describe('stored XSS in the inline script', () => {
       strings: { 'en"><script>1</script>': { reportProblem: '</title><script>1</script>' } },
     });
     expect(html.match(/<script/gi)!.length).toBe(page().match(/<script/gi)!.length);
+  });
+});
+
+describe('the page script parses (FR-1.2 / FR-1.7 additions)', () => {
+  it('is syntactically valid JavaScript, with the picker and the stepping viewer', () => {
+    const html = page();
+    const script = html.slice(html.lastIndexOf('<script'), html.lastIndexOf('</script>')).replace(/^<script[^>]*>/, '');
+    expect(() => new Function(script)).not.toThrow();
+    expect(html).toContain('function wirePicker');
+    expect(html).toContain("t('previousFile')");
+    expect(html).toContain("t('fileCut')");
+  });
+});
+
+describe('FR-12.12 - friendly failures', () => {
+  it('turns a network failure into a translated message, never the browser text', () => {
+    const html = page();
+    expect(html).toContain("t('errorNetwork')");
+    expect(html).not.toMatch(/Failed to fetch/);
+  });
+
+  const strings = {
+    en: { unavailable: 'Not available.', unavailableHint: 'Try later.' },
+    om: { unavailable: 'Hin argamu.', unavailableHint: 'Booda yaali.' },
+  };
+  const meta = { en: { rtl: false }, om: { rtl: false } };
+
+  it('renders the not-available page in the chosen language, with a retry hint', () => {
+    const html = renderUnavailablePage({ language: 'om', strings, meta });
+    expect(html).toContain('lang="om"');
+    expect(html).toContain('Hin argamu.');
+    expect(html).toContain('Booda yaali.');
+  });
+
+  it('falls back to English for a language it has no text for', () => {
+    const html = renderUnavailablePage({ language: 'zz', strings, meta });
+    expect(html).toContain('Not available.');
+    expect(html).toContain('Try later.');
   });
 });

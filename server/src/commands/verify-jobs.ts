@@ -66,7 +66,7 @@ async function main() {
     console.log('  no issue with attachments to work with');
   } else {
     console.log(`  ${withFiles.issueNumber} has ${withFiles.attachments.length} file(s)`);
-    console.log('  purged while recently closed:', await purgeExpiredAttachments(), '(expected 0)');
+    console.log('  purged while recently closed:', (await purgeExpiredAttachments()).purged, '(expected 0)');
 
     await prisma.issueReport.update({
       where: { id: withFiles.id },
@@ -77,7 +77,7 @@ async function main() {
       },
     });
 
-    const purged = await purgeExpiredAttachments();
+    const { purged } = await purgeExpiredAttachments();
     const attachment = await prisma.attachment.findFirstOrThrow({
       where: { issueReportId: withFiles.id },
     });

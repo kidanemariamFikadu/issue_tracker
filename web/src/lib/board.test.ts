@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_COLUMNS, canDrop, needsCloseReason, viewOf, visibleColumns } from './board';
+import {
+  BOARD_COLUMNS,
+  boardNextPage,
+  canDrop,
+  mergeBoardPages,
+  needsCloseReason,
+  viewOf,
+  visibleColumns,
+} from './board';
 
 describe('viewOf', () => {
   it('defaults to the board', () => {
@@ -34,4 +42,20 @@ describe('needsCloseReason', () => {
   it('does not ask when closing a resolved issue', () =>
     expect(needsCloseReason('resolved', 'closed')).toBe(false));
   it('does not ask for other moves', () => expect(needsCloseReason('open', 'in_progress')).toBe(false));
+});
+
+describe('boardNextPage', () => {
+  it('asks for the next page while there is one', () =>
+    expect(boardNextPage({ page: 5, lastPage: 8 })).toBe(6));
+  it('stops at the last page, so a column can pass 100 cards', () => {
+    expect(boardNextPage({ page: 8, lastPage: 8 })).toBeUndefined();
+    expect(boardNextPage({ page: 1, lastPage: 1 })).toBeUndefined();
+  });
+});
+
+describe('mergeBoardPages', () => {
+  it('joins pages in order and drops a card seen twice', () => {
+    const merged = mergeBoardPages([{ data: [{ id: 'a' }, { id: 'b' }] }, { data: [{ id: 'b' }, { id: 'c' }] }]);
+    expect(merged.map((m) => m.id)).toEqual(['a', 'b', 'c']);
+  });
 });

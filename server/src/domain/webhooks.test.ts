@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_DELIVERY_AGE_MS,
+  PREVIOUS_SIGNATURE_HEADER,
+  SIGNATURE_HEADER,
+  signatureHeaders,
   RETRY_SCHEDULE_MINUTES,
   signWebhook,
   verifyWebhook,
@@ -115,5 +118,28 @@ describe('webhookAllowed (FR-12.10)', () => {
   it('does not tell the app what its own user just did', () => {
     expect(webhookAllowed({ ...base, actorExternalReporterId: 'r1' })).toBe(false);
     expect(webhookAllowed({ ...base, actorExternalReporterId: 'r2' })).toBe(true);
+  });
+});
+
+describe('FR-12.1 - signatures during a secret rotation', () => {
+  const NEW = 'sk_new_new_new_new_new_new_new_new_';
+  const now = new Date('2026-12-17T10:00:00Z');
+  const later = new Date('2026-12-18T10:00:00Z');
+
+  it('signs with the current secret alone when nothing was rotated', () => {
+    const h = signatureHeaders({ current: NEW }, TS, BODY, now);
+    expect(Object.keys(h)).toEqual([SIGNATURE_HEADER]);
+    expect(h[SIGNATURE_HEADER]).toBe(signWebhook(NEW, TS, BODY));
+  });
+
+  it('adds a signature made with the previous secret while the overlap lasts', () => {
+    const h = signatureHeaders({ current: NEW, previous: SECRET, previousExpiresAt: later }, TS, BODY, now);
+    expect(h[SIGNATURE_HEADER]).toBe(signWebhook(NEW, TS, BODY));
+    expect(h[PREVIOUS_SIGNATURE_HEADER]).toBe(signWebhook(SECRET, TS, BODY));
+  });
+
+  it('stops sending it once the overlap has ended', () => {
+    const h = signatureHeaders({ current: NEW, previous: SECRET, previousExpiresAt: now }, TS, BODY, later);
+    expect(h[PREVIOUS_SIGNATURE_HEADER]).toBeUndefined();
   });
 });

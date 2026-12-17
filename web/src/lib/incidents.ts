@@ -301,7 +301,8 @@ export function buildDetails(cls: IncidentClass, form: DetailForm): Record<strin
       const count = form.usersAffected.trim();
       return {
         userImpact: form.userImpact.trim(),
-        usersAffected: count === '' ? null : Number(count),
+        // FR-13.3 - required on a new service incident; left unset here so the server's message shows.
+        usersAffected: count === '' ? undefined : Number(count),
         stillHappening: yesNo(form.stillHappening),
         workaround: form.workaround.trim() || null,
       };

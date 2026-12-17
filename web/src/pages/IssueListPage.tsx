@@ -37,18 +37,29 @@ import {
 } from '../components/design';
 import { IssueBoard } from '../components/IssueBoard';
 import { viewOf } from '../lib/board';
+import { sourceSelectChanges, sourceSelectValue } from '../lib/issue-list-filters';
 
-type SortKey = 'issueNumber' | 'issue' | 'status' | 'priority' | 'createdAt' | 'updatedAt';
+type SortKey =
+  | 'issueNumber'
+  | 'issue'
+  | 'status'
+  | 'priority'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'application'
+  | 'category'
+  | 'source'
+  | 'assignee';
 
 const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
   { key: 'issueNumber', label: 'Issue' },
   { key: 'issue', label: 'Title' },
-  { key: null, label: 'Application' },
-  { key: null, label: 'Source' },
-  { key: null, label: 'Category' },
+  { key: 'application', label: 'Application' },
+  { key: 'source', label: 'Source' },
+  { key: 'category', label: 'Category' },
   { key: 'priority', label: 'Priority' },
   { key: 'status', label: 'Status' },
-  { key: null, label: 'Assignee' },
+  { key: 'assignee', label: 'Assignee' },
   { key: 'createdAt', label: 'Created' },
 ];
 
@@ -68,6 +79,11 @@ export function IssueListPage() {
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
 
   const get = (key: string) => params.get(key) ?? '';
+  // FR-4.4 - the search box shows what the URL says: typing waits a moment, then writes the
+  // URL; a cleared or changed URL (Clear filters, Back) writes the box.
+  const [searchText, setSearchText] = useState(get('search'));
+  const urlSearch = get('search');
+  useEffect(() => setSearchText(urlSearch), [urlSearch]);
   const sort = (params.get('sort') ?? 'createdAt') as SortKey;
   const direction = (params.get('direction') ?? 'desc') as 'asc' | 'desc';
   const page = Number(params.get('page') ?? '1');
@@ -94,6 +110,7 @@ export function IssueListPage() {
     createdFrom: get('createdFrom'),
     createdTo: get('createdTo'),
     source: get('source'),
+    sourceApplicationId: get('sourceApplicationId'),
     externalReporterId: get('externalReporterId'),
     mine: get('mine'),
     assignedToMe: get('assignedToMe'),
@@ -117,6 +134,7 @@ export function IssueListPage() {
     createdFrom: get('createdFrom'),
     createdTo: get('createdTo'),
     source: get('source'),
+    sourceApplicationId: get('sourceApplicationId'),
     externalReporterId: get('externalReporterId'),
     mine: get('mine'),
     assignedToMe: get('assignedToMe'),
@@ -178,7 +196,10 @@ export function IssueListPage() {
     if (sort === key) {
       update({ direction: direction === 'asc' ? 'desc' : 'asc' });
     } else {
-      update({ sort: key, direction: key === 'issue' ? 'asc' : 'desc' });
+      update({
+        sort: key,
+        direction: ['issue', 'application', 'category', 'source', 'assignee'].includes(key) ? 'asc' : 'desc',
+      });
     }
   };
 
@@ -190,6 +211,8 @@ export function IssueListPage() {
     'assignedTo',
     'search',
     'source',
+    'sourceApplicationId',
+    'externalReporterId',
     'createdFrom',
     'createdTo',
     'mine',
@@ -266,14 +289,21 @@ export function IssueListPage() {
             Deleted
           </Toggle>
         )}
+        {get('externalReporterId') && (
+          <span className="rounded-full bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-700">
+            One reporter's issues
+          </span>
+        )}
         {activeFilters > 0 && (
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              window.clearTimeout(searchTimer);
+              setSearchText('');
               setParams(view === 'table' && !showingDeleted ? new URLSearchParams({ view: 'table' }) : new URLSearchParams(), {
                 replace: true,
-              })
-            }
+              });
+            }}
             className={clsx(
               'rounded-full px-3.5 py-2 text-sm text-slate-500 transition hover:bg-slate-100 hover:text-slate-900',
               focusRing,
@@ -325,9 +355,10 @@ export function IssueListPage() {
               type="search"
               className={inputClass}
               placeholder="Issue number, title, description or comments"
-              defaultValue={get('search')}
+              value={searchText}
               onChange={(event) => {
                 const value = event.target.value;
+                setSearchText(value);
                 window.clearTimeout(searchTimer);
                 searchTimer = window.setTimeout(() => update({ search: value }), 350);
               }}
@@ -376,11 +407,14 @@ export function IssueListPage() {
           {/* FR-4.2 - filter by where the issue came from. */}
           <Select
             label="Source"
-            value={get('source')}
-            onChange={(value) => update({ source: value })}
+            value={sourceSelectValue(get('source'), get('sourceApplicationId'))}
+            onChange={(value) => update(sourceSelectChanges(value))}
             options={[
               { value: 'staff', label: 'Filed by staff' },
-              { value: 'embed', label: 'From an app' },
+              { value: 'embed', label: 'From any app' },
+              ...(applications.data?.data ?? [])
+                .filter((a) => a.hasModule)
+                .map((a) => ({ value: `app:${a.id}`, label: `From ${a.name}` })),
             ]}
           />
           {/* FR-6.1 - the filing dates, both included, in UTC days. */}

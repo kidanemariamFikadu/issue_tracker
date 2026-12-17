@@ -87,7 +87,7 @@ npm run db:reset    # drop, re-migrate and re-seed
 server/                 Express API
   config/holidays.json  movable public holidays, maintained by hand each year
   prisma/schema.prisma  the Chapter 4 data model
-  prisma/migrations/    applied with prisma:deploy
+  prisma/migrations/    applied with prisma:deploy (one adds CHECK constraints: exactly one of created_by / external_reporter_id on issues and comments; it stops with a message if existing rows break that)
   prisma/seed.ts        demo data
   src/domain/           the rules (see the table below)
   src/modules/          one folder per area: admin, attachments, auth, catalog,
@@ -178,7 +178,7 @@ API never skips a night:
 | Remind of external reporting deadlines and overdue follow-up actions | every 15 minutes | FR-13.13, FR-13.20 |
 | Remove people's details from incidents 2 years after closing or rejection (or 2 years after reporting, if neither and quiet for 6 months), and security and field records 7 years after closing | 02:45 daily | FR-13.16, FR-13.17 |
 | Close issues resolved 14+ days ago | hourly | FR-2.5 |
-| Delete attachments on issues closed 2+ years | 02:30 daily | NFR-7 |
+| Delete attachments on issues closed 2+ years (file by file, so a file added later is removed too; a file is marked removed only once the disk delete worked, and a failure is counted and retried the next night) | 02:30 daily | NFR-7 |
 | Prune expired sessions and invite links | 03:30 daily | housekeeping |
 | Check the holiday file and warn if a year is unverified | 04:00 daily and at start | FR-7.3 |
 
@@ -264,7 +264,7 @@ matching UI action (FR-11.2).
 `GET /issues/:id`, `PATCH /issues/:id`, `GET /issues/:id/events`,
 `PATCH /issues/:id/triage` (dev, admin), `PATCH /issues/:id/assign` (admin),
 `PATCH /issues/:id/status`, `POST /issues/:id/duplicate` (dev, admin),
-`POST /issues/bulk` (dev, admin; assignment within it admin-only),
+`POST /issues/bulk` (dev, admin; assignment within it admin-only; a request that changes nothing on an issue is skipped as "no change", and an assignment is judged against the status the issue will have, so reopen-and-assign works in one call),
 `DELETE /issues/:id` and `POST /issues/:id/restore` (admin),
 `PUT|DELETE /issues/:id/follow`.
 `PATCH /issues/:id` rewrites a report (application, title, description, steps,
@@ -295,6 +295,18 @@ reports share the filters under [Reports](#reports)), `GET /reports/holidays` (a
 The dashboard's totals link to the issue list: `GET /issues` also takes `createdFrom` and
 `createdTo` (UTC days, both included) and `status=done` (resolved or closed) (FR-6.1).
 
+FR-4.2 / FR-4.4: `sourceApplicationId` lists the issues filed from one registered app (`GET /applications`
+marks those apps `hasModule` for developers and admins); `externalReporterId` lists one reporter's
+issues and is **refused with 403 to anyone who is not a developer or admin**; `sort` also takes
+`application`, `category`, `source` and `assignee`. `GET /issues/:id/events` returns `reporter`
+(`{ name, app }`) on a module filing or reopen, which have no actor (the scheduler's auto-close
+stays "the system"), and a `people` map naming every assignee in the history, a deactivated one
+included. `GET /issues/similar` matches Latin words of 4+ letters or digits and words of 3+
+characters in any other script (`domain/similar-words.ts`). `POST /issues` refuses an inactive
+category with 422. An admin can open the files of a deleted issue; everyone else gets 404.
+Settings -> Languages keeps the interface reviewer and the calendar (month names) reviewer
+separately (`calendar_reviewed_by_id`, `calendar_reviewed_at`).
+
 **Embedded module** (FR-12, no staff session — app key + identity token) —
 `GET|POST /embed/issues`, `GET /embed/issues/:number`,
 `POST /embed/issues/:number/comments`, `POST /embed/issues/:number/reopen`,
@@ -317,7 +329,8 @@ user), `PUT /admin/branding`, `POST|DELETE /admin/branding/logo` (admin);
 `PATCH /admin/users/:id`, `POST /admin/users/:id/password-reset`,
 `POST|PATCH|DELETE /admin/applications[/:id]`,
 `POST|PATCH|DELETE /admin/categories[/:id]`,
-`POST|PATCH|DELETE /admin/manuals[/:id]`.
+`POST|PATCH|DELETE /admin/manuals[/:id]` and `POST /admin/manuals/:id/move` (`{ direction: "up"|"down" }`: swaps
+neighbours and renumbers 0..n-1, so gaps and ties in `sequence` do not matter).
 Deleting an application that anything uses (issues, incidents, external reporters, a
 module registration or its delivery log), or a category in use, deactivates it
 instead (FR-8.2, FR-8.3)
@@ -406,7 +419,16 @@ sk_demo00000000000000000000000000000000000000000000000000000000000000
 Those two exist only in development. A real registration generates random keys.
 
 Rotation keeps the previous secret working for 24 hours, so a backend can roll
-over without signing its users out.
+over without signing its users out. During that time each webhook also carries
+`x-issue-tracker-signature-previous`, signed with the previous secret, so a receiver
+that has not yet been given the new one can still verify.
+
+Rate limits (NFR-9): 600 requests a minute per app key (counted once the identity
+token is verified, so a stranger who knows the public key cannot spend an app's
+budget), 3000 a minute per client address as abuse protection only (well above the
+per-app cap, so a backend calling from one address is limited by the per-app cap),
+and 20 new issues an hour per reporter. The counters are in each server process's
+memory: with several processes each counts alone, and a restart resets them.
 
 ### Embedding the module (FR-12.4)
 
@@ -624,9 +646,9 @@ Tracked against the PRD rather than pretending it is all finished.
 - **Incidents (3.13)** are built but have not been checked in a browser, and no
   message has been sent through a real mail server.
 - **GAP-22 — smaller shortfalls** found by auditing the system against the PRD:
-  upload previews, viewer navigation, some sorting and filters, board columns over
-  100 cards, a per-app module rate limit, automated backups and a few others. The
-  full list is in PRD v1.9, chapter 6.
+  what is still open is automated backups and restore tests (NFR-6), which remain
+  instructions only. The rest of that list is built on this branch. The full list is
+  in PRD v1.9, chapter 6.
 
 - **GAP-17 — module languages: the code is done, the review is not.** The
   mechanism is built and tested (FR-12.12): selection in the PRD's order, tag

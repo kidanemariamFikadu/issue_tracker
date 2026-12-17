@@ -25,7 +25,8 @@ export function AttachmentViewer({
   onClose,
   returnFocusTo,
 }: {
-  items: Attachment[];
+  /** Each item may name its own route (issue or comment file), so one viewer can step through both. */
+  items: (Attachment & { scope?: Scope })[];
   index: number;
   scope: Scope;
   onIndexChange: (index: number) => void;
@@ -37,6 +38,7 @@ export function AttachmentViewer({
     returnFocusTo ?? (document.activeElement as HTMLElement | null),
   );
   const item = items[index];
+  const itemScope = item?.scope ?? scope;
   const count = items.length;
 
   const go = useCallback(
@@ -142,11 +144,11 @@ export function AttachmentViewer({
             >
               Next
             </button>
-            <a href={downloadUrl(item.id, scope)} download={item.originalName} className={btn}>
+            <a href={downloadUrl(item.id, itemScope)} download={item.originalName} className={btn}>
               Download
             </a>
             <a
-              href={viewUrl(item.id, scope)}
+              href={viewUrl(item.id, itemScope)}
               target="_blank"
               rel="noopener noreferrer"
               className={btn}
@@ -159,7 +161,7 @@ export function AttachmentViewer({
           </div>
         </header>
         <div className="min-h-0 flex-1 overflow-auto">
-          <ViewerBody key={item.id} item={item} scope={scope} />
+          <ViewerBody key={item.id} item={item} scope={itemScope} />
         </div>
       </div>
     </div>,

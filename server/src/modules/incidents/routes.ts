@@ -68,6 +68,7 @@ import {
   incidentOrderBy,
   loadVisibleIncident,
   logAccess,
+  logRead,
   NOT_FOUND,
   rightsFor,
   shapeListItem,
@@ -382,7 +383,7 @@ incidentsRouter.post(
     if (problem) throw fieldError('detectedAt', problem);
 
     await assertType(body.typeId, body.class);
-    const details = parseDetails(body.class, body.details);
+    const details = parseDetails(body.class, body.details, { creating: true });
     const applicationIds = unique(body.applicationIds ?? []);
     await assertApplications(user, applicationIds);
     const people = body.people ?? [];
@@ -458,7 +459,7 @@ incidentsRouter.get(
     const user = currentUser(req);
     const detail = await incidentDetail(user, req.params.id!, { allowDeleted: true });
     if (!detail) throw notFound(NOT_FOUND);
-    if (detail.restricted) await logAccess(detail, user.id, 'read');
+    await logRead(detail, user.id);
     res.json(detail);
   }),
 );

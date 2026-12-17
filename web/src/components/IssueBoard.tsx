@@ -1,15 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { api, ApiError } from '../lib/api';
-import { BOARD_COLUMNS, canDrop, needsCloseReason, visibleColumns } from '../lib/board';
+import {
+  BOARD_COLUMNS,
+  BOARD_PAGE_SIZE,
+  boardNextPage,
+  canDrop,
+  mergeBoardPages,
+  needsCloseReason,
+  visibleColumns,
+} from '../lib/board';
 import type { IssueListItem, IssueStatus, Paginated } from '../lib/types';
 import { STATUS_LABELS } from '../lib/types';
 import { Alert, Button, EmptyState, IssueLink, PriorityBadge, Spinner, inputClass } from './ui';
 import { focusRing } from './design';
 
-const STEP = 20;
 type Move = { issue: IssueListItem; to: IssueStatus };
 
 /**
@@ -128,18 +135,21 @@ function Column({
   onDragEnd: () => void;
   onMove: (issue: IssueListItem, to: IssueStatus) => void;
 }) {
-  const [count, setCount] = useState(STEP);
   const [over, setOver] = useState(false);
   const separator = filters.includes('?') ? '&' : '?';
-  const path = `/issues${filters}${separator}status=${status}&sort=updatedAt&direction=desc&perPage=${count}`;
-  const issues = useQuery({
-    queryKey: ['issues', 'board', status, filters, count],
-    queryFn: () => api.get<Paginated<IssueListItem>>(path),
+  // FR-4.6 - a column pages through the server's results a page at a time (the
+  // server caps perPage at 100, so a bigger page is not the answer).
+  const path = `/issues${filters}${separator}status=${status}&sort=updatedAt&direction=desc&perPage=${BOARD_PAGE_SIZE}`;
+  const issues = useInfiniteQuery({
+    queryKey: ['issues', 'board', status, filters],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => api.get<Paginated<IssueListItem>>(`${path}&page=${pageParam}`),
+    getNextPageParam: (last) => boardNextPage(last.meta),
   });
 
   const accepts = dragging ? canDrop(dragging.status, status, dragging.availableTransitions) : false;
-  const rows = issues.data?.data ?? [];
-  const total = issues.data?.meta.total ?? 0;
+  const rows = mergeBoardPages(issues.data?.pages ?? []);
+  const total = issues.data?.pages[0]?.meta.total ?? 0;
 
   return (
     <section
@@ -186,16 +196,16 @@ function Column({
           ))
         )}
       </div>
-      {rows.length < total && (
+      {issues.hasNextPage && (
         <button
           type="button"
-          onClick={() => setCount((n) => Math.min(100, n + STEP))}
-          disabled={count >= 100}
+          onClick={() => void issues.fetchNextPage()}
+          disabled={issues.isFetchingNextPage}
           className={clsx('mt-2 rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-white', focusRing)}
         >
-          {count >= 100
-            ? `Showing the latest 100 of ${total} - narrow the filters to see more`
-            : `Show more (${total - rows.length} left)`}
+          {issues.isFetchingNextPage
+            ? 'Loading…'
+            : `Show more (${Math.max(total - rows.length, 0)} left)`}
         </button>
       )}
     </section>

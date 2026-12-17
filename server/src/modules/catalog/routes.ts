@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
+import { can } from '../../domain/permissions.js';
 
 /**
  * Read-only reference data every authenticated user needs to drive the UI:
@@ -17,9 +18,14 @@ catalogRouter.get(
   handler(async (req, res) => {
     const user = currentUser(req);
 
-    if (user.role === 'admin' || user.role === 'dev') {
-      const data = await prisma.application.findMany({ orderBy: { name: 'asc' } });
-      res.json({ data });
+    if (can(user.role, 'issue.view.all')) {
+      // FR-4.2 - `hasModule` marks the apps registered for the reporting module, so the
+      // issue list's Source filter can offer each one. No key or secret leaves here.
+      const apps = await prisma.application.findMany({
+        orderBy: { name: 'asc' },
+        include: { integration: { select: { id: true } } },
+      });
+      res.json({ data: apps.map(({ integration, ...app }) => ({ ...app, hasModule: integration !== null })) });
       return;
     }
 
@@ -70,7 +76,7 @@ catalogRouter.get(
   handler(async (req, res) => {
     const user = currentUser(req);
 
-    if (user.role === 'admin' || user.role === 'dev') {
+    if (can(user.role, 'issue.view.all')) {
       const users = await prisma.user.findMany({
         where: { ...notDeleted, status: 'active' },
         select: { id: true, name: true, role: true },

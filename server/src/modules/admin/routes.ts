@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler, paginated } from '../../lib/http.js';
-import { conflict, unprocessable } from '../../lib/errors.js';
+import { conflict, notFound, unprocessable } from '../../lib/errors.js';
 import { currentUser, requirePermission } from '../../middleware/auth.js';
 import { ASSIGNABLE_ROLES } from '../../domain/permissions.js';
+import { moveManual } from '../../domain/manual-order.js';
 import { hasSecondFactor } from '../../domain/second-factor.js';
 import { canLead } from '../../domain/incident-visibility.js';
 import { handOverLeadIncidents } from './lead-handover.js';
@@ -429,6 +430,31 @@ adminRouter.patch(
     const id = z.coerce.number().int().positive().parse(req.params.id);
     const body = manualSchema.partial().parse(req.body);
     res.json(await prisma.userManual.update({ where: { id }, data: body }));
+  }),
+);
+
+/**
+ * POST /api/admin/manuals/:id/move - FR-8.4. Up or down one place in the order
+ * the list shows. Sequence values may have gaps or ties, so the whole list is
+ * renumbered 0..n-1 with the neighbours swapped, in one transaction.
+ */
+adminRouter.post(
+  '/manuals/:id/move',
+  requirePermission('manual.manage'),
+  handler(async (req, res) => {
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    const { direction } = z.object({ direction: z.enum(['up', 'down']) }).parse(req.body);
+    const manuals = await prisma.userManual.findMany({ select: { id: true, title: true, sequence: true } });
+    if (!manuals.some((m) => m.id === id)) throw notFound('That manual does not exist.');
+    const order = moveManual(manuals, id, direction);
+    if (order) {
+      await prisma.$transaction(
+        order.map((manualId, index) =>
+          prisma.userManual.update({ where: { id: manualId }, data: { sequence: index } }),
+        ),
+      );
+    }
+    res.json({ data: await prisma.userManual.findMany({ orderBy: [{ sequence: 'asc' }, { title: 'asc' }] }) });
   }),
 );
 

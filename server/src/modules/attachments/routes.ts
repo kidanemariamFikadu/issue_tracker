@@ -3,12 +3,24 @@ import fs from 'node:fs';
 import { prisma } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { notFound } from '../../lib/errors.js';
-import { currentUser } from '../../middleware/auth.js';
+import { currentUser, type AuthUser } from '../../middleware/auth.js';
+import { can } from '../../domain/permissions.js';
 import { canViewIssue, commentVisibilityFilter } from '../../domain/visibility.js';
 import { fileHeaders, resolveStoredPath } from '../../domain/uploads.js';
 import { canViewIncident, isRestricted } from '../../domain/incident-visibility.js';
 
 export const attachmentsRouter = Router();
+
+/**
+ * FR-8.5 / FR-1.7 - who may open an issue's files: whoever can see the issue, and
+ * those who hold issue.delete, who may also see a deleted one (so an admin reviewing
+ * it can open its files). Anyone else gets the same 404 as for a file that does not exist.
+ */
+async function canReachIssueFiles(user: AuthUser, issueId: string): Promise<boolean> {
+  if (await canViewIssue(user, issueId)) return true;
+  if (!can(user.role, 'issue.delete')) return false;
+  return (await prisma.issueReport.count({ where: { id: issueId, deletedAt: { not: null } } })) > 0;
+}
 
 /**
  * NFR-3 / GAP-9 - attachments live on a private disk and are served only
@@ -32,7 +44,7 @@ attachmentsRouter.get(
       },
     });
     if (!attachment) throw notFound('That file does not exist.');
-    if (!(await canViewIssue(user, attachment.issueReportId))) {
+    if (!(await canReachIssueFiles(user, attachment.issueReportId))) {
       throw notFound('That file does not exist.');
     }
     send(res, req.query.view === '1', attachment);
@@ -62,7 +74,7 @@ attachmentsRouter.get(
       },
     });
     if (!attachment) throw notFound('That file does not exist.');
-    if (!(await canViewIssue(user, attachment.comment.issueReportId))) {
+    if (!(await canReachIssueFiles(user, attachment.comment.issueReportId))) {
       throw notFound('That file does not exist.');
     }
     send(res, req.query.view === '1', attachment);

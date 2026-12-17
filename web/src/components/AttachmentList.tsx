@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { downloadUrl, type AttachmentScope } from '../lib/api';
 import { kindOf } from '../lib/attachment-kind';
+import { displayOrder, type GalleryItem } from '../lib/attachment-gallery';
 import type { Attachment } from '../lib/types';
 import { AttachmentAction } from './AttachmentAction';
 import { AttachmentViewer } from './AttachmentViewer';
@@ -15,9 +16,12 @@ import { formatBytes } from './ui';
 export function AttachmentList({
   attachments,
   scope = 'issue',
+  gallery,
 }: {
   attachments: Attachment[];
   scope?: AttachmentScope;
+  /** FR-1.7 - every file of the issue, issue and comments, in order; the viewer steps through all of them. */
+  gallery?: GalleryItem[];
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -29,8 +33,11 @@ export function AttachmentList({
   const others = attachments.filter(
     (a) => a.purgedAt || !['image', 'video'].includes(kindOf(a.mimeType)),
   );
-  // The viewer follows the order on screen: images, videos, then the rest.
-  const ordered = [...images, ...videos, ...others.filter((a) => !a.purgedAt)];
+  // The viewer follows the order on screen: images, videos, then the rest - or, with a
+  // gallery, every file of the issue so Previous and Next cross from the issue to its comments.
+  const local = displayOrder(attachments).map((a) => ({ ...a, scope }));
+  const ordered: GalleryItem[] =
+    gallery && gallery.some((g) => g.id === openId) ? gallery : local;
   const openIndex = ordered.findIndex((a) => a.id === openId);
 
   const open = (id: string, event: React.MouseEvent<HTMLElement>) => {

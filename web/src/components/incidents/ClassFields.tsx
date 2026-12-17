@@ -111,7 +111,7 @@ export function ClassFields({
           error={error('userImpact')}
           required
         />
-        <Field label="Estimated number of users affected" error={error('usersAffected')}>
+        <Field label="Estimated number of users affected" error={error('usersAffected')} hint="Enter 0 if no users were affected." required>
           <input
             type="number"
             min={0}

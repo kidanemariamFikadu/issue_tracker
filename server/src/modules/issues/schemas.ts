@@ -100,6 +100,8 @@ export const listIssuesSchema = z.object({
   deleted: booleanParam().optional(),
   /** FR-4.2 - staff-filed, or from a registered app. */
   source: z.enum(['staff', 'embed']).optional(),
+  /** FR-4.2 - issues filed from inside one registered app (the app's application id). */
+  sourceApplicationId: z.coerce.number().int().positive().optional(),
   /** FR-4.2 - every issue one external reporter has filed. */
   externalReporterId: z.string().uuid().optional(),
   sort: z
@@ -113,6 +115,8 @@ export const listIssuesSchema = z.object({
       'resolvedAt',
       'application',
       'assignee',
+      'category',
+      'source',
     ])
     .default('createdAt'),
   direction: z.enum(['asc', 'desc']).default('desc'),

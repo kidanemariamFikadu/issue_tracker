@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capText, kindOf } from './attachment-kind';
+import { capText, firstLines, kindOf, pickedKind } from './attachment-kind';
 
 describe('kindOf', () => {
   it.each(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])('%s is an image', (m) => {
@@ -31,5 +31,23 @@ describe('capText', () => {
     const r = capText([new Uint8Array([1, 2]), new Uint8Array([3, 4])], 3);
     expect([...r.bytes]).toEqual([1, 2, 3]);
     expect(r.truncated).toBe(true);
+  });
+});
+
+describe('firstLines', () => {
+  it('keeps the first non-empty lines and trims long ones', () => {
+    expect(firstLines('a\n\nb\r\nc\nd', 3)).toEqual(['a', 'b', 'c']);
+    expect(firstLines('x'.repeat(200), 1, 10)).toEqual(['xxxxxxxxxx…']);
+  });
+  it('drops control characters but keeps tabs', () => {
+    expect(firstLines('ab\u0000c\td')).toEqual(['abc\td']);
+  });
+});
+
+describe('pickedKind', () => {
+  it('uses the type, then the extension for logs without one', () => {
+    expect(pickedKind({ type: 'video/mp4', name: 'a.mp4' })).toBe('video');
+    expect(pickedKind({ type: '', name: 'server.LOG' })).toBe('text');
+    expect(pickedKind({ type: '', name: 'a.exe' })).toBe('other');
   });
 });

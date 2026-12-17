@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { firstLines, PREVIEW_BYTES, pickedKind } from '../lib/attachment-kind';
 import { Alert, formatBytes } from './ui';
 import { focusRing } from './design';
 
@@ -62,14 +63,34 @@ export function AttachmentPicker({
 }) {
   const [rejected, setRejected] = useState<string[]>([]);
 
-  // Object URLs for image previews, revoked when the selection changes.
+  // Object URLs for image and video previews (a video shows its first frame), revoked when the
+  // selection changes. PDFs and logs are shown as an icon with name and size.
   const previews = useMemo(
     () =>
-      files.map((file) =>
-        file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
-      ),
+      files.map((file) => {
+        const kind = pickedKind(file);
+        return kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : null;
+      }),
     [files],
   );
+
+  // FR-1.2 - the first lines of a log, read from the head of the file only.
+  const [heads, setHeads] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    let live = true;
+    for (const file of files) {
+      const key = `${file.name}-${file.size}`;
+      if (pickedKind(file) !== 'text' || key in heads) continue;
+      file
+        .slice(0, PREVIEW_BYTES)
+        .text()
+        .then((text) => live && setHeads((h) => ({ ...h, [key]: firstLines(text) })))
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [files, heads]);
 
   useEffect(
     () => () => {
@@ -163,7 +184,18 @@ export function AttachmentPicker({
         <ul className="divide-y divide-[#E3E8EB] rounded-xl border border-[#E3E8EB]">
           {files.map((file, index) => (
             <li key={`${file.name}-${file.size}`} className="flex items-center gap-3 px-3 py-2">
-              {previews[index] ? (
+              {previews[index] && pickedKind(file) === 'video' ? (
+                // A muted video element with only its metadata loaded shows the first frame.
+                // eslint-disable-next-line jsx-a11y/media-has-caption
+                <video
+                  src={`${previews[index]!}#t=0.1`}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  aria-label={`Preview of ${file.name}`}
+                  className="h-10 w-14 shrink-0 rounded-lg bg-black object-cover"
+                />
+              ) : previews[index] ? (
                 <img
                   src={previews[index]!}
                   alt=""
@@ -171,12 +203,21 @@ export function AttachmentPicker({
                 />
               ) : (
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-[0.6rem] font-semibold uppercase text-slate-500">
-                  {file.name.split('.').pop()?.slice(0, 4)}
+                  {pickedKind(file) === 'pdf' ? 'PDF' : (file.name.split('.').pop()?.slice(0, 4) ?? 'file')}
                 </span>
               )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-slate-800">{file.name}</span>
                 <span className="block text-xs text-slate-500">{formatBytes(file.size)}</span>
+                {heads[`${file.name}-${file.size}`]?.length ? (
+                  <span className="mt-0.5 block truncate font-mono text-[0.65rem] text-slate-500">
+                    {heads[`${file.name}-${file.size}`]!.map((line, i) => (
+                      <span key={i} className="block truncate">
+                        {line}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
               </span>
               <button
                 type="button"

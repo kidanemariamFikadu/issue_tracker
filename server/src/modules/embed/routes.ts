@@ -21,7 +21,7 @@ import {
   embedPreflight,
   type EmbedContext,
 } from './context.js';
-import { renderModulePage } from './module-page.js';
+import { renderModulePage, renderUnavailablePage } from './module-page.js';
 import { selectLanguage, stringTable } from '../../domain/languages.js';
 import { ensureFreshLanguages } from '../admin/language-store.js';
 
@@ -48,7 +48,6 @@ embedRouter.options('*', embedIpLimiter, embedPreflight);
 embedRouter.get(
   '/module',
   embedIpLimiter,
-  embedAppLimiter,
   handler(async (req, res) => {
     const publicKey = z
       .string()
@@ -62,10 +61,18 @@ embedRouter.get(
     });
 
     if (!integration || !integration.enabled || !integration.application.active) {
+      // FR-12.12 - friendly and translated, in the language the browser asks for.
+      await ensureFreshLanguages();
+      const language = selectLanguage({
+        requested: typeof req.query.lang === 'string' ? req.query.lang : null,
+        acceptLanguage: req.header('accept-language'),
+        allowUnreviewed: false,
+      });
+      const table = stringTable(false);
       res
         .status(404)
         .type('html')
-        .send('<!doctype html><meta charset="utf-8"><p>This reporting form is not available.</p>');
+        .send(renderUnavailablePage({ language, strings: table.strings, meta: table.meta }));
       return;
     }
 
@@ -117,7 +124,8 @@ embedRouter.get(
   }),
 );
 
-embedRouter.use(embedIpLimiter, embedAppLimiter, authenticateEmbed);
+// NFR-9 - the per-app cap follows authentication: only a signed request spends an app's budget.
+embedRouter.use(embedIpLimiter, authenticateEmbed, embedAppLimiter);
 
 /** What an external reporter is allowed to see of an issue (FR-12.7). */
 const issueView = {

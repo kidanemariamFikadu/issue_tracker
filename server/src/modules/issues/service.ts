@@ -4,6 +4,8 @@ import type { AuthUser } from '../../middleware/auth.js';
 import { can } from '../../domain/permissions.js';
 import { commentVisibilityFilter, issueVisibilityFilter } from '../../domain/visibility.js';
 import { parseIssueNumber } from '../../domain/issue-number.js';
+import { similarityWords } from '../../domain/similar-words.js';
+import { forbidden } from '../../lib/errors.js';
 import type { ListIssuesQuery } from './schemas.js';
 
 /**
@@ -17,7 +19,7 @@ export async function buildIssueWhere(
   const clauses: Prisma.IssueReportWhereInput[] = [
     // FR-8.5 - an admin asking for the deleted list gets exactly that; every
     // other caller and every other view stays on live issues only (NFR-5).
-    q.deleted && user.role === 'admin'
+    q.deleted && can(user.role, 'issue.delete')
       ? { deletedAt: { not: null } }
       : await issueVisibilityFilter(user),
   ];
@@ -36,7 +38,15 @@ export async function buildIssueWhere(
 
   // FR-4.2 - filter by source, and open one external reporter's whole history.
   if (q.source) clauses.push({ source: q.source });
-  if (q.externalReporterId) clauses.push({ externalReporterId: q.externalReporterId });
+  if (q.sourceApplicationId) {
+    clauses.push({ source: 'embed', applicationId: q.sourceApplicationId });
+  }
+  if (q.externalReporterId) {
+    // FR-4.2 / FR-12.11 - one reporter's history is for developers and admins;
+    // the filter would otherwise let anyone probe for who has filed what.
+    if (!can(user.role, 'issue.view.all')) throw forbidden('That filter is not available to your role.');
+    clauses.push({ externalReporterId: q.externalReporterId });
+  }
 
   // FR-4.3 - quick toggles.
   if (q.mine) clauses.push({ createdById: user.id });
@@ -104,6 +114,10 @@ export function issueOrderBy(
       return [{ application: { name: dir } }, { createdAt: 'desc' }];
     case 'assignee':
       return [{ assignee: { name: dir } }, { createdAt: 'desc' }];
+    case 'category':
+      return [{ category: { name: dir } }, { createdAt: 'desc' }];
+    case 'source':
+      return [{ source: dir }, { createdAt: 'desc' }];
     case 'issueNumber':
       // The number is zero-padded to a fixed width, so lexical order is numeric order.
       return [{ issueNumber: dir }];
@@ -208,12 +222,7 @@ export async function similarIssues(params: {
   title: string;
   excludeId?: string;
 }) {
-  const words = params.title
-    .slice(0, 255)
-    .toLowerCase()
-    .split(/[^a-z0-9]+/i)
-    .filter((w) => w.length >= 4)
-    .slice(0, 10);
+  const words = similarityWords(params.title);
   if (words.length === 0) return [];
 
   const visibility = await issueVisibilityFilter(params.user);

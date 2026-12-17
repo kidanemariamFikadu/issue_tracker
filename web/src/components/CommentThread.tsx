@@ -9,15 +9,24 @@ import { AttachmentList } from './AttachmentList';
 import { Avatar } from './Avatar';
 import { focusRing } from './design';
 import type { Comment } from '../lib/types';
+import type { GalleryItem } from '../lib/attachment-gallery';
+
+/** FR-3.6 - "Name, via App" for a reply that came in through the module. */
+function externalLabel(reporter: { name: string; application?: { name: string } }): string {
+  return reporter.application ? `${reporter.name}, via ${reporter.application.name}` : reporter.name;
+}
 
 /** FR-3.1 .. FR-3.4 - the comment thread, in chronological order. */
 export function CommentThread({
   issueId,
   /** FR-3.6 - only a module-filed issue has a reporter who could read a comment. */
   isModuleFiled = false,
+  gallery,
 }: {
   issueId: string;
   isModuleFiled?: boolean;
+  /** FR-1.7 - every file of the issue, so the viewer can move between them all. */
+  gallery?: GalleryItem[];
 }) {
   const { can, session } = useAuth();
   /** FR-3.6 - who may send a comment to the person who reported through the app. */
@@ -79,6 +88,18 @@ export function CommentThread({
       setError(caught instanceof ApiError ? caught.message : 'Could not save that edit.'),
   });
 
+  // FR-3.6 - flip who can read a comment after it is posted, without retyping it.
+  const setVisibility = useMutation({
+    mutationFn: (p: { id: string; text: string; visible: boolean }) =>
+      api.patch<Comment>(`/comments/${p.id}`, { comment: p.text, visibleToReporter: p.visible }),
+    onSuccess: async () => {
+      setError(null);
+      await invalidate();
+    },
+    onError: (caught) =>
+      setError(caught instanceof ApiError ? caught.message : 'Could not change who can read that comment.'),
+  });
+
   const remove = useMutation({
     mutationFn: (id: string) => api.delete<void>(`/comments/${id}`),
     onSuccess: invalidate,
@@ -108,7 +129,12 @@ export function CommentThread({
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="text-sm font-semibold">{comment.author?.name ?? comment.externalReporter?.name ?? 'Unknown'}</span>
+                  <span className="text-sm font-semibold">
+                    {comment.author?.name ??
+                      (comment.externalReporter
+                        ? externalLabel(comment.externalReporter)
+                        : 'Unknown')}
+                  </span>
                   <time
                     className="text-xs text-slate-500"
                     dateTime={comment.createdAt}
@@ -192,7 +218,11 @@ export function CommentThread({
                     </p>
                     {comment.attachments.length > 0 && (
                       <div className="mt-2">
-                        <AttachmentList attachments={comment.attachments} scope="comment" />
+                        <AttachmentList
+                          attachments={comment.attachments}
+                          scope="comment"
+                          gallery={gallery}
+                        />
                       </div>
                     )}
                     {comment.canEdit && (
@@ -208,6 +238,22 @@ export function CommentThread({
                         >
                           Edit
                         </button>
+                        {maySend && !comment.fromExternalReporter && (
+                          <button
+                            type="button"
+                            disabled={setVisibility.isPending}
+                            onClick={() =>
+                              setVisibility.mutate({
+                                id: comment.id,
+                                text: comment.comment ?? '',
+                                visible: !comment.visibleToReporter,
+                              })
+                            }
+                            className={`rounded font-medium text-slate-500 hover:text-slate-900 hover:underline ${focusRing}`}
+                          >
+                            {comment.visibleToReporter ? 'Make internal' : 'Send to the reporter'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

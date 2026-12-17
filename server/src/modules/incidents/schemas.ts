@@ -89,6 +89,21 @@ const fieldSafetyDetails = z
   })
   .strict();
 
+/**
+ * FR-13.3 - on a NEW service incident the estimate of users affected is required
+ * (0 is a valid answer). Records filed before this rule keep their empty value,
+ * and editing one does not demand it, so this applies to creation only.
+ */
+const serviceDetailsOnCreate = serviceDetails.extend({
+  usersAffected: z
+    .number({
+      required_error: 'Estimate how many users are affected (0 if none).',
+      invalid_type_error: 'Estimate how many users are affected (0 if none).',
+    })
+    .int('Use a whole number.')
+    .min(0, 'Use 0 or more.'),
+});
+
 export const DETAIL_SCHEMAS = {
   service: serviceDetails,
   security: securityDetails,
@@ -96,8 +111,13 @@ export const DETAIL_SCHEMAS = {
 } as const satisfies Record<IncidentClass, z.ZodTypeAny>;
 
 /** Validates the class-specific fields; throws a ZodError under `details.*`. */
-export function parseDetails(cls: IncidentClass, value: unknown): Record<string, unknown> {
-  const result = DETAIL_SCHEMAS[cls].safeParse(value ?? {});
+export function parseDetails(
+  cls: IncidentClass,
+  value: unknown,
+  options: { creating?: boolean } = {},
+): Record<string, unknown> {
+  const schema = options.creating && cls === 'service' ? serviceDetailsOnCreate : DETAIL_SCHEMAS[cls];
+  const result = schema.safeParse(value ?? {});
   if (!result.success) {
     throw new z.ZodError(result.error.issues.map((i) => ({ ...i, path: ['details', ...i.path] })));
   }

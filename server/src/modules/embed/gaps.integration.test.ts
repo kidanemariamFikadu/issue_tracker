@@ -186,8 +186,23 @@ describe('FR-12.10 - what counts as unread', () => {
     const other = await makeExternalReporter(application, { externalUserId: 'user-2' });
     const issue = await makeIssue({ application, externalReporterId: other.id });
     await prisma.issueComment.create({
-      data: { issueReportId: issue.id, comment: 'For someone else', visibleToReporter: true },
+      data: { issueReportId: issue.id, comment: 'For someone else', visibleToReporter: true, externalReporterId: other.id },
     });
     expect((await unread(headers)).activity).toEqual([]);
+  });
+});
+
+describe('FR-12.12 - the not-available page', () => {
+  it('is English by default and follows Accept-Language, with a 404', async () => {
+    const en = await api().get('/api/embed/module?key=pk_nope').expect(404);
+    expect(en.text).toContain('This reporting form is not available.');
+    expect(en.text).toContain('try again');
+
+    const om = await api().get('/api/embed/module?key=pk_nope').set('Accept-Language', 'om').expect(404);
+    expect(om.text).toContain('lang="om"');
+    expect(om.text).not.toContain('This reporting form is not available.');
+
+    const unknown = await api().get('/api/embed/module?key=pk_nope').set('Accept-Language', 'xx').expect(404);
+    expect(unknown.text).toContain('This reporting form is not available.');
   });
 });

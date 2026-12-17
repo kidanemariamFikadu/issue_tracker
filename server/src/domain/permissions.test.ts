@@ -128,3 +128,23 @@ describe('issue numbers', () => {
     }
   });
 });
+
+/** C2a - routes ask the matrix, not the role name; these pin what each capability means today. */
+describe('capabilities that stand in for literal role tests', () => {
+  const table = {
+    'issue.view.all': { user: false, dev: true, admin: true },
+    'issue.delete': { user: false, dev: false, admin: true },
+    'issue.filter.assigned': { user: false, dev: true, admin: true },
+  } as const;
+  for (const [capability, expected] of Object.entries(table)) {
+    it(`${capability} is ${JSON.stringify(expected)}`, () => {
+      for (const role of ['user', 'dev', 'admin'] as const) {
+        expect(can(role, capability as keyof typeof table)).toBe(expected[role]);
+      }
+    });
+  }
+
+  it('has no agent.manage capability any more', () => {
+    expect(permissionsFor('admin')).not.toContain('agent.manage');
+  });
+});

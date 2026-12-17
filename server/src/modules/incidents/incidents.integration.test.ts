@@ -31,7 +31,7 @@ async function types() {
 }
 
 const DETAILS = {
-  service: { userImpact: 'Could not sign in', stillHappening: true },
+  service: { userImpact: 'Could not sign in', usersAffected: 0, stillHappening: true },
   security: { dataInvolved: 'Customer list', personalData: 'yes', howDiscovered: 'Alert from host' },
   field_safety: {
     peopleInvolved: 'One farmer',

@@ -123,6 +123,29 @@ export function renderModulePage(options: {
     font: inherit; font-size: 0.8125rem; padding: 2px 10px; border-radius: 999px;
     border: 1px solid var(--line, #e3e8eb); background: #fff; color: inherit; cursor: pointer;
   }
+  .picked { list-style: none; margin: 8px 0 0; padding: 0; }
+  .picked-file {
+    display: flex; align-items: center; gap: 10px; padding: 6px 0;
+    border-top: 1px solid var(--border); font-size: 0.875rem;
+  }
+  .picked-thumb {
+    width: 44px; height: 44px; flex: none; border-radius: 8px; object-fit: cover;
+    background: var(--surface); display: flex; align-items: center; justify-content: center;
+    font-size: 0.6875rem; font-weight: 700; color: var(--ink-soft); overflow: hidden;
+  }
+  .picked-info { flex: 1; min-width: 0; }
+  .picked-info strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .picked-log {
+    display: block; margin: 2px 0 0; font-family: monospace; font-size: 0.6875rem;
+    color: var(--ink-soft); white-space: pre; overflow: hidden; text-overflow: ellipsis;
+  }
+  .picked-file button {
+    font: inherit; font-size: 0.8125rem; padding: 2px 10px; border-radius: 999px;
+    border: 1px solid var(--line, #e3e8eb); background: #fff; color: inherit; cursor: pointer;
+  }
+  .viewer-count { color: #fff; font-size: 0.8125rem; }
+  .viewer-text { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; }
+  .viewer-text pre { flex: 1; min-height: 0; height: auto; }
   .viewer {
     position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
     background: rgba(17, 17, 17, 0.88);
@@ -371,6 +394,9 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       method: options.method || 'GET',
       headers: headers,
       body: options.body
+    }).catch(function () {
+      // FR-12.12 - a network failure is a raw browser error; never show its text.
+      throw new Error(t('errorNetwork'));
     }).then(function (response) {
       return response.text().then(function (text) {
         var parsed = null;
@@ -466,8 +492,118 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     return null;
   }
 
-  function appendFiles(form, input) {
-    var files = input && input.files ? input.files : [];
+  /**
+   * FR-1.2 - the files chosen so far, listed with a preview (an image or the
+   * first frame of a video; for a PDF its name and size; for a log its first
+   * lines) and a Remove button each. The native input only adds to the list.
+   */
+  function pickedKind(file) {
+    var type = file.type || '';
+    if (type.indexOf('image/') === 0) return 'image';
+    if (type.indexOf('video/') === 0) return 'video';
+    if (type === 'application/pdf') return 'pdf';
+    if (type === 'text/plain' || /[.](txt|log)$/i.test(file.name)) return 'text';
+    return 'other';
+  }
+
+  function sizeText(bytes) {
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+
+  function previewFor(file, urls) {
+    var kind = pickedKind(file);
+    var thumb;
+    if (kind === 'image' || kind === 'video') {
+      var url = URL.createObjectURL(file);
+      urls.push(url);
+      if (kind === 'image') {
+        thumb = document.createElement('img');
+        thumb.alt = '';
+        thumb.src = url;
+      } else {
+        // Only the metadata is loaded, so the browser shows the first frame.
+        thumb = document.createElement('video');
+        thumb.muted = true;
+        thumb.preload = 'metadata';
+        thumb.setAttribute('playsinline', '');
+        thumb.src = url + '#t=0.1';
+      }
+    } else {
+      thumb = document.createElement('span');
+      thumb.textContent = kind === 'pdf' ? 'PDF' : kind === 'text' ? 'LOG' : '?';
+    }
+    thumb.className = 'picked-thumb';
+    return thumb;
+  }
+
+  function wirePicker(id, initial) {
+    var input = document.getElementById(id);
+    var list = document.getElementById(id + '-list');
+    var picker = { files: (initial || []).slice() };
+    var urls = [];
+
+    function draw() {
+      urls.forEach(function (u) { URL.revokeObjectURL(u); });
+      urls = [];
+      list.innerHTML = '';
+      picker.files.forEach(function (file, index) {
+        var li = document.createElement('li');
+        li.className = 'picked-file';
+        li.appendChild(previewFor(file, urls));
+        var info = document.createElement('span');
+        info.className = 'picked-info';
+        var name = document.createElement('strong');
+        name.textContent = file.name;
+        var size = document.createElement('span');
+        size.className = 'muted';
+        size.textContent = sizeText(file.size);
+        info.appendChild(name);
+        info.appendChild(size);
+        var problem = fileProblem(file);
+        if (problem) {
+          var bad = document.createElement('span');
+          bad.className = 'picked-log';
+          bad.style.color = 'var(--bad)';
+          bad.style.whiteSpace = 'normal';
+          bad.textContent = problem;
+          info.appendChild(bad);
+        } else if (pickedKind(file) === 'text') {
+          var head = document.createElement('span');
+          head.className = 'picked-log';
+          info.appendChild(head);
+          // Read only the head of the file, and show it as text, never as markup.
+          file.slice(0, 2048).text().then(function (text) {
+            head.textContent = text.split(/\\r?\\n/).filter(function (l) { return l.trim(); }).slice(0, 3).join('\\n');
+          }).catch(function () { /* a missing preview is not worth an error */ });
+        }
+        li.appendChild(info);
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = t('removeFile');
+        remove.onclick = function () { picker.files.splice(index, 1); draw(); };
+        li.appendChild(remove);
+        list.appendChild(li);
+      });
+    }
+
+    input.onchange = function () {
+      var incoming = Array.prototype.slice.call(input.files || []);
+      input.value = '';
+      incoming.forEach(function (file) {
+        var same = picker.files.some(function (f) { return f.name === file.name && f.size === file.size; });
+        if (same) return;
+        if (picker.files.length >= 10) { say(t('tooManyFiles')); return; }
+        picker.files.push(file);
+      });
+      draw();
+    };
+    draw();
+    return picker;
+  }
+
+  function appendFiles(form, picker) {
+    var files = picker && picker.files ? picker.files : [];
     if (files.length > 10) throw new Error(t('tooManyFiles'));
     for (var i = 0; i < files.length; i++) {
       var problem = fileProblem(files[i]);
@@ -491,6 +627,9 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       })
       .catch(function () { /* a missing preview is not worth an error */ });
   }
+
+  /** FR-1.7 - every viewable file of the open report, in order, for Previous and Next. */
+  var fileGroup = [];
 
   function renderAttachments(list, into) {
     if (!list || !list.length) return;
@@ -531,6 +670,8 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
   function fetchFile(file, view) {
     return fetch(API + '/attachments/' + file.id + (view ? '?view=1' : ''), {
       headers: { 'x-app-key': APP_KEY, authorization: 'Bearer ' + identityToken }
+    }).catch(function () {
+      throw new Error(t('errorNetwork'));
     }).then(function (r) {
       if (!r.ok) throw new Error(t('fileUnavailable'));
       return r.blob();
@@ -550,83 +691,131 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     }).catch(function (error) { say(error.message); });
   }
 
-  function openViewer(file) {
+  function openViewer(first) {
+    var group = fileGroup.some(function (f) { return f.id === first.id; }) ? fileGroup : [first];
+    var index = group.findIndex(function (f) { return f.id === first.id; });
     var opener = document.activeElement;
     var overlay = document.createElement('div');
     overlay.className = 'viewer';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', file.originalName);
 
     var bar = document.createElement('div');
     bar.className = 'viewer-bar';
     var title = document.createElement('strong');
-    title.textContent = file.originalName;
+    var count = document.createElement('span');
+    count.className = 'viewer-count';
+    count.setAttribute('aria-live', 'polite');
+    var prev = document.createElement('button');
+    prev.type = 'button';
+    prev.textContent = t('previousFile');
+    var next = document.createElement('button');
+    next.type = 'button';
+    next.textContent = t('nextFile');
     var save = document.createElement('button');
     save.type = 'button';
     save.textContent = t('downloadFile');
-    save.onclick = function () { saveFile(file); };
     var close = document.createElement('button');
     close.type = 'button';
     close.textContent = t('closeViewer');
     bar.appendChild(title);
+    if (group.length > 1) {
+      bar.appendChild(count);
+      bar.appendChild(prev);
+      bar.appendChild(next);
+    }
     bar.appendChild(save);
     bar.appendChild(close);
 
     var body = document.createElement('div');
     body.className = 'viewer-body';
-    var spin = document.createElement('div');
-    spin.className = 'spinner';
-    body.appendChild(spin);
     overlay.appendChild(bar);
     overlay.appendChild(body);
     document.body.appendChild(overlay);
 
     var objectUrl = null;
+    var turn = 0;
+    function show(i) {
+      var file = group[i];
+      var mine = ++turn;
+      if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+      overlay.setAttribute('aria-label', file.originalName);
+      title.textContent = file.originalName;
+      count.textContent = t('fileCount', { n: i + 1, total: group.length });
+      save.onclick = function () { saveFile(file); };
+      body.innerHTML = '';
+      var spin = document.createElement('div');
+      spin.className = 'spinner';
+      body.appendChild(spin);
+
+      fetchFile(file, true).then(function (blob) {
+        if (mine !== turn) return;
+        body.innerHTML = '';
+        var type = blob.type || file.mimeType || '';
+        var node;
+        if (type.indexOf('image/') === 0) {
+          objectUrl = URL.createObjectURL(blob);
+          node = document.createElement('img');
+          node.alt = file.originalName;
+          node.src = objectUrl;
+        } else if (type.indexOf('video/') === 0) {
+          objectUrl = URL.createObjectURL(blob);
+          node = document.createElement('video');
+          node.controls = true;
+          node.src = objectUrl;
+        } else if (type === 'application/pdf') {
+          objectUrl = URL.createObjectURL(blob);
+          node = document.createElement('iframe');
+          node.title = file.originalName;
+          node.src = objectUrl;
+        } else {
+          // A text log. Shown as text, never as markup, because it is untrusted.
+          // FR-1.7 - only the first 1 MB is shown, and the reader is told.
+          node = document.createElement('div');
+          node.className = 'viewer-text';
+          var pre = document.createElement('pre');
+          pre.textContent = t('loading');
+          node.appendChild(pre);
+          blob.slice(0, 1048576).text().then(function (text) { pre.textContent = text; });
+          if (blob.size > 1048576) {
+            var cut = document.createElement('p');
+            cut.className = 'viewer-note';
+            cut.textContent = t('fileCut');
+            node.appendChild(cut);
+          }
+        }
+        body.appendChild(node);
+      }).catch(function (error) {
+        if (mine !== turn) return;
+        body.innerHTML = '';
+        var note = document.createElement('p');
+        note.className = 'viewer-note';
+        note.textContent = error.message;
+        body.appendChild(note);
+      });
+    }
+    function step(delta) {
+      if (group.length < 2) return;
+      index = (index + delta + group.length) % group.length;
+      show(index);
+    }
     function shut() {
       document.removeEventListener('keydown', onKey);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       overlay.remove();
       if (opener && opener.focus) opener.focus();
     }
-    function onKey(event) { if (event.key === 'Escape') shut(); }
+    function onKey(event) {
+      if (event.key === 'Escape') shut();
+      else if (event.key === 'ArrowLeft') step(-1);
+      else if (event.key === 'ArrowRight') step(1);
+    }
+    prev.onclick = function () { step(-1); };
+    next.onclick = function () { step(1); };
     close.onclick = shut;
     document.addEventListener('keydown', onKey);
     close.focus();
-
-    fetchFile(file, true).then(function (blob) {
-      body.innerHTML = '';
-      var type = blob.type || file.mimeType || '';
-      var node;
-      if (type.indexOf('image/') === 0) {
-        objectUrl = URL.createObjectURL(blob);
-        node = document.createElement('img');
-        node.alt = file.originalName;
-        node.src = objectUrl;
-      } else if (type.indexOf('video/') === 0) {
-        objectUrl = URL.createObjectURL(blob);
-        node = document.createElement('video');
-        node.controls = true;
-        node.src = objectUrl;
-      } else if (type === 'application/pdf') {
-        objectUrl = URL.createObjectURL(blob);
-        node = document.createElement('iframe');
-        node.title = file.originalName;
-        node.src = objectUrl;
-      } else {
-        // A text log. Shown as text, never as markup, because it is untrusted.
-        node = document.createElement('pre');
-        node.textContent = t('loading');
-        blob.slice(0, 1048576).text().then(function (text) { node.textContent = text; });
-      }
-      body.appendChild(node);
-    }).catch(function (error) {
-      body.innerHTML = '';
-      var note = document.createElement('p');
-      note.className = 'viewer-note';
-      note.textContent = error.message;
-      body.appendChild(note);
-    });
+    show(index);
   }
 
   /* --- screens ---------------------------------------------------------- */
@@ -701,6 +890,7 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       '<textarea id="detail" placeholder="' + esc(t('fieldDetailHint')) + '"></textarea>' +
       '<label for="files">' + esc(t('fieldFiles')) + '</label>' +
       '<input id="files" type="file" multiple>' +
+      '<ul class="picked" id="files-list"></ul>' +
       '</div>' +
       '<button class="primary" id="send" type="button">' + esc(t('sendReport')) + '</button> ' +
       '<button id="back" type="button">' + esc(t('cancel')) + '</button>';
@@ -711,11 +901,13 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       document.getElementById('title').value = draft.title || '';
       document.getElementById('detail').value = draft.detail || '';
     }
+    var picker = wirePicker('files', draft && draft.files);
 
     wireLanguagePicker(function () {
       createScreen({
         title: document.getElementById('title').value,
         detail: document.getElementById('detail').value,
+        files: picker.files,
       });
     });
     document.getElementById('back').onclick = listScreen;
@@ -738,7 +930,7 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       form.append('clientContext', JSON.stringify(context));
 
       try {
-        appendFiles(form, document.getElementById('files'));
+        appendFiles(form, picker);
       } catch (error) { return say(error.message); }
 
       this.disabled = true;
@@ -779,6 +971,9 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       var what = document.createElement('p');
       what.textContent = issue.description;
       card.appendChild(what);
+      fileGroup = (issue.attachments || []).slice();
+      (issue.comments || []).forEach(function (c) { fileGroup = fileGroup.concat(c.attachments || []); });
+      fileGroup = fileGroup.filter(function (f) { return !f.purgedAt; });
       renderAttachments(issue.attachments, card);
       screenEl.appendChild(card);
 
@@ -807,8 +1002,10 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
         '<label for="reply">' + esc(t('addMessage')) + '</label>' +
         '<textarea id="reply" placeholder="' + esc(t('addMessageHint')) + '"></textarea>' +
         '<label for="replyfiles">' + esc(t('addPhoto')) + '</label>' +
-        '<input id="replyfiles" type="file" multiple>';
+        '<input id="replyfiles" type="file" multiple>' +
+        '<ul class="picked" id="replyfiles-list"></ul>';
       screenEl.appendChild(reply);
+      var replyPicker = wirePicker('replyfiles');
 
       var actions = document.createElement('p');
       actions.innerHTML = '<button class="primary" id="send" type="button">' + esc(t('sendMessage')) + '</button>';
@@ -834,7 +1031,7 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
         var form = new FormData();
         form.append('comment', text);
         try {
-          appendFiles(form, document.getElementById('replyfiles'));
+          appendFiles(form, replyPicker);
         } catch (error) { return say(error.message); }
 
         this.disabled = true;
@@ -951,4 +1148,31 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
 </script>
 </body>
 </html>`;
+}
+
+/**
+ * FR-12.12 - the page for an app key that is unknown, disabled or inactive.
+ *
+ * It is rendered before any language is known from the app, so the caller picks
+ * one from the request through `selectLanguage` (which keeps the review gate) and
+ * passes the strings; a key with no translation falls back to English. It names
+ * nothing about why the form is unavailable, so a key cannot be probed through it.
+ */
+export function renderUnavailablePage(options: {
+  language: string;
+  strings: Record<string, Record<string, string>>;
+  meta: Record<string, { rtl: boolean }>;
+}): string {
+  const table = options.strings[options.language] ?? {};
+  const english = options.strings.en ?? {};
+  const say = (key: string, fallback: string) => table[key] ?? english[key] ?? fallback;
+  const rtl = options.meta[options.language]?.rtl === true;
+  return (
+    `<!doctype html><html lang="${escapeHtml(options.language)}" dir="${rtl ? 'rtl' : 'ltr'}">` +
+    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>' +
+    '<body style="font-family:system-ui,sans-serif;padding:16px;line-height:1.5">' +
+    `<p>${escapeHtml(say('unavailable', 'This reporting form is not available.'))}</p>` +
+    `<p>${escapeHtml(say('unavailableHint', 'Please try again in a little while.'))}</p>` +
+    '</body></html>'
+  );
 }

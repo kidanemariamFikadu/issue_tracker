@@ -323,6 +323,33 @@ export async function logAccess(
   });
 }
 
+/**
+ * FR-13.17 - the one place a full restricted record being handed to someone is
+ * logged as a read: the GET, and every write that answers with the record. A
+ * person who keeps a record open (or saves a few edits in a row) is one read, not
+ * dozens: a second 'read' by the same user of the same incident inside this window
+ * is not written. Admins are logged like everyone else.
+ */
+export const READ_LOG_WINDOW_MS = 5 * 60_000;
+
+export async function logRead(
+  detail: { id: string; number: string; restricted: boolean },
+  userId: string,
+  now = new Date(),
+) {
+  if (!detail.restricted) return;
+  const recent = await prisma.incidentAccessLog.findFirst({
+    where: {
+      incidentId: detail.id,
+      userId,
+      action: 'read',
+      at: { gte: new Date(now.getTime() - READ_LOG_WINDOW_MS) },
+    },
+    select: { id: true },
+  });
+  if (!recent) await logAccess(detail, userId, 'read');
+}
+
 /* ------------------------------------------------------------------------- */
 /* Detail                                                                      */
 /* ------------------------------------------------------------------------- */
@@ -573,6 +600,7 @@ function omitId<T extends { incidentId: string }>(v: T): Omit<T, 'incidentId'> {
 export async function detailOrNotFound(user: AuthUser, id: string) {
   const detail = await incidentDetail(user, id);
   if (!detail) throw notFound(NOT_FOUND);
+  await logRead(detail, user.id); // FR-13.17 - a write answers with the full record too
   return detail;
 }
 

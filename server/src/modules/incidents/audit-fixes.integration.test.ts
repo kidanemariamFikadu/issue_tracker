@@ -32,7 +32,7 @@ async function world() {
 type World = Awaited<ReturnType<typeof world>>;
 
 const DETAILS = {
-  service: { userImpact: 'Could not sign in', stillHappening: true },
+  service: { userImpact: 'Could not sign in', usersAffected: 0, stillHappening: true },
   security: { dataInvolved: 'Customer list', personalData: 'yes', howDiscovered: 'Alert from host' },
   field_safety: {
     peopleInvolved: 'One farmer',
@@ -178,5 +178,84 @@ describe('FR-13.8 / NFR-10 - stored incident notices follow visibility', () => {
     expect(await devNotices()).toBe(1); // incident.reported goes to developers for a service incident
     await prisma.incident.update({ where: { id: inc.id }, data: { class: 'security' } });
     expect(await devNotices()).toBe(0);
+  });
+});
+
+describe('FR-13.3 - estimated users affected on a service incident', () => {
+  async function file(w: World, details: Record<string, unknown>) {
+    const now = Date.now();
+    return w.as.reporter.post('/api/incidents').send({
+      class: 'service',
+      typeId: w.types.service.id,
+      title: 'A service incident',
+      description: 'Something happened that needs a response.',
+      severity: 'sev3',
+      occurredAt: new Date(now - 3 * HOUR).toISOString(),
+      detectedAt: new Date(now - 2 * HOUR).toISOString(),
+      applicationIds: [w.app.id],
+      details,
+    });
+  }
+
+  it('is required on create, and 0 is accepted', async () => {
+    const w = await world();
+    const base = { userImpact: 'Could not sign in', stillHappening: true };
+    const missing = await file(w, base);
+    expect(missing.status).toBe(422);
+    expect(JSON.stringify(missing.body)).toContain('usersAffected');
+    expect((await file(w, { ...base, usersAffected: null })).status).toBe(422);
+    expect((await file(w, { ...base, usersAffected: 0 })).status).toBe(201);
+  });
+
+  it('does not demand it when an older record is edited', async () => {
+    const w = await world();
+    const inc = await report(w, 'service');
+    await prisma.incident.update({
+      where: { id: inc.id },
+      data: { details: { userImpact: 'Could not sign in', stillHappening: true } },
+    });
+    await w.as.admin
+      .patch(`/api/incidents/${inc.id}`)
+      .send({ details: { userImpact: 'Could not sign in at all', stillHappening: true } })
+      .expect(200);
+  });
+});
+
+describe('FR-13.17 - a write that returns a restricted record is a read', () => {
+  const reads = (incidentId: string, userId: string) =>
+    prisma.incidentAccessLog.count({ where: { incidentId, userId, action: 'read' } });
+
+  it('logs one read per user per window, for admins as well', async () => {
+    const w = await world();
+    const inc = await led(w, 'security');
+    // `led` already saved as admin (assigning the lead), which counted as the first read.
+    expect(await reads(inc.id, w.users.admin.id)).toBe(1);
+
+    await w.as.admin.patch(`/api/incidents/${inc.id}/severity`).send({ severity: 'sev2', reason: 'wider' }).expect(200);
+    expect(await reads(inc.id, w.users.admin.id)).toBe(1);
+
+    // More saves and a GET inside the window are the same read.
+    await w.as.admin.patch(`/api/incidents/${inc.id}/severity`).send({ severity: 'sev1', reason: 'worse' }).expect(200);
+    await w.as.admin.get(`/api/incidents/${inc.id}`).expect(200);
+    expect(await reads(inc.id, w.users.admin.id)).toBe(1);
+
+    // Someone else reading is their own entry.
+    await w.as.dev.get(`/api/incidents/${inc.id}`).expect(200);
+    expect(await reads(inc.id, w.users.dev.id)).toBe(1);
+
+    // Once the window has passed, the next one is logged again.
+    await prisma.incidentAccessLog.updateMany({
+      where: { incidentId: inc.id, action: 'read' },
+      data: { at: new Date(Date.now() - 10 * 60_000) },
+    });
+    await w.as.admin.get(`/api/incidents/${inc.id}`).expect(200);
+    expect(await reads(inc.id, w.users.admin.id)).toBe(2);
+  });
+
+  it('does not log reads of an unrestricted (service) incident', async () => {
+    const w = await world();
+    const inc = await report(w, 'service');
+    await w.as.admin.patch(`/api/incidents/${inc.id}/severity`).send({ severity: 'sev2', reason: 'wider' }).expect(200);
+    expect(await prisma.incidentAccessLog.count({ where: { action: 'read' } })).toBe(0);
   });
 });

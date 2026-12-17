@@ -241,3 +241,43 @@ describe('the module page', () => {
     expect(preview.headers['content-language']).toBe('ar');
   });
 });
+
+describe('FR-8.6 - the interface reviewer and the calendar reviewer are kept apart', () => {
+  it('reviewing only the month names leaves the interface reviewer and time alone', async () => {
+    const a = await admin();
+    await a.post('/api/admin/module-languages').send({ code: 'ar', name: 'Arabic', nativeName: 'العربية' });
+    await a.put('/api/admin/module-languages/ar').send({ strings: { reportProblem: 'أبلغ عن مشكلة' } }).expect(200);
+    await a.put('/api/admin/module-languages/ar').send({ ethiopicMonths: Array.from({ length: 13 }, (_, i) => `M${i + 1}`) }).expect(200);
+    await a.post('/api/admin/module-languages/ar/review').send({ reviewed: true }).expect(200);
+    const first = await prisma.moduleLanguage.findUniqueOrThrow({ where: { code: 'ar' } });
+
+    const b = await admin();
+    const res = await b.post('/api/admin/module-languages/ar/review').send({ ethiopicMonthsReviewed: true }).expect(200);
+    const row = await prisma.moduleLanguage.findUniqueOrThrow({ where: { code: 'ar' } });
+    expect(row.reviewedById).toBe(a.user.id);
+    expect(row.reviewedAt).toEqual(first.reviewedAt);
+    expect(row.calendarReviewedById).toBe(b.user.id);
+    expect(row.calendarReviewedAt).not.toBeNull();
+    expect(res.body.reviewers.interface.by).toBe(a.user.name);
+    expect(res.body.reviewers.calendar.by).toBe(b.user.name);
+
+    // withdrawing the calendar review clears only the calendar reviewer
+    await b.post('/api/admin/module-languages/ar/review').send({ ethiopicMonthsReviewed: false }).expect(200);
+    const after = await prisma.moduleLanguage.findUniqueOrThrow({ where: { code: 'ar' } });
+    expect(after.reviewedById).toBe(a.user.id);
+    expect(after.calendarReviewedById).toBeNull();
+    const list = await b.get('/api/admin/module-languages').expect(200);
+    expect(list.body.languages.find((l: { code: string }) => l.code === 'ar').reviewers.interface.by).toBe(a.user.name);
+  });
+
+  it('reviewing only the months does not mark the interface reviewed or stamp it', async () => {
+    const a = await admin();
+    await a.post('/api/admin/module-languages').send({ code: 'ar', name: 'Arabic', nativeName: 'العربية' });
+    await a.put('/api/admin/module-languages/ar').send({ ethiopicMonths: Array.from({ length: 13 }, (_, i) => `M${i + 1}`) }).expect(200);
+    await a.post('/api/admin/module-languages/ar/review').send({ ethiopicMonthsReviewed: true }).expect(200);
+    const row = await prisma.moduleLanguage.findUniqueOrThrow({ where: { code: 'ar' } });
+    expect(row.reviewed).toBe(false);
+    expect(row.reviewedById).toBeNull();
+    expect(row.calendarReviewedById).toBe(a.user.id);
+  });
+});

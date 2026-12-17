@@ -6,10 +6,12 @@ import { badRequest, forbidden, notFound, unprocessable } from '../../lib/errors
 import { currentUser, requirePermission, type AuthUser } from '../../middleware/auth.js';
 import { uploadFiles } from '../../middleware/upload.js';
 import { canViewIssue, issueVisibilityFilter } from '../../domain/visibility.js';
+import { isReporterEvent } from './history.js';
 import { nextIssueNumber } from '../../domain/issue-number.js';
 import { notify } from '../../domain/notifications.js';
 import { queueWebhook, type WebhookEvent } from '../../domain/webhooks.js';
 import { storeFile, deleteStoredFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
+import { planBulkChange } from '../../domain/bulk-plan.js';
 import { ASSIGNABLE_ROLES, can, checkReportEdit } from '../../domain/permissions.js';
 import {
   availableTransitions,
@@ -206,6 +208,8 @@ issuesRouter.post(
     }
 
     await assertApplicationUsable(body.applicationId);
+    // FR-1.1 - an inactive or unknown category cannot be chosen at intake (422).
+    if (body.categoryId) await assertCategoryUsable(body.categoryId);
 
     // Reporters can only file against applications they are attached to (Q2).
     await assertReporterAttached(user, body.applicationId);
@@ -316,19 +320,61 @@ issuesRouter.get(
 
     if (!visible) throw notFound('That issue does not exist, or you cannot see it.');
 
-    const events = await prisma.issueEvent.findMany({
-      where: { issueReportId: req.params.id! },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        field: true,
-        oldValue: true,
-        newValue: true,
-        createdAt: true,
-        actor: { select: { id: true, name: true } },
-      },
+    const [events, issue] = await Promise.all([
+      prisma.issueEvent.findMany({
+        where: { issueReportId: req.params.id! },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          actorId: true,
+          field: true,
+          oldValue: true,
+          newValue: true,
+          createdAt: true,
+          actor: { select: { id: true, name: true, status: true } },
+        },
+      }),
+      prisma.issueReport.findUnique({
+        where: { id: req.params.id! },
+        select: {
+          source: true,
+          externalReporter: { select: { name: true } },
+          application: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    // FR-3.3 - an assignee who has since been deactivated is still named, with
+    // a note. This lookup is for the history only; the assignee pickers keep
+    // offering active users alone. Only people who appear in this history.
+    const assigneeIds = new Set<string>();
+    for (const e of events) {
+      if (e.field !== 'assignee') continue;
+      for (const v of [e.oldValue, e.newValue]) if (v) assigneeIds.add(v);
+    }
+    const named = assigneeIds.size
+      ? await prisma.user.findMany({
+          where: { id: { in: [...assigneeIds] } },
+          select: { id: true, name: true, status: true, deletedAt: true },
+        })
+      : [];
+    const people = Object.fromEntries(
+      named.map((u) => [u.id, { name: u.name, deactivated: u.status !== 'active' || u.deletedAt !== null }]),
+    );
+
+    res.json({
+      data: events.map(({ actorId, actor, ...e }) => ({
+        ...e,
+        id: String(e.id),
+        actor: actor ? { id: actor.id, name: actor.name, deactivated: actor.status !== 'active' } : null,
+        // FR-3.3 / C2c - the module's filing and reopen have no actor; name the reporter and app.
+        reporter:
+          issue && isReporterEvent({ actorId, ...e }, issue.source) && issue.externalReporter
+            ? { name: issue.externalReporter.name, app: issue.application.name }
+            : null,
+      })),
+      people,
     });
-    res.json({ data: events.map((e) => ({ ...e, id: String(e.id) })) });
   }),
 );
 
@@ -777,17 +823,24 @@ issuesRouter.post(
         continue;
       }
 
+      // FR-2.9 - setting a value an issue already has is not a change.
+      const plan = planBulkChange(issue, body);
+      if (plan.noChange) {
+        skipped.push({ id, issueNumber: issue.issueNumber, reason: 'No change: it already has these values.' });
+        continue;
+      }
+
       // FR-2.5 - the lifecycle decides, per issue, from its own current status.
-      if (body.status !== undefined && body.status !== issue.status) {
+      if (plan.status) {
         const check = canTransition({
           from: issue.status,
-          to: body.status,
+          to: body.status!,
           actor: { kind: 'user', role: user.role, userId: user.id },
           issue: { createdById: issue.createdById, resolvedAt: issue.resolvedAt },
         });
         // FR-2.8 / FR-2.6 - the same close-reason rule as a single change.
         const verdict = check.ok
-          ? checkCloseReason({ from: issue.status, to: body.status, closeReason: body.closeReason })
+          ? checkCloseReason({ from: issue.status, to: body.status!, closeReason: body.closeReason })
           : check;
         if (!verdict.ok) {
           skipped.push({ id, issueNumber: issue.issueNumber, reason: verdict.reason });
@@ -795,32 +848,26 @@ issuesRouter.post(
         }
       }
 
-      // FR-2.2 - a resolved or closed issue cannot be reassigned.
-      if (
-        body.assignedTo !== undefined &&
-        body.assignedTo !== issue.assignedTo &&
-        issue.status !== 'open' &&
-        issue.status !== 'in_progress'
-      ) {
+      // FR-2.2 - a resolved or closed issue cannot be reassigned, judged by the status it will have.
+      if (plan.assignmentBlocked) {
         skipped.push({
           id,
           issueNumber: issue.issueNumber,
-          reason: `A ${STATUS_LABELS[issue.status].toLowerCase()} issue cannot be reassigned.`,
+          reason: `A ${STATUS_LABELS[plan.statusAfter].toLowerCase()} issue cannot be reassigned.`,
         });
         continue;
       }
 
       const now = new Date();
-      const movingStatus = body.status !== undefined && body.status !== issue.status;
-      const movingAssignee =
-        body.assignedTo !== undefined && body.assignedTo !== issue.assignedTo;
+      const movingStatus = plan.status;
+      const movingAssignee = plan.assignee;
 
       await prisma.$transaction(async (tx) => {
         await tx.issueReport.update({
           where: { id: issue.id },
           data: {
-            ...(body.priority !== undefined ? { priority: body.priority } : {}),
-            ...(body.categoryId !== undefined ? { categoryId: body.categoryId } : {}),
+            ...(plan.priority ? { priority: body.priority } : {}),
+            ...(plan.category ? { categoryId: body.categoryId } : {}),
             ...(movingAssignee ? { assignedTo: body.assignedTo ?? null } : {}),
             ...(movingStatus
               ? {
@@ -841,10 +888,10 @@ issuesRouter.post(
         });
 
         await recordEvents(tx, issue.id, user.id, [
-          ...(body.priority !== undefined
-            ? [{ field: 'priority', oldValue: issue.priority, newValue: body.priority }]
+          ...(plan.priority
+            ? [{ field: 'priority', oldValue: issue.priority, newValue: body.priority! }]
             : []),
-          ...(body.categoryId !== undefined
+          ...(plan.category
             ? [
                 {
                   field: 'category',
@@ -883,6 +930,7 @@ issuesRouter.post(
         const webhookEvent = webhookEventForStatus(issue.status, body.status!);
         if (webhookEvent) await queueWebhook({ issueId: issue.id, event: webhookEvent });
       } else if (!movingAssignee) {
+        // Only priority or category changed (a no-change request was skipped above).
         await notify('issue.updated', {
           issueId: issue.id,
           actorId: user.id,
@@ -1086,7 +1134,7 @@ async function assertApplicationUsable(id: number) {
 
 /** Q2 - a reporter (role `user`) may only use applications they are attached to. */
 async function assertReporterAttached(user: AuthUser, applicationId: number) {
-  if (user.role !== 'user') return;
+  if (can(user.role, 'issue.view.all')) return; // staff are not limited to attached applications
   const attached = await prisma.applicationUser.findUnique({
     where: { applicationId_userId: { applicationId, userId: user.id } },
   });

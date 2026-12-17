@@ -21,6 +21,9 @@ import { LinkedIncidentsPanel } from '../components/incidents/LinkedIncidentsPan
 import { TriagePanel } from '../components/TriagePanel';
 import type { Issue, IssueStatus } from '../lib/types';
 import { STATUS_LABELS } from '../lib/types';
+import type { Comment } from '../lib/types';
+import { buildGallery } from '../lib/attachment-gallery';
+import { closeReasonLabel, reporterIssuesLink } from '../lib/issue-list-filters';
 
 const PLATFORM_LABELS = { web: 'Web', android: 'Android', ios: 'iOS' } as const;
 
@@ -40,6 +43,14 @@ export function IssueDetailPage() {
     queryKey: ['issues', id],
     queryFn: () => api.get<Issue>(`/issues/${id}`),
   });
+
+  // FR-1.7 - the viewer steps through every file of the issue, comment files included.
+  // Same query (and cache) as the thread itself.
+  const commentsQuery = useQuery({
+    queryKey: ['issues', id, 'comments'],
+    queryFn: () => api.get<{ data: Comment[] }>(`/issues/${id}/comments`),
+  });
+  const gallery = buildGallery(issueQuery.data?.attachments ?? [], commentsQuery.data?.data ?? []);
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ['issues'] });
@@ -250,7 +261,22 @@ export function IssueDetailPage() {
           {issue.source === 'embed' && (
             <Panel title="Reported from the app">
               <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-                <Detail label="Reporter" value={issue.externalReporter?.name ?? 'Unknown'} />
+                <Detail
+                  label="Reporter"
+                  value={
+                    // FR-4.2 - developers and admins can open this reporter's whole history.
+                    issue.externalReporter && can('issue.view.all') ? (
+                      <Link
+                        to={reporterIssuesLink(issue.externalReporter.id)}
+                        className={`rounded text-secondary underline ${focusRing}`}
+                      >
+                        {issue.externalReporter.name}
+                      </Link>
+                    ) : (
+                      (issue.externalReporter?.name ?? 'Unknown')
+                    )
+                  }
+                />
                 {issue.externalReporter?.externalUserId && (
                   <Detail
                     label="User ID in the app"
@@ -298,12 +324,16 @@ export function IssueDetailPage() {
 
           {!editing && issue.attachments.length > 0 && (
             <Panel title={`Attachments (${issue.attachments.length})`}>
-              <AttachmentList attachments={issue.attachments} />
+              <AttachmentList attachments={issue.attachments} gallery={gallery} />
             </Panel>
           )}
 
           <Panel title="Comments">
-            <CommentThread issueId={issue.id} isModuleFiled={issue.source === 'embed'} />
+            <CommentThread
+              issueId={issue.id}
+              isModuleFiled={issue.source === 'embed'}
+              gallery={gallery}
+            />
           </Panel>
 
           {/* NFR-5 - the change history. */}
@@ -328,6 +358,9 @@ export function IssueDetailPage() {
                       issue.resolver ? ` by ${issue.resolver.name}` : ''
                     }`}
                   />
+                )}
+                {issue.status === 'closed' && closeReasonLabel(issue.closeReason) && (
+                  <Row label="Close reason" value={closeReasonLabel(issue.closeReason)} />
                 )}
                 {issue.agent && (
                   <Row

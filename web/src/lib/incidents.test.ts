@@ -99,7 +99,7 @@ describe('class-specific fields (FR-13.3)', () => {
     const form = { ...EMPTY_DETAILS, userImpact: ' no sign-in ', stillHappening: 'no' as const };
     expect(buildDetails('service', form)).toEqual({
       userImpact: 'no sign-in',
-      usersAffected: null,
+      usersAffected: undefined, // FR-13.3 - left for the server to demand
       stillHappening: false,
       workaround: null,
     });
@@ -240,5 +240,12 @@ describe('notifications (FR-13.14)', () => {
       'External report due: 3 of 3 audiences to tell',
     );
     expect(externalFlag({ state: 'reported_late', outstanding: [] })).toBeNull();
+  });
+});
+
+describe('FR-13.3 - estimated users affected', () => {
+  it('sends 0 as a real answer, not as empty', () => {
+    const form = { ...EMPTY_DETAILS, userImpact: 'x', usersAffected: '0', stillHappening: 'yes' as const };
+    expect(buildDetails('service', form).usersAffected).toBe(0);
   });
 });

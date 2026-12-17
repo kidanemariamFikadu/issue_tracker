@@ -4,6 +4,7 @@ import type { IssueStatus, Priority } from '@prisma/client';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { currentUser } from '../../middleware/auth.js';
+import { can } from '../../domain/permissions.js';
 import { workingDaysBetween } from '../../domain/holidays.js';
 import { buildIssueWhere, issueListSelect, shapeIssue } from '../issues/service.js';
 import { countByBucket, hoursToResolve, median, topWithOther, windowFor } from './summary.js';
@@ -43,7 +44,7 @@ dashboardRouter.get(
     const scope = await buildIssueWhere(user, { applicationId: q.applicationId });
     const created = { AND: [scope, { createdAt: { gte: window.since } }] };
     const openStatuses: IssueStatus[] = ['open', 'in_progress'];
-    const isStaff = user.role === 'admin' || user.role === 'dev';
+    const isStaff = can(user.role, 'issue.view.all');
 
     const [inWindow, resolvedNow, resolvedBefore, open, mine, following, recent] =
       await Promise.all([
@@ -182,10 +183,13 @@ dashboardRouter.get(
           : null,
         following,
       },
-      // FR-12.11 - the same stripping the issue list does. Without this the
-      // dashboard handed a staff reporter an external reporter's email, phone
-      // and app user id, which the list beside it correctly withholds.
-      recent: recent.map((issue) => shapeIssue(issue, user.role)),
+      // FR-12.11 - the dashboard only shows a name, so contact details are dropped here even for staff.
+      recent: recent.map((issue) => {
+        const shaped = shapeIssue(issue, user.role);
+        if (!shaped.externalReporter) return shaped;
+        const { email: _e, phone: _p, externalUserId: _x, ...name } = shaped.externalReporter;
+        return { ...shaped, externalReporter: name };
+      }),
     });
   }),
 );

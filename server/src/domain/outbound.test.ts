@@ -136,3 +136,35 @@ describe('production secrets', () => {
     );
   });
 });
+
+describe('IPv6 forms that carry an IPv4 address (SSRF)', () => {
+  const blockedForms = {
+    'NAT64, dotted': '64:ff9b::10.0.0.1',
+    'NAT64, hex (what a URL parser produces)': '64:ff9b::a00:1',
+    'NAT64, bracketed hex': '[64:ff9b::a00:1]',
+    'NAT64, expanded': '0064:ff9b:0000:0000:0000:0000:c0a8:0001',
+    'NAT64 to metadata': '64:ff9b::a9fe:a9fe',
+    'NAT64 local-use prefix': '64:ff9b:1::1',
+    'IPv4-mapped, hex': '::ffff:a00:1',
+    'IPv4-mapped, dotted': '::ffff:192.168.0.1',
+    'IPv4-compatible': '::10.0.0.1',
+    '6to4 of 10.0.0.1': '2002:a00:1::1',
+    '6to4 of loopback': '2002:7f00:1::',
+    'Teredo, private server': '2001:0:a00:1:0:0:0:0',
+    'Teredo, private client (bits flipped), public server': '2001:0:5db8:d822:0:0:f5ff:fffe',
+  };
+  for (const [name, ip] of Object.entries(blockedForms)) {
+    it(`blocks ${name}`, () => expect(isBlockedAddress(ip), ip).toBe(true));
+  }
+
+  it('also blocks them as the host of a webhook URL', () => {
+    expect(() => checkWebhookUrlShape('https://[64:ff9b::10.0.0.1]/x')).toThrow(/public address/);
+    expect(() => checkWebhookUrlShape('https://[2002:a00:1::1]/x')).toThrow(/public address/);
+  });
+
+  it('allows the same forms when they carry a public IPv4 address', () => {
+    for (const ip of ['64:ff9b::5db8:d822', '::ffff:5db8:d822', '2002:5db8:d822::1', '::ffff:93.184.216.34']) {
+      expect(isBlockedAddress(ip), ip).toBe(false);
+    }
+  });
+});

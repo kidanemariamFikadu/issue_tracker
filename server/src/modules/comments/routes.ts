@@ -38,7 +38,10 @@ const commentSelect = {
   author: { select: { id: true, name: true, profilePhoto: true } },
   // FR-3.6 - a module-filed issue's thread mixes staff and reporter comments.
   visibleToReporter: true,
-  externalReporter: { select: { id: true, name: true } },
+  // FR-3.6 - an external reply is labelled with the reporter's name and the app it came from.
+  externalReporter: {
+    select: { id: true, name: true, application: { select: { id: true, name: true } } },
+  },
   attachments: {
     select: {
       id: true,

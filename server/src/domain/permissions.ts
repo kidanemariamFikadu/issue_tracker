@@ -39,7 +39,6 @@ export const PERMISSIONS = {
   'application.manage': ['admin'],
   'category.manage': ['admin'],
   'manual.manage': ['admin'],
-  'agent.manage': ['admin'],
 
   /** FR-13.2 - any signed-in, active user can report an incident. */
   'incident.report': ['user', 'dev', 'admin'],

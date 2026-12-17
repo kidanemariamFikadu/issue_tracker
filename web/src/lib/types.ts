@@ -30,7 +30,6 @@ export type Permission =
   | 'application.manage'
   | 'category.manage'
   | 'manual.manage'
-  | 'agent.manage'
   | 'incident.report'
   | 'incident.manage'
   | 'incident.export'
@@ -61,7 +60,8 @@ export type Session = {
 };
 
 export type NamedRef = { id: string; name: string };
-export type Application = { id: number; name: string; active: boolean };
+/** `hasModule` is sent to developers and admins: the app is registered for the reporting module. */
+export type Application = { id: number; name: string; active: boolean; hasModule?: boolean };
 export type Category = { id: number; name: string; active: boolean };
 
 export type Agent = {
@@ -174,7 +174,7 @@ export type Comment = {
   author: { id: string; name: string; profilePhoto?: string | null } | null;
   /** FR-3.6 - whether the external reporter can read this comment. */
   visibleToReporter?: boolean;
-  externalReporter?: { id: string; name: string } | null;
+  externalReporter?: { id: string; name: string; application?: { id: number; name: string } } | null;
   fromExternalReporter?: boolean;
   attachments: Attachment[];
   canEdit: boolean;
@@ -186,7 +186,9 @@ export type IssueEvent = {
   oldValue: string | null;
   newValue: string | null;
   createdAt: string;
-  actor: NamedRef | null;
+  actor: (NamedRef & { deactivated?: boolean }) | null;
+  /** FR-3.3 - set on a module filing or reopen, which has no staff actor. */
+  reporter?: { name: string; app: string } | null;
 };
 
 export type Notification = {

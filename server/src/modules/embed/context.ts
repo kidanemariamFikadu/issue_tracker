@@ -4,6 +4,7 @@ import { prisma } from '../../prisma.js';
 import { env } from '../../env.js';
 import { forbidden, unauthorized } from '../../lib/errors.js';
 import { verifyIdentityToken } from '../../domain/integrations.js';
+import { consume, EMBED_LIMITS, prune, type Window } from '../../domain/rate-window.js';
 
 export { clientContextSchema } from './client-context.js';
 
@@ -39,45 +40,67 @@ declare global {
 
 /**
  * NFR-9 - rate limits. The module is public-facing, so the limits are applied
- * before any database work, in this order:
+ * before any heavy work, in this order:
  *
- *  1. per client address (300/min) - first, so one address cannot spray random
- *     app keys and get a fresh bucket for each;
- *  2. per app key *and* address (600/min) - keyed on both so that anyone who
- *     knows an app's public key (it is public by design) cannot use it to
- *     exhaust that app's budget for everybody else;
+ *  1. per client address (EMBED_LIMITS.ipPerMinute) - abuse protection, first,
+ *     so one address cannot spray random app keys or tokens. It is set well above
+ *     the per-app cap (see domain/rate-window.ts) so an integrator calling from
+ *     one server address is limited only by its app's cap;
+ *  2. per app key (EMBED_LIMITS.appPerMinute = 600/min, the PRD's figure) - a real
+ *     per-app cap, counted AFTER the identity token has been verified. The public
+ *     key is public by design, so counting unauthenticated requests against it
+ *     would let a stranger spend an app's whole budget; only a request signed by
+ *     the app's own backend counts. (The hosted page itself, which carries no
+ *     token, is covered by the address limit only.);
  *  3. new issues (20/hour) and comments (60/hour), per reporter, in the routes.
+ *
+ * The counters are in this process's memory: with several server processes each
+ * counts alone, and a restart resets them.
  */
-export const ipLimiterKey = (req: Request): string => `ip:${req.ip ?? 'unknown'}`;
-export const appLimiterKey = (req: Request): string =>
-  `app:${appKeyOf(req) ?? '-'}:${req.ip ?? 'unknown'}`;
+const ipWindows = new Map<string, Window>();
+const appWindows = new Map<string, Window>();
+setInterval(() => {
+  prune(ipWindows, Date.now());
+  prune(appWindows, Date.now());
+}, 60_000).unref();
 
-export const embedIpLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: env.isTest ? 100_000 : 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: ipLimiterKey,
-  message: {
-    error: { code: 'rate_limited', message: 'Too many requests. Try again shortly.' },
-  },
+export const ipLimiterKey = (req: Request): string => `ip:${req.ip ?? 'unknown'}`;
+export const appLimiterKey = (req: Request): string => `app:${req.embed?.integration.publicKey ?? appKeyOf(req) ?? '-'}`;
+
+function windowLimiter(params: {
+  windows: Map<string, Window>;
+  limit: number;
+  key: (req: Request) => string;
+  message: string;
+}) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (env.isTest) return next();
+    const decision = consume(params.windows, params.key(req), params.limit, 60_000, Date.now());
+    if (decision.allowed) return next();
+    res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+    res.status(429).json({ error: { code: 'rate_limited', message: params.message } });
+    return undefined;
+  };
+}
+
+export const embedIpLimiter = windowLimiter({
+  windows: ipWindows,
+  limit: EMBED_LIMITS.ipPerMinute,
+  key: ipLimiterKey,
+  message: 'Too many requests. Try again shortly.',
 });
 
-export const embedAppLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: env.isTest ? 100_000 : 600,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: appLimiterKey,
-  message: {
-    error: { code: 'rate_limited', message: 'Too many requests from this app. Try again shortly.' },
-  },
+export const embedAppLimiter = windowLimiter({
+  windows: appWindows,
+  limit: EMBED_LIMITS.appPerMinute,
+  key: appLimiterKey,
+  message: 'Too many requests from this app. Try again shortly.',
 });
 
 /** NFR-9 - 20 new issues per reporter per hour. */
 export const embedCreateLimiter = rateLimit({
   windowMs: 60 * 60_000,
-  limit: env.isTest ? 100_000 : 20,
+  limit: env.isTest ? 100_000 : EMBED_LIMITS.issuesPerReporterPerHour,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => req.embed?.reporter.id ?? req.ip ?? 'unknown',

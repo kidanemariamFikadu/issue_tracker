@@ -812,8 +812,9 @@ function ManualsSection() {
   });
 
   const reorder = useMutation({
-    mutationFn: (payload: { id: number; sequence: number }) =>
-      api.patch<UserManual>(`/admin/manuals/${payload.id}`, { sequence: payload.sequence }),
+    // The server swaps the neighbours and renumbers, so gaps and ties in the sequence do not matter.
+    mutationFn: (payload: { id: number; direction: 'up' | 'down' }) =>
+      api.post<unknown>(`/admin/manuals/${payload.id}/move`, { direction: payload.direction }),
     onSuccess: invalidate,
     onError: fail,
   });
@@ -940,9 +941,7 @@ function ManualsSection() {
                 <button
                   type="button"
                   disabled={index === 0}
-                  onClick={() =>
-                    reorder.mutate({ id: manual.id, sequence: Math.max(0, manual.sequence - 1) })
-                  }
+                  onClick={() => reorder.mutate({ id: manual.id, direction: 'up' })}
                   className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-30"
                 >
                   Up
@@ -950,7 +949,7 @@ function ManualsSection() {
                 <button
                   type="button"
                   disabled={index === items.length - 1}
-                  onClick={() => reorder.mutate({ id: manual.id, sequence: manual.sequence + 1 })}
+                  onClick={() => reorder.mutate({ id: manual.id, direction: 'down' })}
                   className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-30"
                 >
                   Down

@@ -17,7 +17,7 @@ export async function issueVisibilityFilter(
   user: Viewer,
   client: Tx = prisma,
 ): Promise<Prisma.IssueReportWhereInput> {
-  if (user.role === 'admin' || user.role === 'dev') {
+  if (can(user.role, 'issue.view.all')) {
     return { ...notDeleted };
   }
 

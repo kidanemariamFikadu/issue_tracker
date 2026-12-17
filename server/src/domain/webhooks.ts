@@ -32,6 +32,12 @@ export const RETRY_SCHEDULE_MINUTES = [1, 5, 15, 60, 180, 360, 720, 1440];
 export const MAX_DELIVERY_AGE_MS = 24 * 60 * 60 * 1000;
 
 export const SIGNATURE_HEADER = 'x-issue-tracker-signature';
+/**
+ * FR-12.1 - while a rotated secret's overlap lasts, a second signature made with the
+ * PREVIOUS secret is sent too, so a receiver that has not yet been given the new
+ * secret keeps verifying. A receiver checks whichever of the two it can.
+ */
+export const PREVIOUS_SIGNATURE_HEADER = 'x-issue-tracker-signature-previous';
 export const TIMESTAMP_HEADER = 'x-issue-tracker-timestamp';
 export const EVENT_HEADER = 'x-issue-tracker-event';
 
@@ -43,6 +49,22 @@ export const EVENT_HEADER = 'x-issue-tracker-event';
  */
 export function signWebhook(secret: string, timestamp: string, body: string): string {
   return crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+}
+
+/** The signature headers for one delivery: always the current secret, plus the previous one inside its overlap. */
+export function signatureHeaders(
+  secrets: { current: string; previous?: string | null; previousExpiresAt?: Date | null },
+  timestamp: string,
+  body: string,
+  now: Date,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    [SIGNATURE_HEADER]: signWebhook(secrets.current, timestamp, body),
+  };
+  if (secrets.previous && secrets.previousExpiresAt && secrets.previousExpiresAt > now) {
+    headers[PREVIOUS_SIGNATURE_HEADER] = signWebhook(secrets.previous, timestamp, body);
+  }
+  return headers;
 }
 
 /** Constant-time compare, for the receiving side and for the tests. */
@@ -189,7 +211,17 @@ export async function deliverDueWebhooks(
     take: 100,
     include: {
       application: {
-        select: { integration: { select: { webhookUrl: true, enabled: true, secretEncrypted: true } } },
+        select: {
+          integration: {
+            select: {
+              webhookUrl: true,
+              enabled: true,
+              secretEncrypted: true,
+              previousSecretEncrypted: true,
+              previousSecretExpiresAt: true,
+            },
+          },
+        },
       },
     },
   });
@@ -220,7 +252,18 @@ export async function deliverDueWebhooks(
     result.attempted += 1;
     const body = JSON.stringify(delivery.payload);
     const timestamp = Math.floor(now.getTime() / 1000).toString();
-    const secret = decryptSecret(integration.secretEncrypted);
+    const signatures = signatureHeaders(
+      {
+        current: decryptSecret(integration.secretEncrypted),
+        previous: integration.previousSecretEncrypted
+          ? decryptSecret(integration.previousSecretEncrypted)
+          : null,
+        previousExpiresAt: integration.previousSecretExpiresAt,
+      },
+      timestamp,
+      body,
+      now,
+    );
 
     let status: string;
     let ok = false;
@@ -238,7 +281,7 @@ export async function deliverDueWebhooks(
           'content-type': 'application/json',
           [EVENT_HEADER]: delivery.event,
           [TIMESTAMP_HEADER]: timestamp,
-          [SIGNATURE_HEADER]: signWebhook(secret, timestamp, body),
+          ...signatures,
         },
         body,
         signal: AbortSignal.timeout(10_000),

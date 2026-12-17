@@ -210,7 +210,8 @@ const usingTracker: Guide = {
       'Text logs (.txt, .log): up to 10 MB each.',
     ),
     note('The system checks what a file really is, not what its name says. A file renamed to look like something else is refused.'),
-    p('Every attachment has two actions. View opens the file right in the page: an image or video is shown, a PDF opens in a viewer, and a text log is shown as plain text (the first megabyte; download it for the rest). Use the arrows, or the left and right keys, to move between the attachments of the issue. Download saves the file to your device.'),
+    p('Every attachment has two actions. View opens the file right in the page: an image or video is shown, a PDF opens in a viewer, and a text log is shown as plain text (the first megabyte; download it for the rest). Use Previous and Next, or the left and right keys, to move through every file of the issue in order: first the issue’s own files, then the files on each comment. Download saves the file to your device.'),
+    p('Before you send, each file you picked is listed with a preview: a picture for an image, the first frame for a video, the name and size for a PDF, and the first lines for a text log. Remove takes a file out of the list.'),
     inShort('Attach up to 10 files of the listed types, within the size limits, and use View or Download on any of them.'),
 
     h('How an issue moves between statuses'),
@@ -325,7 +326,8 @@ const usingTracker: Guide = {
 
     h('The issue list'),
     p('Search, filters, sort order and page number are all kept in the web address. That means you can bookmark a view or share its link with a colleague and they will see the same list.'),
-    p('The issue list opens as a board with one column per status; the Table / Board switch at the top changes to the table, which shows the same issues. Drag a card to another column to change its status. Only columns you are allowed to move that issue to will accept it, and closing an Open or In Progress issue asks for a reason. Search and filters apply to both views; the board is not available while viewing deleted issues.'),
+    p('The issue list opens as a board with one column per status; the Table / Board switch at the top changes to the table, which shows the same issues. Drag a card to another column to change its status. Only columns you are allowed to move that issue to will accept it, and closing an Open or In Progress issue asks for a reason. Search and filters apply to both views; the board is not available while viewing deleted issues. A column shows 20 cards at a time: use "Show more" for the next 20, as far as the column goes.'),
+    p('On the issue list, the Source filter offers staff-filed issues, issues from any app, or issues from one registered app. In the table you can sort by issue, title, application, source, category, priority, status, assignee and date. "Clear filters" also empties the search box. Developers and administrators can open the issue page of an in-app issue and select the reporter’s name to list everything that person has filed; their email and phone are never shown in a list.'),
     bullets(
       'Use the "mine" shortcut to see only your issues.',
       'Administrators can export the list to CSV.',
@@ -369,7 +371,7 @@ const usingTracker: Guide = {
       'Choose the class first: Service, Security, or Field and safety. The rest of the form depends on it.',
       'Choose a type, write a title and a description, and propose a severity.',
       'Say when it happened and when it was noticed, in your own local time. Neither can be in the future, and it cannot have been noticed before it happened.',
-      'Fill in the fields for the class. A service incident needs at least one affected application. A field and safety incident needs the region and place.',
+      'Fill in the fields for the class. A service incident needs at least one affected application and an estimate of how many users are affected (enter 0 if none). A field and safety incident needs the region and place.',
       'Attach files if they help. The limits are the same as for issues: an incident holds up to 10 files, including any added later.',
     ),
     warning('Never paste passwords, keys or tokens into a security incident, or attach a file or screenshot that shows one. Say which account is involved, not its secret.'),
@@ -402,7 +404,7 @@ const usingTracker: Guide = {
       'The reporter sees the status, the lead and the timeline updates that were shared, and can add files.',
       'The lead, participants and administrators also see unshared notes, the review and every follow-up action, and can add notes and link issues.',
       'Names and contacts of people involved are for the lead and administrators only.',
-      'Administrators have an access log on each incident. It records who opened a restricted incident or one of its files, who exported it, and changes to who can see it.',
+      'Administrators have an access log on each incident. It records who opened a restricted incident (once in any five minutes, however many times they save or reload it) or one of its files, who exported it, and changes to who can see it.',
     ),
     inShort('Service incidents are shared widely. Security and field and safety incidents are restricted.'),
 
@@ -912,6 +914,7 @@ app.listen(3000);`,
 // and reject a timestamp far from your own clock`,
     ),
     p('Reply with a 2xx status once you have stored the event. The tracker waits up to 10 seconds for an answer. Anything else is retried with growing gaps (1, 5, 15, 60 minutes and so on, up to a day), then abandoned after about 24 hours. An administrator can see every attempt.'),
+    p('After the secret is rotated, the previous secret keeps working for 24 hours. During that time each webhook carries a second signature in the header x-issue-tracker-signature-previous, made the same way with the previous secret. A receiver that has not yet been given the new secret can verify against that header; one that has the new secret uses x-issue-tracker-signature. Accept the request if either matches the secret you hold. After 24 hours the second header is no longer sent.'),
     inShort('Check the signature and the time, store the event, then answer 2xx.'),
 
     h('What reporters can see'),

@@ -1,3 +1,4 @@
+import { nextStamps } from './review-stamps.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
@@ -78,14 +79,46 @@ async function editedCodes(): Promise<Set<string>> {
   return new Set(rows.map((r) => r.code));
 }
 
+/** FR-8.6 - who checked the interface text and the calendar, and when, by language. */
+async function reviewers(codes: string[]) {
+  const rows = await prisma.moduleLanguage.findMany({
+    where: { code: { in: codes } },
+    select: {
+      code: true,
+      reviewedById: true,
+      reviewedAt: true,
+      calendarReviewedById: true,
+      calendarReviewedAt: true,
+    },
+  });
+  const ids = [...new Set(rows.flatMap((r) => [r.reviewedById, r.calendarReviewedById]).filter((x): x is string => !!x))];
+  const users = ids.length
+    ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+    : [];
+  const name = (id: string | null) => (id ? (users.find((u) => u.id === id)?.name ?? 'Unknown user') : null);
+  return new Map(
+    rows.map((r) => [
+      r.code,
+      {
+        interface: r.reviewedAt ? { by: name(r.reviewedById), at: r.reviewedAt } : null,
+        calendar: r.calendarReviewedAt ? { by: name(r.calendarReviewedById), at: r.calendarReviewedAt } : null,
+      },
+    ]),
+  );
+}
+
 languagesRouter.get(
   '/module-languages',
   manage,
   handler(async (_req, res) => {
     const edited = await editedCodes();
-    const languages = availableLanguages()
-      .filter((l) => l.code !== SOURCE_LANGUAGE)
-      .map((l) => ({ ...describe(l.code)!, edited: edited.has(l.code) }));
+    const listed = availableLanguages().filter((l) => l.code !== SOURCE_LANGUAGE);
+    const who = await reviewers(listed.map((l) => l.code));
+    const languages = listed.map((l) => ({
+      ...describe(l.code)!,
+      edited: edited.has(l.code),
+      reviewers: who.get(l.code) ?? { interface: null, calendar: null },
+    }));
     res.json({
       languages,
       totalKeys: Object.keys(englishStrings()).length,
@@ -107,6 +140,7 @@ languagesRouter.get(
     res.json({
       ...base,
       edited: (await editedCodes()).has(code),
+      reviewers: (await reviewers([code])).get(code) ?? { interface: null, calendar: null },
       strings: entry.strings ?? {},
       source: englishStrings(),
       /** English names beside each month box. A reference for the translator, not a translation. */
@@ -212,8 +246,11 @@ languagesRouter.put(
       reviewed,
       ethiopicMonthsReviewed: monthsReviewed,
       gregorianMonthsReviewed: gregorianReviewed,
-      // Clearing the review clears who gave it.
+      // Clearing a review clears who gave it, for the interface and the calendar separately.
       ...(reviewed ? {} : { reviewedById: null, reviewedAt: null }),
+      ...(monthsReviewed || gregorianReviewed
+        ? {}
+        : { calendarReviewedById: null, calendarReviewedAt: null }),
       updatedById: currentUser(req).id,
     };
     await prisma.moduleLanguage.upsert({ where: { code }, create: { code, ...data }, update: data });
@@ -221,6 +258,7 @@ languagesRouter.put(
     res.json({
       ...describe(code),
       edited: true,
+      reviewers: (await reviewers([code])).get(code),
       reviewCleared:
         (textChanged && current.reviewed === true) ||
         (monthsChanged && current.ethiopicMonthsReviewed === true) ||
@@ -272,6 +310,22 @@ languagesRouter.post(
     const reviewed = body.reviewed ?? current.reviewed === true;
     const monthsReviewed = body.ethiopicMonthsReviewed ?? current.ethiopicMonthsReviewed === true;
     const gregorianReviewed = body.gregorianMonthsReviewed ?? current.gregorianMonthsReviewed === true;
+
+    // FR-8.6 - the interface reviewer and the calendar reviewer are recorded apart; ticking
+    // one never rewrites the other's name or time.
+    const row = await prisma.moduleLanguage.findUnique({ where: { code } });
+    const stamps = nextStamps(
+      {
+        reviewed: current.reviewed === true,
+        calendarReviewed:
+          current.ethiopicMonthsReviewed === true || current.gregorianMonthsReviewed === true,
+        interfaceStamp: { by: row?.reviewedById ?? null, at: row?.reviewedAt ?? null },
+        calendarStamp: { by: row?.calendarReviewedById ?? null, at: row?.calendarReviewedAt ?? null },
+      },
+      { reviewed, calendarReviewed: monthsReviewed || gregorianReviewed },
+      currentUser(req).id,
+      new Date(),
+    );
     const data = {
       name: current.name,
       nativeName: current.nativeName,
@@ -284,13 +338,15 @@ languagesRouter.post(
       reviewed,
       ethiopicMonthsReviewed: monthsReviewed,
       gregorianMonthsReviewed: gregorianReviewed,
-      reviewedById: reviewed ? currentUser(req).id : null,
-      reviewedAt: reviewed ? new Date() : null,
+      reviewedById: stamps.interfaceStamp.by,
+      reviewedAt: stamps.interfaceStamp.at,
+      calendarReviewedById: stamps.calendarStamp.by,
+      calendarReviewedAt: stamps.calendarStamp.at,
       updatedById: currentUser(req).id,
     };
     await prisma.moduleLanguage.upsert({ where: { code }, create: { code, ...data }, update: data });
     await refreshLanguageOverlay();
-    res.json({ ...describe(code), edited: true });
+    res.json({ ...describe(code), edited: true, reviewers: (await reviewers([code])).get(code) });
   }),
 );
 

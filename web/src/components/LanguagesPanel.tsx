@@ -35,7 +35,17 @@ type LanguageSummary = CalendarInfo & {
   note: string | null;
   custom: boolean;
   edited: boolean;
+  /** FR-8.6 - who checked the interface text and who checked the month names, kept apart. */
+  reviewers?: { interface: Reviewer | null; calendar: Reviewer | null };
 };
+
+type Reviewer = { by: string | null; at: string };
+
+function reviewerText(what: string, who: Reviewer | null | undefined): string {
+  return who
+    ? `${what}: checked by ${who.by ?? 'someone'} on ${new Date(who.at).toLocaleString()}`
+    : `${what}: not reviewed`;
+}
 
 type LanguageListResponse = {
   languages: LanguageSummary[];
@@ -113,7 +123,14 @@ function StatusChips({ language }: { language: LanguageSummary }) {
         </Chip>
       )}
       {language.reviewed && (
-        <Chip className="border-transparent bg-[#e0e7ff] text-[#3730a3]">Reviewed</Chip>
+        <Chip className="border-transparent bg-[#e0e7ff] text-[#3730a3]">
+          Reviewed{language.reviewers?.interface?.by ? ` by ${language.reviewers.interface.by}` : ''}
+        </Chip>
+      )}
+      {language.reviewers?.calendar && (
+        <Chip className="border-transparent bg-[#e0e7ff] text-[#3730a3]">
+          Months checked{language.reviewers.calendar.by ? ` by ${language.reviewers.calendar.by}` : ''}
+        </Chip>
       )}
       {language.custom && <Chip>Added by admin</Chip>}
       {language.edited && <Chip>Edited</Chip>}
@@ -579,6 +596,10 @@ function EditorBody({ detail, onGone }: { detail: LanguageDetail; onGone: () => 
             reviewed is recorded against your account, and saving any changed text withdraws it
             again.
           </p>
+          <ul className="space-y-0.5 text-xs text-slate-600">
+            <li>{reviewerText('Interface text', detail.reviewers?.interface)}</li>
+            <li>{reviewerText('Month names', detail.reviewers?.calendar)}</li>
+          </ul>
           <div>
             <p className="mb-1 text-xs font-semibold text-slate-700">Preview address</p>
             <div className="flex flex-wrap items-center gap-2">

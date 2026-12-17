@@ -16,7 +16,7 @@ const LONG_FIELDS = ['description', 'steps_to_reproduce', 'expected_actual'];
 export function IssueHistory({ issueId }: { issueId: string }) {
   const events = useQuery({
     queryKey: ['issues', issueId, 'events'],
-    queryFn: () => api.get<{ data: IssueEvent[] }>(`/issues/${issueId}/events`),
+    queryFn: () => api.get<{ data: IssueEvent[]; people?: Record<string, { name: string; deactivated: boolean }> }>(`/issues/${issueId}/events`),
   });
 
   const people = useQuery({
@@ -37,6 +37,13 @@ export function IssueHistory({ issueId }: { issueId: string }) {
     staleTime: 300_000,
   });
 
+  // FR-3.3 - the server names everyone who appears in this history, a deactivated person included.
+  const personName = (id: string): string => {
+    const known = events.data?.people?.[id];
+    if (known) return known.deactivated ? `${known.name} (deactivated)` : known.name;
+    return people.data?.data.find((p) => p.id === id)?.name ?? 'someone else';
+  };
+
   const label = (field: string, value: string | null): string => {
     if (value === null) return 'nothing';
     switch (field) {
@@ -45,7 +52,7 @@ export function IssueHistory({ issueId }: { issueId: string }) {
       case 'priority':
         return PRIORITY_LABELS[value as keyof typeof PRIORITY_LABELS] ?? value;
       case 'assignee':
-        return people.data?.data.find((p) => p.id === value)?.name ?? 'someone else';
+        return personName(value);
       case 'application':
         return applications.data?.data.find((a) => String(a.id) === value)?.name ?? value;
       case 'category':
@@ -88,9 +95,16 @@ export function IssueHistory({ issueId }: { issueId: string }) {
           <div className="min-w-0 flex-1">
             <p className="text-slate-700">
               <span className="font-semibold text-[#171717]">
-                {/* A null actor is the scheduled job (FR-2.5 auto-close). */}
-                {event.actor?.name ?? 'The system'}
+                {/* A null actor is the scheduled job (FR-2.5 auto-close), or the end user of a module-filed issue (FR-3.3). */}
+                {event.actor
+                  ? `${event.actor.name}${event.actor.deactivated ? ' (deactivated)' : ''}`
+                  : event.reporter
+                    ? event.reporter.name
+                    : 'The system'}
               </span>{' '}
+              {!event.actor && event.reporter && (
+                <span className="text-slate-500">via {event.reporter.app} </span>
+              )}
               {/* FR-8.5 - these two read as actions, not field changes. */}
               {event.field === 'deleted' ? (
                 <>deleted this issue</>
