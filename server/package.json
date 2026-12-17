@@ -26,7 +26,9 @@
     "test:db:setup": "node scripts/setup-test-db.mjs",
     "demo:module": "tsx src/commands/demo-module.ts",
     "create-admin": "tsx src/commands/create-admin.ts",
-    "recover-account": "tsx src/commands/recover-account.ts"
+    "recover-account": "tsx src/commands/recover-account.ts",
+    "backup": "tsx src/commands/backup.ts",
+    "restore-test": "tsx src/commands/restore-test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

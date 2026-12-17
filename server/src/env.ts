@@ -2,6 +2,7 @@ import { z } from 'zod';
 import path from 'node:path';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
+import { parseKeepDays } from './domain/backup.js';
 import { productionSecretProblems, resolveWebauthnConfig, webauthnConfigProblems } from './lib/secrets-check.js';
 
 /**
@@ -71,6 +72,14 @@ const schema = z.object({
   WEBAUTHN_RP_ID: optionalText,
   WEBAUTHN_ORIGIN: optionalText,
   WEBAUTHN_RP_NAME: optionalText,
+  /** NFR-6 - where the scheduler writes the daily backups (domain/backup.ts), and how long it keeps them. */
+  BACKUP_DIR: z.preprocess((v) => (v === '' ? undefined : v), z.string().default('./backups')),
+  BACKUP_KEEP_DAYS: z
+    .preprocess((v) => (v === '' ? undefined : v), z.string().optional())
+    .superRefine((v, ctx) => {
+      const r = parseKeepDays(v);
+      if (!r.ok) ctx.addIssue({ code: 'custom', message: r.message });
+    }),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -95,6 +104,11 @@ export const env = {
   isProduction: parsed.data.NODE_ENV === 'production',
   isTest: parsed.data.NODE_ENV === 'test',
   storageRoot: path.resolve(process.cwd(), parsed.data.STORAGE_ROOT),
+  backupDir: path.resolve(process.cwd(), parsed.data.BACKUP_DIR),
+  backupKeepDays: (() => {
+    const r = parseKeepDays(parsed.data.BACKUP_KEEP_DAYS);
+    return r.ok ? r.days : 30;
+  })(),
   /** FR-10.1 - the passkey relying party: rpID, origin and display name. */
   webauthn,
 };

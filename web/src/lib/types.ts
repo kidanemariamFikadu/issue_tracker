@@ -242,8 +242,23 @@ export type AccountNotification = {
   };
 };
 
-/** What the notification endpoints return: issue, incident and account events. */
-export type AnyNotification = Notification | IncidentNotification | AccountNotification;
+/**
+ * A failed backup or restore test, or no good backup for too long (NFR-6), sent to
+ * administrators only. `summary` is free of secrets (the server scrubs it).
+ */
+export type BackupNotification = {
+  id: string;
+  type: `backup.${string}`;
+  readAt: string | null;
+  createdAt: string;
+  data: {
+    failureKind: 'backup' | 'restore_test' | 'overdue';
+    summary: string;
+  };
+};
+
+/** What the notification endpoints return: issue, incident, account and backup events. */
+export type AnyNotification = Notification | IncidentNotification | AccountNotification | BackupNotification;
 
 export type Paginated<T> = {
   data: T[];

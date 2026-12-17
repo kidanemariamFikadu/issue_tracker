@@ -201,7 +201,7 @@ lives on another server, or on a managed service (a cloud "PostgreSQL" product),
 |---|---|---|
 | Setup | None: `dc up -d --build` | You create a database and a role, open the network path, set `DATABASE_URL` |
 | Start command | `docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build` | the same, plus `-f docker-compose.external-db.yml` |
-| Backups | `docker/backup.sh` (dump from the container) | the same script (dumps over the network), or the provider's snapshots |
+| Backups | Nightly by the scheduler (section 9) | The same, over the network (`pg_dump`), plus the provider's snapshots if you have them |
 | Who patches and monitors PostgreSQL | You, with the host | You or the provider |
 | Failure domain | One machine: if it is lost, the database goes with it unless the backups are elsewhere | Separate: the app host can be rebuilt without touching the data |
 | Prefer it when | One server, a small team, the simplest thing that works | You already run a database server or a managed service, you need point-in-time recovery or replicas, or policy says data stays on a managed database |
@@ -342,12 +342,14 @@ Set in `.env.production`. "Req." means compose refuses to start without it.
 | `TRUST_PROXY_HOPS` | no | `1` | Number of proxies in front of the app (0 to 5). |
 | `CADDY_HTTP_PORT`, `CADDY_HTTPS_PORT` | no | `80`, `443` | Host ports of the Caddy profile. Keep the defaults for real certificates. |
 | `TZ` | no | `Africa/Addis_Ababa` | Time zone of the scheduled jobs (their times are local, for example retention at 02:30 and the holiday check at 04:00). |
+| `BACKUP_KEEP_DAYS` | no | `30` | Days the nightly backups are kept (section 9). |
+| `BACKUP_HOST_DIR` | no | the `backups` volume | Absolute host path to hold the backups instead of the named volume (section 9.3). |
 | `JWT_TTL` | no | `24h` | Session length; keep it at one day. |
 | `WEBAUTHN_RP_NAME` | no | `Issue Tracker` | Name shown in passkey prompts. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | no | empty, `587` | Mail for SEV1/SEV2 incident email. Without host and from, nothing is sent. |
 | `IMAGE_TAG` | no | `latest` | Tag of the locally built image; set a release number to keep old images for a rollback. |
 
-Fixed inside the compose file (do not set): `NODE_ENV=production`, `STORAGE_ROOT=/data/attachments`,
+Fixed inside the compose file (do not set): `NODE_ENV=production`, `STORAGE_ROOT=/data/attachments`, `BACKUP_DIR=/backups`,
 `WEB_DIST`, `PORT`, `WEB_ORIGIN`.
 
 **Production refuses development secrets.** A repeated-character `INTEGRATION_SECRET_KEY` (such as the
@@ -406,80 +408,149 @@ reviewed separately. Plan the review before telling farmers the module is availa
 
 The state is: the **database** (volume `db-data`, or your external server), the **attachments** (volume `attachments`) and
 `.env.production` (especially `INTEGRATION_SECRET_KEY`). The PRD (NFR-6) asks for daily backups kept for
-30 days and a restore test every quarter.
+30 days and a restore test every quarter. Both are now automatic; copying the files off the server is still yours to arrange.
 
-### Back up by hand
+### 9.1 What runs by itself
+
+The `scheduler` container does this, with the same settings for the bundled and for an external database:
+
+- **Every night at 01:30** (the `TZ` time zone) it writes two files into the `backups` volume, mounted at `/backups`:
+  - `issue-tracker-db-YYYYMMDDTHHMMSSZ.dump`: `pg_dump --format=custom` of the application database (UTC time in the name);
+  - `issue-tracker-attachments-YYYYMMDDTHHMMSSZ.tar.gz`: the whole attachments directory.
+
+  Each file is written under a temporary name (`.<name>.partial`), the dump is checked with `pg_restore --list`, and
+  only then is it renamed, so a half-written file never looks like a backup. Files are private (mode 0600, directory 0700).
+  The password reaches `pg_dump` only through the `PGPASSWORD` variable of that process, never a command line, and the
+  log shows the host, port, database, file name, size and time only.
+- **Retention.** After a complete success it deletes files **with our own name pattern** older than `BACKUP_KEEP_DAYS`
+  (default 30), judged by the time in the file name. The newest file of each kind is never deleted, and nothing else
+  in the directory is touched. Unfinished `.partial` files older than a day are removed.
+- **A failed backup is not silent.** The scheduler log gets an `ERROR`-style line (`backup: FAILED ...`), a row is
+  written to the `backup_runs` table, and every active administrator gets an in-app notification (the bell) of type
+  `backup.failed`. Settings > Backups shows the last good backup, the latest failed attempt and the last restore test,
+  and warns when the last **successful** backup is older than **36 hours**. A check at 09:00 daily notifies the
+  administrators when that happens (for example the scheduler was stopped).
+- **Every ~90 days** (checked daily at 05:00; a week after a failed one) it runs the **restore test**, see 9.4.
+
+What is covered and what is not:
+
+| Covered by the nightly run | Not covered |
+|---|---|
+| All data in the database (issues, comments, users, incidents, settings, the `backup_runs` record itself) | `.env.production` and the secrets in it, above all `INTEGRATION_SECRET_KEY` (without it the registered apps' secrets cannot be decrypted): keep a separate, private copy |
+| The attachments directory (`STORAGE_ROOT`: files, profile photos, the logo) | The Caddy certificates (`caddy-data` volume, re-issued automatically) and the Docker images |
+| | Anything that happens between two backups: you can lose up to about a day (point-in-time recovery needs the provider's or your own WAL archiving) |
+| | The `backups` volume itself: it is on the same machine, so it does **not** protect against losing the machine or its disk |
+
+Disk space: a night's backup is about the size of the database dump plus the attachments. With 30 days kept, plan for
+roughly 30 times that. The job does not check free space; watch the disk.
+
+The nightly job runs in the image's own PostgreSQL client (`postgresql-client-16`, from the PostgreSQL project's apt
+repository, because Debian's own is version 15 and cannot dump a version 16 server; it adds roughly 40-60 MB to the
+image). A client must be as new as the server: for an external server on a newer major version build with
+`docker compose ... build --build-arg PG_CLIENT_MAJOR=17` (and so on). A dump can be restored only by a `pg_restore` of the
+same or a newer major version, so restore with the image's tools (9.5) or a matching client.
+
+### 9.2 Where the files are, and getting them off the server
 
 ```bash
-mkdir -p backups
-# database (bundled)
-dc exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' | gzip > backups/db-$(date +%F).sql.gz
-# attachments
-docker run --rm --volumes-from "$(dc ps -q app)":ro -v "$PWD/backups:/backup" alpine \
-  tar czf /backup/attachments-$(date +%F).tar.gz -C /data/attachments .
+dc run --rm --no-deps migrate ls -l /backups          # list them
+docker cp "$(dc ps -q scheduler)":/backups ./backups-copy   # copy the whole directory to the host
 ```
 
-### Back up an external database
+**Copy them to another machine as well**, every day, after the 01:30 job (for example at 03:00): `rsync`, `rclone` or
+`scp` from the host to another server or object storage. Use `BACKUP_HOST_DIR` (below) to put the files on a
+host directory that your copy job reads directly. The files are not encrypted by the tracker (they hold every issue and
+the attachments): send them over an encrypted channel and store them encrypted, for example
+`age -r <key> -o x.dump.age x.dump`, `gpg --symmetric`, or an encrypted bucket or disk. Keep the key apart from the backups.
 
-Two options; you can use both.
+### 9.3 Settings
 
-1. **The provider's snapshots and point-in-time recovery** (managed service). Check the retention covers
-   30 days, and run `SKIP_DB=1 ./docker/backup.sh` for the attachments only.
-2. **`pg_dump` over the network**, which `docker/backup.sh` does automatically when `DATABASE_URL` is set: it
-   turns the URL into libpq settings with a small command in the app image (`pg-env`), writes them to a
-   private temporary file (the password is never on a command line), runs `pg_dump` in a throwaway
-   `postgres` container and deletes the file. The client must be at least as new as the server: set
-   `PG_CLIENT_IMAGE=postgres:17-alpine` if your server runs 17. The dump uses `--no-owner --no-acl`, so it
-   loads under any role. By hand, the same thing is `docker run --rm --env-file <file> postgres:16-alpine pg_dump --no-owner --no-acl`
-   with the file made by `dc run --rm --no-deps -T migrate node dist/src/commands/pg-env.js > <file>`
-   (it refuses to print to a terminal, because it contains the password).
+| Variable | Default | Meaning |
+|---|---|---|
+| `BACKUP_KEEP_DAYS` | `30` | Days to keep backups (1 to 3650). |
+| `BACKUP_HOST_DIR` | empty | An **absolute host path** used instead of the named volume `backups`, for example a mounted disk. The container user is id 1000: `chown 1000:1000` it. |
+| `BACKUP_DIR` | `/backups` | Set by the image and compose file; do not change it in `.env.production`. Outside Docker (development) it defaults to `./backups` below the server directory. |
 
-### Example automation
+The schedule is fixed in the scheduler (01:30 backup, 05:00 restore-test check, 09:00 freshness check).
 
-`docker/backup.sh` does both and deletes files older than 30 days. It is an **example**: adapt it, and
-copy `backups/` to another machine, because a backup on the same disk is not a backup. Example cron line
-(daily 01:30):
+Take a backup right now (the same job, recorded the same way), for example before an upgrade:
 
-```cron
-30 1 * * * cd /opt/issue-tracker && ./docker/backup.sh >> /var/log/issue-tracker-backup.log 2>&1
+```bash
+dc run --rm migrate node dist/src/commands/backup.js
 ```
 
-### Restore
+### 9.4 The quarterly restore test
 
-Restore on a spare machine first (that is also your quarterly restore test). On the target, with the stack
-**stopped except the database**:
+`restore-test` restores the **newest** dump into a throwaway database named `<database>_restore_check` on the **same**
+server, checks it, and drops it again. It refuses to run if that name could be the live database (the name must differ
+from it, end in `_restore_check`, and use plain characters), and it only reads the live database (counts). The checks:
+the dump restores without error, the restored copy has applied migrations (not more than the live one), has users, has
+at least half as many users and issues as the live database, and the newest attachments archive reads end to end. The
+result is recorded in `backup_runs` (kind `restore_test`) and shown in Settings > Backups; a failure notifies the
+administrators. It also shows that the dump is the right size, but it is **not** a rehearsal of a full recovery: do a real
+restore on a spare machine now and then (9.5), and write the date down.
+
+The database user must be allowed to create databases (the bundled database user is). If it is not (some managed
+services), the test stops with the instruction to grant it, once, as a database administrator:
+`ALTER ROLE "<user>" CREATEDB;`. If your provider forbids that, do the restore on a spare server by hand (9.5).
+
+```bash
+dc run --rm migrate node dist/src/commands/restore-test.js     # run it now; exit status 1 means it failed
+```
+
+### 9.5 Restore
+
+Restore on a spare machine first. On the target, with the stack **stopped except the database**; the file names below are
+examples, take the real ones from the listing. `dc run --rm --volumes-from` below borrows the scheduler's volumes.
 
 ```bash
 dc stop app scheduler
-# 1. recreate an empty database
+S="$(dc ps -aq scheduler)"
+# 1. recreate an empty database (bundled)
 dc exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-# 2. load the dump
-gunzip -c backups/db-2026-01-31.sql.gz | dc exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'
+# 2. load the dump (the bundled server is version 16, as is the default client)
+docker run --rm -i --volumes-from "$S":ro alpine cat /backups/issue-tracker-db-20261231T013000Z.dump \
+  | dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error'
 # 3. restore attachments into the volume
-docker run --rm --volumes-from "$(dc ps -aq app)" -v "$PWD/backups:/backup" alpine \
-  sh -c 'rm -rf /data/attachments/* && tar xzf /backup/attachments-2026-01-31.tar.gz -C /data/attachments && chown -R 1000:1000 /data/attachments'
+docker run --rm --volumes-from "$S" alpine \
+  sh -c 'rm -rf /data/attachments/* && tar xzf /backups/issue-tracker-attachments-20261231T013000Z.tar.gz -C /data/attachments && chown -R 1000:1000 /data/attachments'
 # 4. start again
 dc up -d
 ```
 
-**External database:** stop `app` and `scheduler`, then, with the settings file from `pg-env` (see above) as
-`<file>`, empty the schema as the application's own role and load the dump (an owner of the database may do
-this; no superuser is needed). Use a spare database first if you can:
+(If the files were copied back from another machine, put them in the volume or directory first; `docker cp` works in both directions.)
+
+**External database:** stop `app` and `scheduler`, then, with the settings file from `pg-env` (it contains the password; the command
+refuses to print to a terminal) as `<file>`, empty the schema as the application's own role and load the dump with the
+image's own `pg_restore`:
 
 ```bash
 dc stop app scheduler
-PSQL='docker run --rm -i --env-file <file> --add-host host.docker.internal:host-gateway postgres:16-alpine psql -v ON_ERROR_STOP=1'
-echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;' | $PSQL
-gunzip -c backups/db-2026-01-31.sql.gz | $PSQL -q
+dc run --rm --no-deps -T migrate node dist/src/commands/pg-env.js > <file>
+S="$(dc ps -aq scheduler)"
+RUN='docker run --rm -i --env-file <file> --add-host host.docker.internal:host-gateway --volumes-from '"$S"' --entrypoint sh issue-tracker:latest -c'
+$RUN 'echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" | psql -v ON_ERROR_STOP=1'
+$RUN 'pg_restore --no-owner --no-acl --exit-on-error --dbname "$PGDATABASE" /backups/issue-tracker-db-20261231T013000Z.dump'
 # then step 3 (attachments) and  dc up -d
 ```
 
-From a provider snapshot, follow the provider's restore (usually into a new instance) and change
-`DATABASE_URL`.
+(Add the CA certificate mount, `-v "$DB_CA_FILE":/certs/db-ca.crt:ro`, if you use one. Use the image tag you built, `IMAGE_TAG`.)
+From a provider snapshot, follow the provider's restore (usually into a new instance) and change `DATABASE_URL`.
 
-Then check that you can sign in, an old issue opens and an old attachment downloads. Write the date and
-result of the test down. The restore needs the same `INTEGRATION_SECRET_KEY` as the backup, or app
-secrets cannot be decrypted.
+Then check that you can sign in, an old issue opens and an old attachment downloads. The restore needs the same
+`INTEGRATION_SECRET_KEY` as the backup, or app secrets cannot be decrypted. After a restore the `backup_runs` history is
+the one from the dump.
+
+### 9.6 `docker/backup.sh`
+
+The earlier example script is **kept** and still works: it writes plain-SQL `db-*.sql.gz` and `attachments-*.tar.gz`
+files (a different name pattern, so the two never touch each other's files) from the host, with its own `KEEP_DAYS`,
+and records nothing in the tracker. It is no longer needed for the daily backup; keep it only if you want an extra copy in
+a format that any PostgreSQL version can read, taken from the host's cron.
+
+If your provider takes its own snapshots and point-in-time recovery of an external database, you can rely on them for the
+database; the nightly job still archives the attachments, and a failing `pg_dump` (for example a provider that forbids it)
+will show up as a failed backup: in that case do not ignore the warning, ask for the dump to be allowed.
 
 ## 10. Upgrading
 
@@ -489,7 +560,7 @@ dc up -d --build        # add --profile https if you use Caddy
 dc logs migrate         # migrations are applied automatically at every start
 ```
 
-- Take a backup first (section 9). With an external database take it before every upgrade too: a migration changes
+- Take a backup first (section 9.3: `dc run --rm migrate node dist/src/commands/backup.js`). With an external database take it before every upgrade too: a migration changes
   that database, and rolling back the code does not undo it.
 - To roll back to the previous version: `dc down` (not `-v`), check out the previous version of the code,
   restore the database backup taken before the upgrade (a migration may have changed the schema), then
@@ -643,6 +714,16 @@ host name (they do not verify); `sslaccept=strict` without a CA failed with a ce
 forced, the audit row and the administrators' notification, refusals), and the compiled command was run outside Docker
 (`node dist/src/commands/recover-account.js`: help, bad arguments, an unknown account, and the refusal without a
 terminal). It has **not** been run inside the container (`dc run --rm migrate ...`).
+
+**Backups (section 9).** Run against the development database (PostgreSQL 16 in Docker) with `pg_dump` and `pg_restore` 16 from the
+`postgres:16-alpine` image standing in for the image's client, from a Windows host: a nightly-style run (dump, `pg_restore --list`
+check, atomic rename, attachments archive, retention, `backup_runs` row), a failed run (recorded, administrators notified), a
+restore test into `<db>_restore_check` (restored, counts compared, throwaway database dropped) and one with a truncated dump
+(failed, recorded, nothing left behind). The rules are unit-tested and the record, the notice and the administrators-only status
+endpoint are integration-tested. **Not run:** the Docker image build with the PostgreSQL apt repository and `postgresql-client-16`
+(its size and that `pg_dump` works inside the container), the compose volumes with a real `docker compose up`, a dump against
+an external or managed server, a server of another major version, the Linux file modes (0600/0700; a Windows host ignores them),
+and the restore commands of 9.5 as written.
 
 **Not tested:** a real browser; real certificate issuance (needs public DNS); a real phone (authenticator
 app, passkeys); SMTP delivery; the nginx example; a managed database service of any provider (only a PostgreSQL

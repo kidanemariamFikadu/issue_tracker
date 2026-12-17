@@ -3,7 +3,7 @@ import { prisma } from '../../prisma.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { visibleIssueIds } from '../../domain/visibility.js';
 import { incidentVisibilityFilter } from '../../domain/incident-visibility.js';
-import { ACCOUNT_NOTIFICATION_TYPES } from '../../domain/notifications.js';
+import { ACCOUNT_NOTIFICATION_TYPES, BACKUP_NOTIFICATION_TYPES } from '../../domain/notifications.js';
 import { can } from '../../domain/permissions.js';
 
 /**
@@ -50,13 +50,13 @@ async function hiddenSubjects(user: AuthUser) {
 }
 
 /**
- * An account notice (domain/notifications.ts, notifyAccount) is about a user
+ * An account or backup notice (domain/notifications.ts, notifyAccount, notifyBackupFailure) is about a user
  * account, which only someone who may manage users can see: an administrator who
  * has since been made a developer no longer sees the ones they were sent.
  */
 function accountNoticesHidden(user: AuthUser) {
   if (can(user.role, 'user.manage')) return Prisma.empty;
-  return Prisma.sql`AND NOT (type = ANY(${[...ACCOUNT_NOTIFICATION_TYPES]}::text[]))`;
+  return Prisma.sql`AND NOT (type = ANY(${[...ACCOUNT_NOTIFICATION_TYPES, ...BACKUP_NOTIFICATION_TYPES]}::text[]))`;
 }
 
 /** The viewer's notifications, less those about something they can no longer see. */

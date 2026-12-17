@@ -17,6 +17,10 @@
 # codes; it asks you to type the email back (needs a terminal, so no -T) unless given --yes.
 # Add -f docker-compose.external-db.yml after the first -f when you use an external database.
 #
+# Backups (NFR-6): the scheduler takes one every night into the `backups` volume. One now, or a restore test:
+#   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate node dist/src/commands/backup.js
+#   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate node dist/src/commands/restore-test.js
+#
 # See docs/DEPLOYMENT.md. The development docker-compose.yml is separate and untouched.
 
 x-logging: &logging
@@ -49,6 +53,9 @@ x-app-env: &app-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   SMTP_FROM: ${SMTP_FROM:-}
   STORAGE_ROOT: /data/attachments
+  # NFR-6 - the scheduler writes its daily backups here (the `backups` volume) and keeps them this long.
+  BACKUP_DIR: /backups
+  BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
 
 x-app: &app
   image: issue-tracker:${IMAGE_TAG:-latest}
@@ -89,6 +96,9 @@ services:
       <<: *app-env
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_NAME: ${ADMIN_NAME:-}
+    # The backups volume, so the operator commands backup.js and restore-test.js can run from here.
+    volumes:
+      - ${BACKUP_HOST_DIR:-backups}:/backups
     command:
       - sh
       - -c
@@ -124,9 +134,11 @@ services:
         condition: service_completed_successfully
     environment: *app-env
     command: ["node", "dist/src/commands/scheduler.js"]
-    # Needs the attachments disk: the retention job deletes expired files.
+    # Needs the attachments disk (the retention job deletes expired files; the backup job archives it)
+    # and the backups volume (BACKUP_HOST_DIR, an absolute host path, replaces the named volume).
     volumes:
       - attachments:/data/attachments
+      - ${BACKUP_HOST_DIR:-backups}:/backups
     # There is no HTTP port to probe in this process.
     healthcheck:
       disable: true
@@ -157,5 +169,6 @@ services:
 volumes:
   db-data:
   attachments:
+  backups:
   caddy-data:
   caddy-config:

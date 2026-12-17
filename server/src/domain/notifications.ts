@@ -219,3 +219,36 @@ export async function notifyAccount(
   });
   return recipients.length;
 }
+
+/* ------------------------------------------------------------------------- */
+/* Backup events (NFR-6)                                                        */
+/* ------------------------------------------------------------------------- */
+
+export type BackupNotificationType = 'backup.failed';
+
+/** Listed to administrators only, like the account events. */
+export const BACKUP_NOTIFICATION_TYPES: readonly BackupNotificationType[] = ['backup.failed'];
+
+/** What failed: the nightly backup, the quarterly restore test, or no good backup for too long. */
+export type BackupFailureKind = 'backup' | 'restore_test' | 'overdue';
+
+/**
+ * Tells every active administrator that a backup or restore test failed, or that the last
+ * good backup is too old. `summary` must already be free of secrets (domain/backup.ts
+ * errorSummary). Returns how many were notified.
+ */
+export async function notifyBackupFailure(
+  failure: { kind: BackupFailureKind; summary: string },
+  client: Tx = prisma,
+): Promise<number> {
+  const admins = await client.user.findMany({
+    where: { role: 'admin', status: 'active', deletedAt: null },
+    select: { id: true },
+  });
+  if (admins.length === 0) return 0;
+  const data = { failureKind: failure.kind, summary: failure.summary };
+  await client.notification.createMany({
+    data: admins.map((a) => ({ type: 'backup.failed', notifiableId: a.id, data })),
+  });
+  return admins.length;
+}

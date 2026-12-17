@@ -566,6 +566,27 @@ model AccountRecoveryLog {
   @@map("account_recovery_log")
 }
 
+/// NFR-6 - one row per finished backup or restore test (domain/backup.ts). Holds no secret:
+/// the error summary is scrubbed of the database password and cut short before it is stored.
+/// Deliberately without foreign keys; a run that crashed before finishing leaves no row, which
+/// is how the "last successful backup is too old" warning notices it.
+model BackupRun {
+  id           BigInt   @id @default(autoincrement())
+  /// 'backup' or 'restore_test'
+  kind         String
+  startedAt    DateTime @map("started_at")
+  finishedAt   DateTime @map("finished_at")
+  ok           Boolean
+  /// Database dump plus attachments archive, in bytes (a restore test: the dump it restored).
+  sizeBytes    BigInt?  @map("size_bytes")
+  /// The database dump's file name (no directory).
+  fileName     String?  @map("file_name")
+  errorSummary String?  @map("error_summary")
+
+  @@index([kind, finishedAt])
+  @@map("backup_runs")
+}
+
 /// FR-12.12 - an admin's edits to a module language. A row here overrides the
 /// entry of the same code in docs/translations/module-strings-draft.json, and
 /// a code the file does not know is a language an admin added.

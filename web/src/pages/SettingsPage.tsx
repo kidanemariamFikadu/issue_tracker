@@ -19,6 +19,7 @@ import { Page, PageHeader, focusRing, table } from '../components/design';
 import { AppIntegrationPanel } from '../components/AppIntegrationPanel';
 import { BrandingPanel } from '../components/BrandingPanel';
 import { LanguagesPanel } from '../components/LanguagesPanel';
+import { BackupPanel } from '../components/BackupPanel';
 import { IncidentTypesPanel } from '../components/incidents/IncidentTypesPanel';
 import type {
   AdminUser,
@@ -46,6 +47,7 @@ export function SettingsPage() {
       {current.key === 'incident-types' && <IncidentTypesPanel />}
       {current.key === 'languages' && <LanguagesPanel />}
       {current.key === 'branding' && <BrandingPanel />}
+      {current.key === 'backups' && <BackupPanel />}
     </Page>
   );
 }

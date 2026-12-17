@@ -19,6 +19,7 @@ import {
   integrationsRouter,
 } from './modules/admin/integrations.js';
 import { languagesRouter } from './modules/admin/languages.js';
+import { backupRouter } from './modules/admin/backup-runs.js';
 import { brandingRouter } from './modules/admin/branding.js';
 import { catalogRouter } from './modules/catalog/routes.js';
 import { embedRouter } from './modules/embed/routes.js';
@@ -82,6 +83,7 @@ export function createApp() {
   guarded.use('/admin', adminRouter);
   guarded.use('/admin', integrationsRouter); // FR-12.1 app registration
   guarded.use('/admin', languagesRouter); // FR-12.12 module translations
+  guarded.use('/admin', backupRouter); // NFR-6 backup status
   guarded.use(brandingRouter); // product name and logo (signed-in users read, admins change)
   guarded.use('/external-reporters', externalReportersRouter); // FR-4.2
   guarded.use('/', catalogRouter);

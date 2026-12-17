@@ -9,6 +9,11 @@ import type { AnyNotification } from '../lib/types';
 import { describeIncident, incidentSummary, isIncidentNotification } from '../lib/incidents';
 import {
   ACCOUNT_NOTIFICATION_LABEL,
+  BACKUP_NOTIFICATION_LABEL,
+  BACKUP_NOTIFICATION_PATH,
+  backupSummary,
+  describeBackup,
+  isBackupNotification,
   ACCOUNT_NOTIFICATION_PATH,
   accountSummary,
   describeAccount,
@@ -147,14 +152,18 @@ export const notificationPath = (notification: AnyNotification) =>
     ? `/incidents/${notification.data.incidentId}`
     : isAccountNotification(notification)
       ? ACCOUNT_NOTIFICATION_PATH
-      : `/issues/${notification.data.issueId}`;
+      : isBackupNotification(notification)
+        ? BACKUP_NOTIFICATION_PATH
+        : `/issues/${notification.data.issueId}`;
 
 export const notificationNumber = (notification: AnyNotification) =>
   isIncidentNotification(notification)
     ? notification.data.incidentNumber
     : isAccountNotification(notification)
       ? ACCOUNT_NOTIFICATION_LABEL
-      : notification.data.issueNumber;
+      : isBackupNotification(notification)
+        ? BACKUP_NOTIFICATION_LABEL
+        : notification.data.issueNumber;
 
 /** The second line: the issue title, the incident's class and severity, or the account. */
 export const notificationSummary = (notification: AnyNotification) =>
@@ -162,12 +171,15 @@ export const notificationSummary = (notification: AnyNotification) =>
     ? incidentSummary(notification)
     : isAccountNotification(notification)
       ? accountSummary(notification)
-      : notification.data.title;
+      : isBackupNotification(notification)
+        ? backupSummary(notification)
+        : notification.data.title;
 
 /** One sentence per event type from FR-5.1, FR-13.14 for incidents, and account events. */
 export function describe(notification: AnyNotification): string {
   if (isIncidentNotification(notification)) return describeIncident(notification);
   if (isAccountNotification(notification)) return describeAccount(notification);
+  if (isBackupNotification(notification)) return describeBackup(notification);
   const who = notification.data.actorName;
   switch (notification.type) {
     case 'issue.created':

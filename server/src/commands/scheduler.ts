@@ -6,6 +6,7 @@ import { deliverIncidentEmails, incidentDeadlines, incidentRetention } from './i
 import { createMailer } from '../lib/mailer.js';
 import { deliverDueWebhooks } from '../domain/webhooks.js';
 import { holidayWarnings, resetHolidayCache } from '../domain/holidays.js';
+import { checkBackupFreshness, restoreTestIfDue, runBackup } from './backup-jobs.js';
 import { ensureDatabase } from '../lib/ensure-database.js';
 
 /**
@@ -69,6 +70,16 @@ cron.schedule('30 2 * * *', () => void run('attachment-retention', () => purgeEx
 cron.schedule('30 3 * * *', () => void run('prune-sessions', () => pruneExpiredSessions()));
 
 /**
+ * NFR-6 - the daily backup (database dump + attachments), 01:30 in TZ. A failure is logged, recorded
+ * in backup_runs and sent to the administrators; the freshness check at 09:00 catches a night that
+ * never ran at all (no good backup for 36 hours). The restore test is checked daily at 05:00 and
+ * runs every 90 days (a week after a failed one).
+ */
+cron.schedule('30 1 * * *', () => void run('backup', () => runBackup()));
+cron.schedule('0 9 * * *', () => void run('backup-freshness', () => checkBackupFreshness()));
+cron.schedule('0 5 * * *', () => void run('restore-test', () => restoreTestIfDue()));
+
+/**
  * FR-7.3 - the movable public holidays are maintained by hand, so the scheduler
  * checks daily at 04:00 and warns while the coming year is missing or still
  * unverified. Without this the triage SLA would quietly drift.
@@ -89,7 +100,7 @@ checkHolidayConfig();
 
 console.log(
   'Scheduler started. Jobs: webhooks, incident-email, incident-deadlines, incident-retention, ' +
-    'auto-close, attachment-retention, prune-sessions, holiday-config.',
+    'auto-close, attachment-retention, prune-sessions, backup, backup-freshness, restore-test, holiday-config.',
 );
 
 const shutdown = async () => {

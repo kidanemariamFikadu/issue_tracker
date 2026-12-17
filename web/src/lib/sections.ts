@@ -64,7 +64,8 @@ export type SettingsSection =
   | 'manuals'
   | 'incident-types'
   | 'languages'
-  | 'branding';
+  | 'branding'
+  | 'backups';
 export const SETTINGS_SECTIONS: SectionDef<SettingsSection>[] = [
   { key: 'users', label: 'Users', description: 'Invite people, set roles and deactivate accounts.' },
   {
@@ -85,4 +86,9 @@ export const SETTINGS_SECTIONS: SectionDef<SettingsSection>[] = [
     description: 'Review and publish module translations for the embedded reporting module.',
   },
   { key: 'branding', label: 'Branding', description: 'Product name, logo and brand colours.' },
+  {
+    key: 'backups',
+    label: 'Backups',
+    description: 'When the last backup and restore test ran, and whether a backup is overdue.',
+  },
 ];

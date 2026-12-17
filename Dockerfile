@@ -9,6 +9,13 @@
 # is the price of fewer surprises. Node 22 is the current LTS line.
 
 ARG NODE_IMAGE=node:22-bookworm-slim
+# Major version of the PostgreSQL client tools (pg_dump, pg_restore) in the runtime image, used by
+# the backup job (NFR-6). It is the major version of the bundled database (postgres:16-alpine): a client
+# must be at least as new as the server it dumps, and a custom-format dump can only be read by a
+# pg_restore of the same or a newer major version. Debian bookworm ships only 15, so the tools come
+# from the PostgreSQL project's apt repository. For an external server on a newer major version, build
+# with --build-arg PG_CLIENT_MAJOR=17 (and so on).
+ARG PG_CLIENT_MAJOR=16
 
 # ---- build: compile the server and the web app --------------------------------
 FROM ${NODE_IMAGE} AS build
@@ -34,9 +41,19 @@ RUN npm --workspace web run build
 
 # ---- runtime ------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS runtime
+ARG PG_CLIENT_MAJOR
+# tar and gzip are in the base image. The PostgreSQL client adds roughly 40-60 MB (pg_dump, pg_restore,
+# psql and libpq); curl and gnupg are only needed to add the repository and are removed again.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssl ca-certificates tini \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends openssl ca-certificates tini curl gnupg \
+ && install -d /usr/share/postgresql-common/pgdg \
+ && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg \
+ && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends "postgresql-client-${PG_CLIENT_MAJOR}" \
+ && apt-get purge -y --auto-remove curl gnupg \
+ && rm -rf /var/lib/apt/lists/* \
+ && pg_dump --version
 WORKDIR /app
 ENV NODE_ENV=production CHECKPOINT_DISABLE=1 PRISMA_HIDE_UPDATE_MESSAGE=1
 
@@ -62,11 +79,13 @@ COPY --from=build /app/web/dist web/dist
 
 # The private attachments disk (NFR-3). Created and owned here so that a named
 # volume mounted on it inherits the non-root owner on first use.
-RUN mkdir -p /data/attachments && chown -R node:node /data /app/server/config
+# /backups is where the scheduler writes the daily backups (NFR-6), a named volume in the compose file.
+RUN mkdir -p /data/attachments /backups && chown -R node:node /data /backups /app/server/config
 ENV PORT=4000 \
     WEB_DIST=/app/web/dist \
-    STORAGE_ROOT=/data/attachments
-VOLUME ["/data/attachments"]
+    STORAGE_ROOT=/data/attachments \
+    BACKUP_DIR=/backups
+VOLUME ["/data/attachments", "/backups"]
 
 # The working directory matters: server/config/holidays.json is read relative to it.
 WORKDIR /app/server

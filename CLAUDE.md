@@ -5,8 +5,11 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.13.docx` is the specification (v1.1 to v1.12 are kept as previous
-versions). v1.13 records the operator `recover-account` command (FR-10.4; no HTTP route, never add one;
+`docs/PRD-v1.14.docx` is the specification (v1.1 to v1.13 are kept as previous
+versions). v1.14 records the scheduled backup and quarterly restore test (NFR-6; `domain/backup.ts`,
+`commands/backup-jobs.ts`, `backup_runs`, `backup.failed`; the database password reaches pg tools only
+as PGPASSWORD; the restore test never touches the live database). The Docker image build with the
+PostgreSQL client was not run. v1.13 records the operator `recover-account` command (FR-10.4; no HTTP route, never add one;
 removes every second factor, ends sessions, retires the password, issues a one-time link that does not
 sign in; append-only `account_recovery_log`; `notifyAccount('account.recovered')`).
 v1.12 records four built incident rules: a participant counts only while active and able

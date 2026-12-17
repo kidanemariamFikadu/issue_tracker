@@ -1,5 +1,11 @@
 #!/bin/sh
 # EXAMPLE backup script for the production stack (NFR-6: daily, kept 30 days).
+#
+# NOTE: the scheduler now takes a nightly backup by itself (pg_dump custom format + attachments, into the
+# `backups` volume, with a record, administrator notices and a quarterly restore test; docs/DEPLOYMENT.md,
+# section 9). This script is kept as an OPTIONAL extra copy from the host (plain SQL, readable by any
+# PostgreSQL version). It uses different file names (db-*.sql.gz), so the two never touch each other's files.
+#
 # Adapt the paths, then test a restore (docs/DEPLOYMENT.md, "Backups and restore").
 #
 # Works with the bundled database (pg_dump inside the db container) and with an

@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.13.docx`](docs/PRD-v1.13.docx) (v1.1 to v1.12 are kept beside it). The
+[`docs/PRD-v1.14.docx`](docs/PRD-v1.14.docx) (v1.1 to v1.13 are kept beside it). The
 incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through
@@ -134,6 +134,7 @@ be unit-tested without a database:
 | `incident-mail.ts` | FR-13.19 — the only text an incident email may carry |
 | `incident-number.ts` | FR-13.4 — the atomic `INC-00000` counter |
 | `account-recovery.ts` | NFR-2 — the emergency `recover-account` operator command: who may be recovered, confirmation, what is cleared |
+| `backup.ts` | NFR-6 — backup file names, retention selection, how stale is too stale, when a restore test is due, the throwaway database's safe name and the sanity checks |
 
 ## Scripts
 
@@ -168,6 +169,8 @@ And per workspace:
 | `npm --workspace server run verify:jobs` | Exercise the scheduled jobs against a dev database |
 | `npm --workspace server run create-admin -- --email x@y --name "Name"` | Create the first administrator (one-time setup link; refuses if one is active) |
 | `npm --workspace server run recover-account -- --email x@y` | **Emergency**: reset the sign-in of someone who lost every second factor and their recovery codes (see Account security) |
+| `npm --workspace server run backup` | Take one backup now into `BACKUP_DIR` (needs `pg_dump`, `pg_restore` and `tar` on the PATH; in Docker: `dc run --rm migrate node dist/src/commands/backup.js`) |
+| `npm --workspace server run restore-test` | Restore the newest backup into a throwaway `<db>_restore_check` database, check it, drop it (needs CREATEDB) |
 
 ## Scheduled work
 
@@ -184,6 +187,9 @@ API never skips a night:
 | Delete attachments on issues closed 2+ years (file by file, so a file added later is removed too; a file is marked removed only once the disk delete worked, and a failure is counted and retried the next night) | 02:30 daily | NFR-7 |
 | Prune expired sessions and invite links | 03:30 daily | housekeeping |
 | Check the holiday file and warn if a year is unverified | 04:00 daily and at start | FR-7.3 |
+| Back up the database (`pg_dump` custom format) and the attachments (tar.gz) into `BACKUP_DIR`, then delete our own files older than `BACKUP_KEEP_DAYS` (30). A failure is logged, recorded in `backup_runs` and sent to the administrators | 01:30 daily | NFR-6 |
+| Check that the last successful backup is under 36 hours old; if not, tell the administrators | 09:00 daily | NFR-6 |
+| Restore the newest dump into a throwaway database `<db>_restore_check`, check it and drop it; every 90 days (a week after a failed test) | checked 05:00 daily | NFR-6 |
 
 In production, run it under the same supervisor as the API (systemd, pm2, or a
 second container).
@@ -649,8 +655,9 @@ Tracked against the PRD rather than pretending it is all finished.
 - **Incidents (3.13)** are built but have not been checked in a browser, and no
   message has been sent through a real mail server.
 - **GAP-22 — smaller shortfalls** found by auditing the system against the PRD:
-  what is still open is automated backups and restore tests (NFR-6), which remain
-  instructions only. The rest of that list is built on this branch. The full list is
+  automated backups and the quarterly restore test (NFR-6) are now built (scheduler, `backup_runs`,
+  Settings > Backups, docs/DEPLOYMENT.md section 9); what is still open there is copying the files off the
+  server, which is the operator's job, and trying it all inside the real Docker image. The rest of that list is built on this branch. The full list is
   in PRD v1.9, chapter 6.
 
 - **GAP-17 — module languages: the code is done, the review is not.** The

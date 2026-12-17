@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   accountSummary,
+  backupSummary,
   describeAccount,
+  describeBackup,
   isAccountNotification,
+  isBackupNotification,
   isIssueNotification,
 } from './notification-kinds';
-import type { AccountNotification, AnyNotification } from './types';
+import type { AccountNotification, AnyNotification, BackupNotification } from './types';
 
 const base = { id: 'n1', readAt: null, createdAt: '2026-12-17T10:00:00Z' };
 
@@ -18,6 +21,12 @@ const account: AccountNotification = {
     accountEmail: 'ada@example.org',
     actorName: 'the server operator (recover-account command)',
   },
+};
+
+const backup: BackupNotification = {
+  ...base,
+  type: 'backup.failed',
+  data: { failureKind: 'backup', summary: 'pg_dump failed (exit 1): connection refused' },
 };
 
 const issue = {
@@ -40,6 +49,18 @@ describe('notification kinds', () => {
     expect(isIssueNotification(issue)).toBe(true);
     expect(isIssueNotification(incident)).toBe(false);
     expect(isAccountNotification(incident)).toBe(false);
+    expect(isBackupNotification(backup)).toBe(true);
+    expect(isIssueNotification(backup)).toBe(false);
+    expect(isAccountNotification(backup)).toBe(false);
+    expect(isBackupNotification(account)).toBe(false);
+    expect(isBackupNotification(issue)).toBe(false);
+  });
+
+  it('describes each kind of backup failure and shows the recorded reason', () => {
+    expect(describeBackup(backup)).toMatch(/nightly backup failed/);
+    expect(describeBackup({ ...backup, data: { ...backup.data, failureKind: 'restore_test' } })).toMatch(/restore test failed/);
+    expect(describeBackup({ ...backup, data: { ...backup.data, failureKind: 'overdue' } })).toMatch(/36 hours/);
+    expect(backupSummary(backup)).toContain('connection refused');
   });
 
   it('describes a recovered account with who did it and what happens next', () => {

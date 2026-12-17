@@ -11,3 +11,7 @@ coverage/
 
 # Production secrets and the Docker deployment env file
 .env.production
+
+# Backups written by `npm run backup` outside Docker
+/server/backups/
+/backups/
