@@ -24,12 +24,16 @@ export function EditIncident({ incident, onClose }: { incident: IncidentDetail; 
   const [applicationIds, setApplicationIds] = useState(incident.applications.map((a) => a.id));
   const [details, setDetails] = useState(() => detailForm(incident.details));
   const classChanged = cls !== incident.class;
+  // The server says which classes end the 72-hour external duty; those need a written reason.
+  const needsDutyReason = classChanged && incident.dutyRemovedByClass.includes(cls);
+  const [dutyReason, setDutyReason] = useState('');
 
   const save = useIncidentMutation(
     incident.id,
     () =>
       api.patch<IncidentDetail>(`/incidents/${incident.id}`, {
         ...(classChanged ? { class: cls } : {}),
+        ...(needsDutyReason ? { dutyRemovalReason: dutyReason.trim() } : {}),
         ...(Number(typeId) !== incident.type.id ? { typeId: Number(typeId) } : {}),
         title,
         description,
@@ -99,6 +103,21 @@ export function EditIncident({ incident, onClose }: { incident: IncidentDetail; 
         <Alert tone="warning">
           Changing the class changes who can see this incident. The change is recorded.
         </Alert>
+      )}
+      {needsDutyReason && (
+        <Field
+          label="Why does this incident no longer need to be reported outside the organization?"
+          error={errors.dutyRemovalReason}
+        >
+          <textarea
+            className={inputClass}
+            rows={3}
+            value={dutyReason}
+            maxLength={2000}
+            onChange={(e) => setDutyReason(e.target.value)}
+            required
+          />
+        </Field>
       )}
       <Field label="Title" error={errors.title} required>
         <input className={inputClass} value={title} minLength={3} maxLength={255} onChange={(e) => setTitle(e.target.value)} required />

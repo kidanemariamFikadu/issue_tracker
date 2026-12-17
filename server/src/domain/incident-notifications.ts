@@ -18,7 +18,8 @@ export type IncidentNotificationType =
   | 'incident.action_assigned'
   | 'incident.action_overdue'
   | 'incident.external_reminder'
-  | 'incident.external_overdue';
+  | 'incident.external_overdue'
+  | 'incident.duty_removed';
 
 type Audience = {
   admins?: boolean;
@@ -42,6 +43,8 @@ export const INCIDENT_AUDIENCES: Record<IncidentNotificationType, Audience> = {
   'incident.action_overdue': { target: true, admins: true },
   'incident.external_reminder': { admins: true, lead: true },
   'incident.external_overdue': { admins: true, lead: true },
+  // Decision of 17 Dec 2026 - a class change that removed the 72-hour duty.
+  'incident.duty_removed': { admins: true },
 };
 
 export async function notifyIncident(

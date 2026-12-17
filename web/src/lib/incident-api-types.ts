@@ -189,6 +189,8 @@ export type IncidentDetail = Omit<IncidentListItem, 'rights' | 'external'> & {
   details: IncidentDetailFields;
   resolutionSummary: string | null;
   restricted: boolean;
+  /** Classes a change to which would end the 72-hour external duty, so a written reason is needed (admin only). */
+  dutyRemovedByClass: IncidentClass[];
   ackTarget: AckTarget;
   participants: (NamedRef & { role: Role })[];
   external: ExternalSummary & { records?: ExternalRecord[] };

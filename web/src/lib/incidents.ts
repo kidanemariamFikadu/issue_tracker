@@ -580,6 +580,8 @@ export function describeIncident(n: IncidentNotification): string {
       return 'has an overdue follow-up action.';
     case 'incident.external_reminder':
       return `must soon be reported outside the organization.${stillToTell(n)}`;
+    case 'incident.duty_removed':
+      return 'no longer needs to be reported outside the organization, because its class was changed.';
     case 'incident.external_overdue':
       return `is past its deadline for reporting outside the organization.${stillToTell(n)}`;
     default:

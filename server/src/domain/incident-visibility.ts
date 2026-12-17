@@ -8,7 +8,7 @@ import { ASSIGNABLE_ROLES } from './permissions.js';
  * exist: answer 404, never 403.
  */
 
-type Viewer = { id: string; role: Role };
+type Viewer = { id: string; role: Role; /** False for a deactivated account: it sees nothing. */ active?: boolean };
 
 /**
  * FR-13.7 - only an active admin or developer can lead. Being named lead counts
@@ -26,6 +26,19 @@ export function canLead(role: Role): boolean {
 /** True when `viewer` is the incident's lead and may act as one. */
 export function actsAsLead(viewer: Viewer, leadId: string | null): boolean {
   return leadId !== null && leadId === viewer.id && canLead(viewer.role);
+}
+
+/**
+ * Decision of 17 Dec 2026 - being named a participant counts only while the
+ * person is active and their CURRENT role can take part (the roles that can
+ * lead, the only ones an admin may name). A participant demoted to reporter, or
+ * deactivated, keeps their name on the record as history but neither sees the
+ * incident (a restricted one answers 404) nor responds to it. Participation
+ * never overrides role. Every path that grants access through participants uses
+ * this function or the matching clause in incidentVisibilityFilter.
+ */
+export function actsAsParticipant(viewer: Viewer, participantIds: string[]): boolean {
+  return viewer.active !== false && canLead(viewer.role) && participantIds.includes(viewer.id);
 }
 
 /** Security and field/safety incidents are restricted. */
@@ -47,10 +60,11 @@ export function canSeeIncidentShape(
   incident: IncidentAccessShape,
   viewerApplicationIds: number[],
 ): boolean {
+  if (viewer.active === false) return false;
   if (viewer.role === 'admin') return true;
   if (incident.reporterId === viewer.id) return true;
   if (actsAsLead(viewer, incident.leadId)) return true;
-  if (incident.participantIds.includes(viewer.id)) return true;
+  if (actsAsParticipant(viewer, incident.participantIds)) return true;
   if (isRestricted(incident.class)) return false;
   if (viewer.role === 'dev') return true;
   return incident.applicationIds.some((id) => viewerApplicationIds.includes(id));
@@ -64,7 +78,8 @@ export async function incidentVisibilityFilter(viewer: Viewer): Promise<Prisma.I
     { reporterId: viewer.id },
     // FR-13.7 - lead-based visibility only while the viewer can lead.
     ...(canLead(viewer.role) ? [{ leadId: viewer.id }] : []),
-    { participants: { some: { userId: viewer.id } } },
+    // Decision of 17 Dec 2026 - participation counts only while the viewer's role can take part.
+    ...(canLead(viewer.role) ? [{ participants: { some: { userId: viewer.id } } }] : []),
   ];
 
   if (viewer.role === 'dev') {
@@ -113,7 +128,7 @@ export function incidentRights(
   return {
     admin,
     manage: admin || lead,
-    respond: admin || lead || incident.participantIds.includes(viewer.id),
+    respond: admin || lead || actsAsParticipant(viewer, incident.participantIds),
     seePeople: admin || lead,
   };
 }

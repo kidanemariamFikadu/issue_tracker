@@ -1,6 +1,6 @@
 import type { IncidentClass, IncidentSeverity, IncidentStatus, Role } from '@prisma/client';
 import { INCIDENT_STATUS_LABELS, isSevere } from './incident-rules.js';
-import { actsAsLead } from './incident-visibility.js';
+import { actsAsLead, canLead } from './incident-visibility.js';
 
 /**
  * FR-13.6 - the incident lifecycle, and the only place that decides whether a
@@ -90,4 +90,25 @@ export function availableIncidentTransitions(
   return INCIDENT_TRANSITIONS.filter((t) => t.from === incident.status)
     .map((t) => t.to)
     .filter((to) => canIncidentTransition({ to, actor, incident }).ok);
+}
+
+/**
+ * FR-13.7, decision of 17 Dec 2026 - who becomes lead by acknowledging. Only a
+ * service incident with no lead hands the lead to its acknowledger, and only if
+ * that person can lead (an admin or a developer, checked by role). A security or
+ * field/safety incident never takes its lead from an acknowledgement: only an
+ * admin assigns one (PATCH /incidents/:id/lead).
+ */
+export function acknowledgerBecomesLead(params: {
+  to: IncidentStatus;
+  actor: IncidentActor;
+  incident: Pick<IncidentState, 'class' | 'leadId'>;
+}): boolean {
+  const { to, actor, incident } = params;
+  return (
+    to === 'acknowledged' &&
+    incident.class === 'service' &&
+    incident.leadId === null &&
+    canLead(actor.role)
+  );
 }

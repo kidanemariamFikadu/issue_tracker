@@ -5,8 +5,12 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.11.docx` is the specification (v1.1 to v1.10 are kept as previous
-versions). v1.11 answers Q25 (rejected and never-closed security/field records are removed 7 years
+`docs/PRD-v1.12.docx` is the specification (v1.1 to v1.11 are kept as previous
+versions). v1.12 records four built incident rules: a participant counts only while active and able
+to lead (`actsAsParticipant`); open follow-up actions pass to the admin on a lead handover;
+acknowledging a lead-less service incident makes the acknowledger lead (`acknowledgerBecomesLead`);
+a class change that removes the 72-hour duty needs a written reason (`classChangeRemovesDuty`).
+v1.11 answers Q25 (rejected and never-closed security/field records are removed 7 years
 after closing, rejection, or reporting once quiet 6 months) and Q26 (triage is overdue only once a
 whole working day has passed after the filing day, via `pastWorkingDayDeadline`); both are built.
 v1.10 records what was built after v1.9: passkeys, Docker deployment with a bundled or

@@ -424,12 +424,12 @@ const usingTracker: Guide = {
       ],
     ),
     bullets(
-      'Whoever acknowledges an incident that has no lead becomes its lead. The lead is always an active developer or administrator.',
-      'Administrators assign the lead and add or remove participants. A developer can use Take lead on a service incident that has none.',
-      'If a lead’s account is made inactive, or they become a reporter, the incidents they lead that are not closed or rejected pass to the administrator who made the change, and the timeline says so. Closed and rejected incidents keep their name as lead, but not the lead’s access: they no longer see the people involved, and a restricted incident disappears for them unless they are also a participant.',
+      'Whoever acknowledges a service incident that has no lead becomes its lead, if they are a developer or administrator. Acknowledging a security or field and safety incident does not set a lead: only an administrator assigns one. The lead is always an active developer or administrator.',
+      'Administrators assign the lead and add or remove participants. Participants must be active developers or administrators, and they count only while that is true: someone who becomes a reporter or is made inactive stays named on the record, but no longer sees a restricted incident or gets any notice about it. A developer can use Take lead on a service incident that has none.',
+      'If a lead’s account is made inactive, or they become a reporter, the incidents they lead that are not closed or rejected pass to the administrator who made the change, together with the open follow-up actions the person owned on them, and the timeline says so. A rejected incident takes no follow-up actions, so its actions stay as they were. Closed and rejected incidents keep their name as lead, but not the lead’s access: they no longer see the people involved, and a restricted incident disappears for them unless they are also a participant.',
       'Timeline: status, severity and lead changes are recorded automatically. Add notes with the time the thing happened. A note is for responders only unless you tick Share with the reporter. Entries cannot be edited or deleted; correct one by adding another.',
       'Linked issues: add one by its number. On a service incident, Create issue from incident opens a prefilled issue and links it once filed. Check the copied text first, because people who can see the issue may not see the incident.',
-      'The lead or an administrator can edit the details. Only an administrator can change the class, which changes who can see it.',
+      'The lead or an administrator can edit the details. Only an administrator can change the class, which changes who can see it. If the change ends the 72-hour external reporting duty (for example a SEV1 or SEV2 security incident becoming a service incident), the form asks for a written reason; it goes on the timeline and the other administrators are told.',
     ),
     table(
       'Time to acknowledge, counted from when the incident was reported',

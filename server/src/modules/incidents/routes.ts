@@ -13,6 +13,7 @@ import { nextIncidentNumber } from '../../domain/incident-number.js';
 import { notifyIncident, queueIncidentEmail } from '../../domain/incident-notifications.js';
 import {
   INCIDENT_TRANSITIONS,
+  acknowledgerBecomesLead,
   canIncidentTransition,
 } from '../../domain/incident-lifecycle.js';
 import {
@@ -26,6 +27,7 @@ import {
   CLASS_LABELS,
   EXTERNAL_AUDIENCE_LABELS,
   EXTERNAL_AUDIENCES,
+  classChangeRemovesDuty,
   externalReportDueAt,
   externalState,
   isLateNotice,
@@ -155,12 +157,13 @@ incidentsRouter.get(
           orderBy: { name: 'asc' },
         }),
         prisma.user.findMany({
-          where: { status: 'active', deletedAt: null },
+          where: { status: 'active', deletedAt: null, role: { in: ASSIGNABLE_ROLES } },
           select: { id: true, name: true, role: true },
           orderBy: { name: 'asc' },
         }),
       ]);
       out.leadCandidates = leads;
+      // Decision of 17 Dec 2026 - the same roles can lead and take part.
       out.participantCandidates = everyone;
     }
 
@@ -481,6 +484,12 @@ incidentsRouter.patch(
     const cls = body.class ?? incident.class;
     const typeChange = body.typeId !== undefined && body.typeId !== incident.typeId;
     if (classChange && !typeChange) throw fieldError('typeId', 'Choose a type in the new class.');
+    // FR-13.20, decision of 17 Dec 2026 - ending the 72-hour duty by changing class needs a written reason.
+    const removesDuty = classChange && classChangeRemovesDuty(incident, cls);
+    const dutyReason = body.dutyRemovalReason?.trim() || null;
+    if (removesDuty && !dutyReason) {
+      throw fieldError('dutyRemovalReason', 'Say why this incident no longer needs to be reported outside the organization.');
+    }
     if (typeChange) await assertType(body.typeId!, cls);
 
     const details =
@@ -554,10 +563,27 @@ incidentsRouter.patch(
       if ('externalReportDueAt' in due) {
         await addEvent(tx, incident.id, user.id, 'external_duty', externalDutyText(due.externalReportDueAt ?? null));
       }
+      if (removesDuty) {
+        await addEvent(
+          tx,
+          incident.id,
+          user.id,
+          'reason',
+          `External reporting duty removed by the class change. Reason: ${dutyReason}`,
+        );
+      }
       if (changed.length) {
         await addEvent(tx, incident.id, user.id, 'edited', `Edited: ${changed.join(', ')}.`);
       }
     });
+
+    if (removesDuty) {
+      await notifyIncident('incident.duty_removed', {
+        incidentId: incident.id,
+        actorId: user.id,
+        actorName: user.name,
+      });
+    }
 
     res.json(await detailOrNotFound(user, incident.id));
   }),
@@ -602,8 +628,13 @@ incidentsRouter.patch(
       where: { id: incident.id },
       select: { containedAt: true, resolvedAt: true },
     });
-    // FR-13.7 - whoever acknowledges an incident with no lead becomes its lead.
-    const takesLead = to === 'acknowledged' && incident.leadId === null;
+    // FR-13.7 - decided in incident-lifecycle.ts: a service incident with no lead
+    // takes its acknowledger as lead, if they can lead; the others never do.
+    const takesLead = acknowledgerBecomesLead({
+      to,
+      actor: { role: user.role, userId: user.id },
+      incident: { class: incident.class, leadId: incident.leadId },
+    });
     const data: Prisma.IncidentUpdateManyMutationInput & { leadId?: string } = { status: to };
     if (to === 'acknowledged' && !incident.acknowledgedAt) data.acknowledgedAt = now;
     if (takesLead) data.leadId = user.id;
@@ -774,10 +805,11 @@ incidentsRouter.post(
     if (!can(user.role, 'incident.manage')) throw forbidden('Only an administrator can add participants.');
     const { userId } = participantSchema.parse(req.body);
     const person = await prisma.user.findFirst({
-      where: { id: userId, status: 'active', deletedAt: null },
+      where: { id: userId, status: 'active', deletedAt: null, role: { in: ASSIGNABLE_ROLES } },
       select: { id: true, name: true },
     });
-    if (!person) throw fieldError('userId', 'Choose an active person.');
+    // Decision of 17 Dec 2026 - participation counts only for a role that can take part.
+    if (!person) throw fieldError('userId', 'Choose an active developer or administrator.');
 
     if (!incident.participantIds.includes(userId)) {
       await prisma.$transaction(async (tx) => {

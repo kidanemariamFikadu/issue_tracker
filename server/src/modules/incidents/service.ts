@@ -15,6 +15,7 @@ import {
   ACK_TARGETS,
   ackState,
   CLASS_LABELS,
+  classChangeRemovesDuty,
   EXTERNAL_AUDIENCE_LABELS,
   EXTERNAL_AUDIENCES,
   externalSettledAt,
@@ -513,6 +514,17 @@ async function shapeDetail(row: DetailRow, user: AuthUser, now = new Date()) {
     details: row.details,
     resolutionSummary: row.resolutionSummary,
     restricted: isRestrictedClass,
+    // Decision of 17 Dec 2026 - the classes a change to which would end the 72-hour
+    // external duty and so needs a written reason (domain/incident-rules.ts decides).
+    // Admin only: only an admin changes the class.
+    dutyRemovedByClass: rights.admin
+      ? (Object.keys(CLASS_LABELS) as IncidentClass[]).filter((c) =>
+          classChangeRemovesDuty(
+            { ...row, notices: row.externalNotices },
+            c,
+          ),
+        )
+      : [],
     ackTarget: ACK_TARGETS[row.severity],
     participants: row.participants.map((p) => p.user),
     // FR-13.20 - to whom, the reference and the reason are for administrators.

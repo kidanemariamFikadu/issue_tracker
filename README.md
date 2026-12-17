@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.11.docx`](docs/PRD-v1.11.docx) (v1.1 to v1.10 are kept beside it). The
+[`docs/PRD-v1.12.docx`](docs/PRD-v1.12.docx) (v1.1 to v1.11 are kept beside it). The
 incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through
@@ -700,7 +700,29 @@ When a lead is deactivated or demoted to reporter, the incidents they lead that 
 closed or rejected pass to the admin making the change (timeline entry, access log and
 notice, as a lead change). Being named lead only counts while the person is an active
 admin or developer, so the old lead of a closed record keeps their name on it but not
-the people involved or a restricted record's visibility.
+the people involved or a restricted record's visibility. The open follow-up actions that
+person owns on those incidents pass to the same admin, with a timeline entry (the action's
+text is never copied); a rejected incident takes none.
+
+Participation never overrides role (decision of 17 Dec 2026): a named participant counts
+only while they are active and an admin or developer. A participant demoted to reporter or
+deactivated keeps their name on the record as history, but a restricted incident answers
+404 for them, they are not told about it, and they get no response rights. Only active
+admins and developers can be named. `domain/incident-visibility.ts` (`actsAsParticipant`,
+`incidentVisibilityFilter`) is the one definition.
+
+Acknowledging (Reported to Acknowledged) a **service** incident with no lead makes the
+acknowledger its lead, if they are an admin or developer, and the timeline records it like
+any lead change. Acknowledging a security or field/safety incident sets no lead: only an
+admin assigns one (`acknowledgerBecomesLead` in `domain/incident-lifecycle.ts`).
+
+Changing the class so that the 72-hour external reporting duty is removed (for example a
+SEV1 or SEV2 security incident moved to service) needs a written reason
+(`dutyRemovalReason` on `PATCH /incidents/:id`, 422 without it). The reason and the
+removal go on the timeline and every admin except the actor is notified. No reason is asked
+when no duty is removed, including when all three audiences are already settled
+(`classChangeRemovesDuty` in `domain/incident-rules.ts`). The incident detail carries
+`dutyRemovedByClass` (admins only) so the edit form asks only when needed.
 
 SEV1 and SEV2 incidents send email, and security ones must be reported outside the
 organization within 72 hours of being noticed. Both need the scheduler running, and

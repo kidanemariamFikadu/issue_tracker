@@ -281,7 +281,9 @@ describe('shaping (FR-13.9, FR-13.12, FR-13.16)', () => {
       people: [{ role: 'Farmer', name: 'Abebe Kebede', contact: '+251900000000' }],
     });
     await w.as.admin.patch(`/api/incidents/${inc.id}/status`).send({ status: 'acknowledged' }).expect(200);
-    await w.as.admin.post(`/api/incidents/${inc.id}/participants`).send({ userId: w.users.attached.id }).expect(200);
+    // 17 Dec 2026 - acknowledging a field/safety incident sets no lead; an admin assigns one.
+    await w.as.admin.patch(`/api/incidents/${inc.id}/lead`).send({ leadId: w.users.admin.id }).expect(200);
+    await w.as.admin.post(`/api/incidents/${inc.id}/participants`).send({ userId: w.users.dev.id }).expect(200);
     await w.as.admin.post(`/api/incidents/${inc.id}/timeline`).send({ text: 'Internal only', shared: false }).expect(201);
     await w.as.admin.post(`/api/incidents/${inc.id}/timeline`).send({ text: 'For the reporter', shared: true }).expect(201);
     await w.as.admin
@@ -300,7 +302,7 @@ describe('shaping (FR-13.9, FR-13.12, FR-13.16)', () => {
     expect(asReporter.lead).toEqual({ id: w.users.admin.id, name: w.users.admin.name });
     expect(JSON.stringify(asReporter)).not.toContain('@example.test');
 
-    const asParticipant = (await w.as.attached.get(`/api/incidents/${inc.id}`).expect(200)).body;
+    const asParticipant = (await w.as.dev.get(`/api/incidents/${inc.id}`).expect(200)).body;
     expect(asParticipant.timeline.map((e: { text: string }) => e.text)).toContain('Internal only');
     expect(asParticipant.review).toMatchObject({ whatHappened: 'a' });
     expect(asParticipant).not.toHaveProperty('people');
@@ -321,15 +323,15 @@ describe('shaping (FR-13.9, FR-13.12, FR-13.16)', () => {
     const w = await world();
     const inc = await created(w, 'field_safety');
     await w.as.reporter.post(`/api/incidents/${inc.id}/timeline`).send({ text: 'x' }).expect(403);
-    await w.as.admin.post(`/api/incidents/${inc.id}/participants`).send({ userId: w.users.attached.id }).expect(200);
-    await w.as.attached.post(`/api/incidents/${inc.id}/people`).send({ role: 'Agent', name: 'X' }).expect(403);
-    await w.as.attached
+    await w.as.admin.post(`/api/incidents/${inc.id}/participants`).send({ userId: w.users.dev.id }).expect(200);
+    await w.as.dev.post(`/api/incidents/${inc.id}/people`).send({ role: 'Agent', name: 'X' }).expect(403);
+    await w.as.dev
       .put(`/api/incidents/${inc.id}/review`)
       .send({ whatHappened: 'a', impact: 'b', rootCause: 'c', wentWell: 'd', wentBadly: 'e' })
       .expect(403);
     const future = new Date(Date.now() + 2 * HOUR).toISOString();
-    await w.as.attached.post(`/api/incidents/${inc.id}/timeline`).send({ text: 'x', happenedAt: future }).expect(422);
-    await w.as.attached.post(`/api/incidents/${inc.id}/timeline`).send({ text: 'Seen it' }).expect(201);
+    await w.as.dev.post(`/api/incidents/${inc.id}/timeline`).send({ text: 'x', happenedAt: future }).expect(422);
+    await w.as.dev.post(`/api/incidents/${inc.id}/timeline`).send({ text: 'Seen it' }).expect(201);
   });
 });
 

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   availableIncidentTransitions,
+  acknowledgerBecomesLead,
   canIncidentTransition,
   type IncidentState,
 } from './incident-lifecycle.js';
 import {
   ackState,
   activityCutoff,
+  actionPassesOnHandover,
   canMarkNoneAffected,
+  classChangeRemovesDuty,
   EXTERNAL_AUDIENCES,
   externalReportDueAt,
   externalSettledAt,
@@ -23,7 +26,7 @@ import {
   isActionOverdue,
   takesFollowUps,
 } from './incident-rules.js';
-import { canLead, canSeeIncidentShape, incidentRights, offeredRights } from './incident-visibility.js';
+import { actsAsParticipant, canLead, canSeeIncidentShape, incidentRights, offeredRights } from './incident-visibility.js';
 import { formatIncidentNumber } from './incident-number.js';
 
 const admin = { role: 'admin' as const, userId: 'a' };
@@ -106,9 +109,8 @@ describe('incident visibility (FR-13.8)', () => {
   });
 
   it('shows it to the reporter, lead, participants and admins', () => {
-    for (const id of ['r', 'p']) {
-      expect(canSeeIncidentShape({ id, role: 'user' }, shape, [])).toBe(true);
-    }
+    expect(canSeeIncidentShape({ id: 'r', role: 'user' }, shape, [])).toBe(true);
+    expect(canSeeIncidentShape({ id: 'p', role: 'dev' }, shape, [])).toBe(true);
     expect(canSeeIncidentShape({ id: 'l', role: 'dev' }, shape, [])).toBe(true);
     expect(canSeeIncidentShape({ id: 'x', role: 'admin' }, shape, [])).toBe(true);
   });
@@ -144,8 +146,23 @@ describe('incident visibility (FR-13.8)', () => {
       respond: false,
       seePeople: false,
     });
-    // A participant keeps participant rights whatever their role: an admin named them.
-    expect(incidentRights({ id: 'p', role: 'user' }, incident).respond).toBe(true);
+    // Decision of 17 Dec 2026 - participation never overrides role: a demoted participant responds to nothing.
+    expect(incidentRights({ id: 'p', role: 'user' }, incident).respond).toBe(false);
+    expect(incidentRights({ id: 'p', role: 'dev' }, incident).respond).toBe(true);
+  });
+
+  it('counts a participant only while their current role and state let them take part (17 Dec 2026)', () => {
+    // Demoted to reporter: a restricted incident no longer exists for them, and nor does the service one
+    // unless their application is affected.
+    expect(canSeeIncidentShape({ id: 'p', role: 'user' }, shape, [])).toBe(false);
+    expect(canSeeIncidentShape({ id: 'p', role: 'user' }, { ...shape, class: 'service' }, [])).toBe(false);
+    expect(canSeeIncidentShape({ id: 'p', role: 'user' }, { ...shape, class: 'service' }, [1])).toBe(true);
+    // Deactivated: nothing at all, even an admin.
+    expect(canSeeIncidentShape({ id: 'p', role: 'dev', active: false }, shape, [])).toBe(false);
+    expect(canSeeIncidentShape({ id: 'x', role: 'admin', active: false }, shape, [])).toBe(false);
+    expect(actsAsParticipant({ id: 'p', role: 'dev' }, ['p'])).toBe(true);
+    expect(actsAsParticipant({ id: 'p', role: 'user' }, ['p'])).toBe(false);
+    expect(actsAsParticipant({ id: 'p', role: 'dev' }, [])).toBe(false);
   });
 
   it('offers no write right on a deleted incident (FR-13.17)', () => {
@@ -325,5 +342,58 @@ describe('acknowledgement targets around days off (FR-13.18)', () => {
 
   it('misses on the Sunday after a Saturday deadline', () => {
     expect(state('sev3', '2026-11-20', '2026-11-22')).toBe('missed');
+  });
+});
+
+describe('who becomes lead by acknowledging (17 Dec 2026)', () => {
+  const asDev = { role: 'dev' as const, userId: 'd' };
+  const asUser = { role: 'user' as const, userId: 'u' };
+  it('hands the lead of a service incident with none to an acknowledger who can lead', () => {
+    const incident = { class: 'service' as const, leadId: null };
+    expect(acknowledgerBecomesLead({ to: 'acknowledged', actor: asDev, incident })).toBe(true);
+    expect(acknowledgerBecomesLead({ to: 'acknowledged', actor: admin, incident })).toBe(true);
+    expect(acknowledgerBecomesLead({ to: 'acknowledged', actor: asUser, incident })).toBe(false);
+  });
+  it('never sets a lead on a security or field/safety acknowledgement, or when there is one, or on another move', () => {
+    for (const cls of ['security', 'field_safety'] as const) {
+      expect(acknowledgerBecomesLead({ to: 'acknowledged', actor: admin, incident: { class: cls, leadId: null } })).toBe(false);
+    }
+    expect(acknowledgerBecomesLead({ to: 'acknowledged', actor: admin, incident: { class: 'service', leadId: 'l' } })).toBe(false);
+    expect(acknowledgerBecomesLead({ to: 'investigating', actor: admin, incident: { class: 'service', leadId: null } })).toBe(false);
+  });
+});
+
+describe('a class change that removes the external duty (17 Dec 2026)', () => {
+  const detectedAt = new Date('2026-03-02T08:00:00Z');
+  const duty = {
+    class: 'security' as const,
+    severity: 'sev1' as const,
+    status: 'investigating' as const,
+    detectedAt,
+    externalReportDueAt: new Date('2026-03-05T08:00:00Z'),
+    notices: [] as { audience: ExternalAudience }[],
+  };
+  it('removes the duty when it exists and the new class has none', () => {
+    expect(classChangeRemovesDuty(duty, 'service')).toBe(true);
+    expect(classChangeRemovesDuty(duty, 'field_safety')).toBe(true);
+    expect(classChangeRemovesDuty({ ...duty, severity: 'sev2' }, 'service')).toBe(true);
+  });
+  it('does not when there was no duty, the class is unchanged, or every audience is settled', () => {
+    expect(classChangeRemovesDuty({ ...duty, severity: 'sev3', externalReportDueAt: null }, 'service')).toBe(false);
+    expect(classChangeRemovesDuty({ ...duty, class: 'service', externalReportDueAt: null }, 'security')).toBe(false);
+    expect(classChangeRemovesDuty(duty, 'security')).toBe(false);
+    const settled = EXTERNAL_AUDIENCES.map((audience) => ({ audience }));
+    expect(classChangeRemovesDuty({ ...duty, notices: settled }, 'service')).toBe(false);
+    // Partly settled is still removed.
+    expect(classChangeRemovesDuty({ ...duty, notices: settled.slice(0, 1) }, 'service')).toBe(true);
+  });
+});
+
+describe('actions that pass on a lead handover (17 Dec 2026)', () => {
+  it('passes open actions on a record that takes follow-ups, not done, dropped or rejected ones', () => {
+    expect(actionPassesOnHandover({ state: 'open' }, 'investigating')).toBe(true);
+    expect(actionPassesOnHandover({ state: 'done' }, 'investigating')).toBe(false);
+    expect(actionPassesOnHandover({ state: 'dropped' }, 'investigating')).toBe(false);
+    expect(actionPassesOnHandover({ state: 'open' }, 'rejected')).toBe(false);
   });
 });

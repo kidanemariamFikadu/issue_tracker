@@ -236,3 +236,37 @@ export function activityCutoff(now = new Date()): Date {
   if (cutoff.getUTCDate() !== now.getUTCDate()) cutoff.setUTCDate(0);
   return cutoff;
 }
+
+/**
+ * FR-13.20, decision of 17 Dec 2026 - a class change that REMOVES the external
+ * reporting duty needs a written reason. The duty is removed when one exists
+ * now (a stored due date), the new class would not carry one, and the change
+ * does not keep the due date (every audience already settled, keepsDueDate).
+ * A change that leaves the duty alone, or that applies none in the first place,
+ * needs no reason. The web reads the same rule through `dutyRemovedByClass`
+ * on the incident detail.
+ */
+export function classChangeRemovesDuty(
+  incident: {
+    class: IncidentClass;
+    severity: IncidentSeverity;
+    status: IncidentStatus;
+    detectedAt: Date;
+    externalReportDueAt: Date | null;
+    notices: Pick<ExternalNotice, 'audience'>[];
+  },
+  nextClass: IncidentClass,
+): boolean {
+  if (nextClass === incident.class || incident.externalReportDueAt === null) return false;
+  const next = externalReportDueAt({ ...incident, class: nextClass });
+  return next === null && !keepsDueDate(incident.notices);
+}
+
+/**
+ * FR-13.7, FR-13.13, decision of 17 Dec 2026 - the follow-up actions that pass
+ * to the administrator when their owner can no longer lead: those still open on
+ * a record that takes follow-up work. Done and dropped actions stay as history.
+ */
+export function actionPassesOnHandover(action: { state: string }, incidentStatus: IncidentStatus): boolean {
+  return takesFollowUps(incidentStatus) && action.state === 'open';
+}

@@ -164,6 +164,8 @@ export const updateIncidentSchema = z
     region: optionalText(120),
     applicationIds: applicationIds.optional(),
     details: z.preprocess(fromJson, z.unknown()).optional(),
+    /** Required, by the route, when a class change removes the 72-hour external duty. */
+    dutyRemovalReason: optionalText(2000),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'Nothing to change.',

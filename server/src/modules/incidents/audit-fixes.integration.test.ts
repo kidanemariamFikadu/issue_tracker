@@ -117,13 +117,9 @@ describe('FR-13.7 - a lead who is deactivated or demoted', () => {
     const list = await w.as.dev.get('/api/incidents').expect(200);
     expect(list.body.data.map((i: { id: string }) => i.id)).not.toContain(closed.id);
 
-    // Named a participant by an admin, they see it again, but not the people involved.
-    await w.as.admin.post(`/api/incidents/${closed.id}/participants`).send({ userId: w.users.dev.id }).expect(200);
-    const asParticipant = await w.as.dev.get(`/api/incidents/${closed.id}`).expect(200);
-    expect(asParticipant.body.people).toBeUndefined();
-    expect(asParticipant.body.rights).toMatchObject({ manage: false, seePeople: false });
-    expect(asParticipant.body.lead.id).toBe(w.users.dev.id); // the name stays on the record
-    expect(asParticipant.body.availableTransitions).toEqual([]);
+    // 17 Dec 2026 - a reporter-role user cannot be named a participant: participation never overrides role.
+    await w.as.admin.post(`/api/incidents/${closed.id}/participants`).send({ userId: w.users.dev.id }).expect(422);
+    await w.as.dev.get(`/api/incidents/${closed.id}`).expect(404);
   });
 
   it('changes nothing when a developer is promoted to admin', async () => {
@@ -137,12 +133,12 @@ describe('FR-13.7 - a lead who is deactivated or demoted', () => {
 describe('FR-13.8 / NFR-10 - stored incident notices follow visibility', () => {
   it('drops notices for a removed participant, a reclassified or a deleted incident; counts agree', async () => {
     const w = await world();
-    const participant = await makeUser({ role: 'user' });
+    const participant = await makeUser({ role: 'dev' });
     const agent = await signIn(participant);
 
     const security = await report(w, 'security');
-    const service = await report(w, 'service');
-    for (const inc of [security, service]) {
+    const security2 = await report(w, 'security');
+    for (const inc of [security, security2]) {
       await w.as.admin.post(`/api/incidents/${inc.id}/participants`).send({ userId: participant.id }).expect(200);
     }
 
@@ -150,22 +146,26 @@ describe('FR-13.8 / NFR-10 - stored incident notices follow visibility', () => {
     expect(list.body.meta.total).toBe(2);
     expect(list.body.unreadCount).toBe(2);
 
-    // Removed from the restricted one: its notice goes.
+    // Removed from one restricted incident: its notice goes.
     await w.as.admin.delete(`/api/incidents/${security.id}/participants/${participant.id}`).expect(200);
     list = await agent.get('/api/notifications').expect(200);
     expect(list.body.meta.total).toBe(1);
     expect(list.body.unreadCount).toBe(1);
-    expect(list.body.data[0].data.incidentId).toBe(service.id);
+    expect(list.body.data[0].data.incidentId).toBe(security2.id);
 
-    // Removed from the service one too; not attached to its application, so it goes as well.
-    await w.as.admin.delete(`/api/incidents/${service.id}/participants/${participant.id}`).expect(200);
+    // And from the other.
+    await w.as.admin.delete(`/api/incidents/${security2.id}/participants/${participant.id}`).expect(200);
     let summary = await agent.get('/api/notifications/summary').expect(200);
     expect(summary.body).toEqual({ unreadCount: 0, recent: [] });
+
+    // (A developer sees every service incident by role, so that one is reported only now.)
+    const service = await report(w, 'service');
 
     // The reporter of a deleted incident no longer sees its notices; nor does an admin.
     const reporterBefore = (await w.as.reporter.get('/api/notifications').expect(200)).body.meta.total as number;
     expect(reporterBefore).toBeGreaterThan(0);
     await w.as.admin.delete(`/api/incidents/${security.id}`).send({ reason: 'Entered twice' }).expect(200);
+    await w.as.admin.delete(`/api/incidents/${security2.id}`).send({ reason: 'Entered twice' }).expect(200);
     await w.as.admin.delete(`/api/incidents/${service.id}`).send({ reason: 'Entered twice' }).expect(200);
     summary = await w.as.reporter.get('/api/notifications/summary').expect(200);
     expect(summary.body).toEqual({ unreadCount: 0, recent: [] });
