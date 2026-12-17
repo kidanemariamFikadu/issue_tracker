@@ -254,7 +254,7 @@ GRANT ALL ON SCHEMA public TO issuetracker;
 That is everything `prisma migrate deploy` needs: it creates its `_prisma_migrations` table, tables, indexes,
 enum types and foreign keys in schema `public`, as the owner of the database. It does **not** need a
 shadow database (that is only for `migrate dev`), `CREATEDB`, `CREATEROLE` or superuser rights. The SQL
-above was run on PostgreSQL 16 and all migrations were applied as that role (section 14). No migration and no
+above was run on PostgreSQL 16 and all migrations were applied as that role (section 15). No migration and no
 query of the application uses an extension (`CREATE EXTENSION` does not appear anywhere), so a managed
 service needs no extension enabled. On a managed service where your administrator account is not a
 superuser, `CREATE DATABASE ... OWNER issuetracker` may need `GRANT issuetracker TO <your admin role>;`
@@ -281,7 +281,7 @@ DATABASE_URL=postgresql://issuetracker:PASSWORD@db.example.org:5432/issuetracker
 
 Percent-encode special characters in the password (`@` is `%40`, `/` is `%2F`, `:` is `%3A`, `$` is `%24`,
 `#` is `%23`), or choose letters and digits only. What this version of Prisma (6.3.1) does with TLS
-options was tested against a server with a self-signed certificate (section 14):
+options was tested against a server with a self-signed certificate (section 15):
 
 | URL parameter | Effect |
 |---|---|
@@ -508,7 +508,61 @@ docker stats             # resource use
 
 Logs rotate automatically (5 files of 10 MB per container). Incident text is deliberately not logged.
 
-## 12. Common problems
+## 12. Locked-out administrator
+
+**First, the normal ways back in.** Someone who lost their phone or passkey signs in with one of their recovery
+codes, then sets up a new factor under *My profile and security*. Someone who only forgot their password gets a
+reset link from another administrator (*Settings > Users > Reset password*); the link does not skip two-factor.
+
+**When nothing else works** — an administrator (or developer) has lost every second factor **and** their recovery
+codes, and no other administrator can help — the operator of the server can reset that account's sign-in with the
+`recover-account` command. There is no web page or API for it on purpose: being able to run it already means having
+the server and its database credentials.
+
+```bash
+dc run --rm migrate node dist/src/commands/recover-account.js --email person@example.org
+```
+
+(With an external database the `dc` alias already includes the second compose file, 3.7. Outside Docker, from the
+repository: `npm --workspace server run recover-account -- --email person@example.org`.)
+
+What it does, all in one transaction:
+
+1. Prints the database it is connected to as `host:port/database` (never the URL or a password) and the account's
+   name and role, and asks you to **type the account's email address** to confirm. Anything else, or no terminal
+   (`run -T`, a script, a pipe) without `--yes`, refuses and changes nothing. Add `--yes` only in a script you have
+   checked.
+2. Refuses an unknown, deleted or inactive account (exit status 1). To recover an inactive one, an administrator must
+   make it active first; if there is no administrator left at all, see "Every administrator is locked out" below.
+3. Removes **every** second factor: the authenticator app (confirmed and any half-finished one), all passkeys, any
+   pending passkey challenge and the recovery codes.
+4. Signs the account out everywhere (every session revoked) and revokes its API tokens.
+5. **Retires the old password.** It stops working at once, so somebody who knows it cannot sign in and enrol their own
+   factor before the owner does.
+6. Prints a **one-time reset link**, valid for 72 hours (the same kind of link as an invite; only its hash is stored).
+   An earlier unused link for the account stops working.
+7. Writes a row to the `account_recovery_log` table (who, when, on which host, what was removed; no secret, no link).
+   The table is append-only: the database refuses to change or delete a row.
+8. Tells every **other** active administrator in the app ("account recovered by the server operator"). If there is
+   none, it says so and carries on.
+
+Hand the link to the person through a trusted channel, after confirming who is asking (in person, or a call you
+placed). Following the link only sets a new password: **it does not sign them in**. They then sign in with the new
+password, and an administrator or developer is sent straight to two-factor setup; every other page and API call is
+refused until a new authenticator app or passkey is enrolled, which also issues new recovery codes. Exit codes:
+0 done, 1 refused, 2 bad arguments. Anyone who can read the command's output can use the link until it is used or
+expires, so do not paste it into a ticket, and `dc run --rm` leaves no container log behind.
+
+**Why another route cannot lock out the last administrator.** The application refuses to remove the last second factor of
+an administrator or developer (they can replace a factor, not drop to none), refuses to let an administrator demote or
+deactivate themselves, and refuses to demote or deactivate the last active administrator. So the only ways to end up
+here are lost devices plus lost recovery codes, which this command is for.
+
+**Every administrator is locked out or gone.** If an administrator account still exists and is active, recover it as
+above. If none is active, `create-admin` (3.5) creates a new one, because it only refuses while an active administrator
+exists.
+
+## 13. Common problems
 
 | Symptom | Cause and fix |
 |---|---|
@@ -527,10 +581,12 @@ Logs rotate automatically (5 files of 10 MB per container). Incident text is del
 | `port is already allocated` | Another program uses 4000, 80 or 443. Set `APP_PORT` or stop the other program. |
 | Caddy cannot get a certificate | DNS does not point at this host, or 80/443 are blocked. See `dc logs caddy`. |
 | Setup link says "no longer valid" | Used or older than 72 hours. Reissue it (3.5). |
+| An administrator lost their phone, passkeys **and** recovery codes | Recover the account with the operator command (section 12). |
+| `recover-account` says "No terminal to confirm on" | It was run without a terminal (`run -T`, a script) and without `--yes`. Run it in a terminal, or add `--yes` once you are sure. |
 | The migrate container failed | `dc logs migrate`. The app and scheduler wait for it and will not start until it succeeds. |
 | Uploads fail with a permission error | The attachments volume must belong to uid 1000 (`node`). The image does this for a new volume; for a restored or bind-mounted directory run `chown -R 1000:1000` on it. |
 
-## 13. Security checklist
+## 14. Security checklist
 
 - Firewall: only 80/443 (or your proxy's ports) and SSH are reachable from outside. Never publish 5432. With an external database, its port accepts this host's address only (firewall **and** `pg_hba.conf`), over TLS (`sslmode=require` at least, `sslaccept=strict` with a CA ideally), for a role that is not a superuser.
 - Keep `.env.production` readable by the administrator only; keep it out of git and chat. Store a copy
@@ -544,8 +600,10 @@ Logs rotate automatically (5 files of 10 MB per container). Incident text is del
 - The app trusts forwarded headers from exactly `TRUST_PROXY_HOPS` proxies. Do not publish the app port to
   the internet next to a proxy.
 - Every administrator and developer must have two-factor enabled (enforced); keep recovery codes safe.
+- Run `recover-account` (section 12) only after confirming who is asking, and treat its output as sensitive until
+  the link has been used. Review `account_recovery_log` from time to time: every recovery is recorded there.
 
-## 14. What has been tested
+## 15. What has been tested
 
 **Bundled database.** Tested with Docker on a development machine, with a throwaway project: image build; migrations on an
 empty database; the first administrator created from `ADMIN_EMAIL` with the link printed once, and nothing
@@ -579,6 +637,12 @@ text; `sslmode=verify-ca` and `verify-full` also connected to a server with a se
 host name (they do not verify); `sslaccept=strict` without a CA failed with a certificate error; `sslaccept=strict` with
 `sslcert=<CA file>` connected, and failed on a host name that is not in the certificate. The CA file mounted through
 `DB_CA_FILE` worked for `migrate`, `app` and `scheduler`.
+
+**`recover-account`** (section 12): its rules and its database work are covered by the unit and integration suites
+(factors, sessions and tokens cleared, the link single-use and expiring, the link not signing in, two-factor enrolment
+forced, the audit row and the administrators' notification, refusals), and the compiled command was run outside Docker
+(`node dist/src/commands/recover-account.js`: help, bad arguments, an unknown account, and the refusal without a
+terminal). It has **not** been run inside the container (`dc run --rm migrate ...`).
 
 **Not tested:** a real browser; real certificate issuance (needs public DNS); a real phone (authenticator
 app, passkeys); SMTP delivery; the nginx example; a managed database service of any provider (only a PostgreSQL

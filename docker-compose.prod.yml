@@ -10,6 +10,13 @@
 # upgrades keeps its `db` container; with a profile, an old .env.production would
 # silently stop starting it.
 #
+# Operator commands run from the same image (see docs/DEPLOYMENT.md 3.5 and 12):
+#   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate node dist/src/commands/create-admin.js --email you@example.org --name "Your Name"
+#   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate node dist/src/commands/recover-account.js --email person@example.org
+# recover-account is the EMERGENCY reset for someone who lost every second factor and their recovery
+# codes; it asks you to type the email back (needs a terminal, so no -T) unless given --yes.
+# Add -f docker-compose.external-db.yml after the first -f when you use an external database.
+#
 # See docs/DEPLOYMENT.md. The development docker-compose.yml is separate and untouched.
 
 x-logging: &logging

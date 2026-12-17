@@ -5,8 +5,11 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.12.docx` is the specification (v1.1 to v1.11 are kept as previous
-versions). v1.12 records four built incident rules: a participant counts only while active and able
+`docs/PRD-v1.13.docx` is the specification (v1.1 to v1.12 are kept as previous
+versions). v1.13 records the operator `recover-account` command (FR-10.4; no HTTP route, never add one;
+removes every second factor, ends sessions, retires the password, issues a one-time link that does not
+sign in; append-only `account_recovery_log`; `notifyAccount('account.recovered')`).
+v1.12 records four built incident rules: a participant counts only while active and able
 to lead (`actsAsParticipant`); open follow-up actions pass to the admin on a lead handover;
 acknowledging a lead-less service incident makes the acknowledger lead (`acknowledgerBecomesLead`);
 a class change that removes the 72-hour duty needs a written reason (`classChangeRemovesDuty`).

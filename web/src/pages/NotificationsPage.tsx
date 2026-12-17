@@ -6,8 +6,13 @@ import clsx from 'clsx';
 import { api, query } from '../lib/api';
 import { Button, EmptyState, Spinner } from '../components/ui';
 import { C, Page, PageHeader, Panel, Pill, focusRing } from '../components/design';
-import { describe, notificationNumber, notificationPath } from '../layout/NotificationBell';
-import { incidentSummary, isIncidentNotification } from '../lib/incidents';
+import {
+  describe,
+  notificationNumber,
+  notificationPath,
+  notificationSummary,
+} from '../layout/NotificationBell';
+import { isIssueNotification } from '../lib/notification-kinds';
 import type { AnyNotification, Paginated } from '../lib/types';
 
 /** FR-5.2 - the dedicated page listing the full notification history. */
@@ -106,17 +111,15 @@ export function NotificationsPage() {
                       {describe(notification)}
                     </p>
                     <p className="mt-0.5 text-sm text-slate-600">
-                      {isIncidentNotification(notification)
-                        ? incidentSummary(notification)
-                        : notification.data.title}
+                      {notificationSummary(notification)}
                     </p>
-                    {!isIncidentNotification(notification) && notification.data.excerpt && (
+                    {isIssueNotification(notification) && notification.data.excerpt && (
                       <p className="mt-1 border-l-2 border-[#E3E8EB] pl-2 text-xs italic text-slate-500">
                         {notification.data.excerpt}
                       </p>
                     )}
                     <p className="mt-1 text-xs text-slate-400">
-                      {!isIncidentNotification(notification) &&
+                      {isIssueNotification(notification) &&
                         `${notification.data.application} · `}
                       <time
                         dateTime={notification.createdAt}

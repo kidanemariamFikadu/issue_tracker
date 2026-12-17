@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.12.docx`](docs/PRD-v1.12.docx) (v1.1 to v1.11 are kept beside it). The
+[`docs/PRD-v1.13.docx`](docs/PRD-v1.13.docx) (v1.1 to v1.12 are kept beside it). The
 incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through
@@ -133,6 +133,7 @@ be unit-tested without a database:
 | `incident-notifications.ts` | FR-13.14, FR-13.19 — in-app and email fan-out for incidents |
 | `incident-mail.ts` | FR-13.19 — the only text an incident email may carry |
 | `incident-number.ts` | FR-13.4 — the atomic `INC-00000` counter |
+| `account-recovery.ts` | NFR-2 — the emergency `recover-account` operator command: who may be recovered, confirmation, what is cleared |
 
 ## Scripts
 
@@ -165,6 +166,8 @@ And per workspace:
 | `npm run db:reset` | Drop, re-migrate and re-seed |
 | `npm --workspace server run schedule` | The scheduler (see below) |
 | `npm --workspace server run verify:jobs` | Exercise the scheduled jobs against a dev database |
+| `npm --workspace server run create-admin -- --email x@y --name "Name"` | Create the first administrator (one-time setup link; refuses if one is active) |
+| `npm --workspace server run recover-account -- --email x@y` | **Emergency**: reset the sign-in of someone who lost every second factor and their recovery codes (see Account security) |
 
 ## Scheduled work
 
@@ -913,6 +916,19 @@ no route to internal services to close it.
 - **A reset link never signs you in.** For an existing user it sets the new password and sends
   them to sign in, authenticator code included; only a brand-new account (no password yet) is
   signed in, so it can enrol. A reset also revokes sessions and API tokens.
+- **Lost every factor and the recovery codes?** There is no web route for that on purpose. Whoever
+  runs the server uses the emergency `recover-account` command
+  (`npm --workspace server run recover-account -- --email x@y`, or in Docker
+  `dc run --rm migrate node dist/src/commands/recover-account.js --email x@y`; see
+  docs/DEPLOYMENT.md section 12). It asks for the email to be typed back (or `--yes`), refuses an
+  unknown or inactive account, removes every second factor (authenticator app, pending secret,
+  replay guard, passkeys, pending passkey challenges, recovery codes), revokes every session and
+  API token, retires the old password, and prints a one-time reset link (72 h, only its hash
+  stored). The link does not sign in: the person sets a password, signs in, and `requireTwoFactor`
+  forces enrolment of a new factor. Each run writes a row to the append-only
+  `account_recovery_log` table and tells the other active admins in-app (`account.recovered`,
+  listed only to `user.manage` holders). Rules: `domain/account-recovery.ts`; database work:
+  `modules/admin/account-recovery.ts`.
 - **Sensitive changes need the password.** Starting two-factor setup, adding or removing a
   passkey, removing the authenticator app, changing the email, changing the password and creating
   an API token all re-check the current password (and a second factor where two-factor is on: a

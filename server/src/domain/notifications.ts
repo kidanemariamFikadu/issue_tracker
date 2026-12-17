@@ -13,6 +13,14 @@ import { usersWhoCanViewIssue } from './visibility.js';
  *  Issue reopened   -> assignee, creator, followers, all admins             (never: whoever reopened)
  *
  * In every row, only active users who can see the issue (domain/visibility.ts).
+ *
+ * Account events (notifyAccount, at the end) are not about an issue:
+ *
+ *  Account recovered -> all active admins          (never: the recovered account itself)
+ *    (the `recover-account` operator command; there is no signed-in actor)
+ *
+ * Only someone allowed to manage users can see an account, so these are listed
+ * only to viewers holding `user.manage` (modules/notifications/visible.ts).
  */
 export type NotificationType =
   | 'issue.created'
@@ -163,4 +171,51 @@ export async function notify(
   });
 
   return active.length;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Account events                                                              */
+/* ------------------------------------------------------------------------- */
+
+export type AccountNotificationType = 'account.recovered';
+
+/** Notification types about an account rather than an issue; listed to user managers only. */
+export const ACCOUNT_NOTIFICATION_TYPES: readonly AccountNotificationType[] = ['account.recovered'];
+
+export type AccountNotifyContext = {
+  /** The account the event is about. */
+  account: { id: string; name: string; email: string };
+  /** Null when nobody with a tracker account did it (the operator command). */
+  actorId: string | null;
+  actorName: string;
+};
+
+/**
+ * Tells the active administrators about an account event (today the only audience
+ * of the only account event). The account itself and the actor are never told.
+ * Returns how many were notified: 0 when there is nobody else, which is not an error.
+ */
+export async function notifyAccount(
+  type: AccountNotificationType,
+  ctx: AccountNotifyContext,
+  client: Tx = prisma,
+): Promise<number> {
+  const admins = await client.user.findMany({
+    where: { role: 'admin', status: 'active', deletedAt: null, id: { not: ctx.account.id } },
+    select: { id: true },
+  });
+  const recipients = admins.map((a) => a.id).filter((id) => id !== ctx.actorId);
+  if (recipients.length === 0) return 0;
+
+  const data = {
+    accountId: ctx.account.id,
+    accountName: ctx.account.name,
+    accountEmail: ctx.account.email,
+    actorId: ctx.actorId,
+    actorName: ctx.actorName,
+  };
+  await client.notification.createMany({
+    data: recipients.map((notifiableId) => ({ type, notifiableId, data })),
+  });
+  return recipients.length;
 }

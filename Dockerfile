@@ -55,6 +55,8 @@ RUN cd server && ../node_modules/.bin/prisma generate --schema prisma/schema.pri
 
 # The module's draft translations are read at run time, relative to the server directory.
 COPY docs/translations/module-strings-draft.json docs/translations/module-strings-draft.json
+# Includes the operator commands, run as node dist/src/commands/<name>.js (create-admin,
+# recover-account; see docs/DEPLOYMENT.md). Keep those paths in step with docker-compose.prod.yml.
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
 

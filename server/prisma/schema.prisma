@@ -539,6 +539,33 @@ model WebauthnChallenge {
   @@map("webauthn_challenges")
 }
 
+/// NFR-2 / NFR-5 - one row per emergency account recovery done with the operator
+/// command `recover-account` (domain/account-recovery.ts). There is no signed-in
+/// user to record, so the row says how it was done and on which host.
+/// Append-only: a database trigger refuses UPDATE and DELETE. Deliberately without
+/// foreign keys (like incident_access_log), so it outlives a removed account.
+/// It holds counts and names only, never a secret, token or link.
+model AccountRecoveryLog {
+  id                   BigInt   @id @default(autoincrement())
+  userId               String   @map("user_id") @db.Uuid
+  userEmail            String   @map("user_email")
+  userRole             String   @map("user_role")
+  /// How it was done; today always `operator_command`.
+  via                  String
+  /// The host name of the machine or container the command ran on.
+  performedOn          String?  @map("performed_on")
+  authenticatorRemoved Boolean  @map("authenticator_removed")
+  passkeysRemoved      Int      @map("passkeys_removed")
+  recoveryCodesCleared Boolean  @map("recovery_codes_cleared")
+  sessionsRevoked      Int      @map("sessions_revoked")
+  apiTokensRevoked     Int      @map("api_tokens_revoked")
+  adminsNotified       Int      @map("admins_notified")
+  at                   DateTime @default(now())
+
+  @@index([userId, at])
+  @@map("account_recovery_log")
+}
+
 /// FR-12.12 - an admin's edits to a module language. A row here overrides the
 /// entry of the same code in docs/translations/module-strings-draft.json, and
 /// a code the file does not know is a language an admin added.

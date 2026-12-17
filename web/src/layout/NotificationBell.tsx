@@ -7,6 +7,13 @@ import { api } from '../lib/api';
 import { C, card, focusRing } from '../components/design';
 import type { AnyNotification } from '../lib/types';
 import { describeIncident, incidentSummary, isIncidentNotification } from '../lib/incidents';
+import {
+  ACCOUNT_NOTIFICATION_LABEL,
+  ACCOUNT_NOTIFICATION_PATH,
+  accountSummary,
+  describeAccount,
+  isAccountNotification,
+} from '../lib/notification-kinds';
 
 /** FR-5.2 - the header shows an unread count and a popup of recent notifications. */
 export function NotificationBell() {
@@ -107,9 +114,7 @@ export function NotificationBell() {
                       {describe(notification)}
                     </p>
                     <p className="mt-0.5 truncate text-xs text-slate-500">
-                      {isIncidentNotification(notification)
-                        ? incidentSummary(notification)
-                        : notification.data.title}
+                      {notificationSummary(notification)}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-400">
                       {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
@@ -140,16 +145,29 @@ export function NotificationBell() {
 export const notificationPath = (notification: AnyNotification) =>
   isIncidentNotification(notification)
     ? `/incidents/${notification.data.incidentId}`
-    : `/issues/${notification.data.issueId}`;
+    : isAccountNotification(notification)
+      ? ACCOUNT_NOTIFICATION_PATH
+      : `/issues/${notification.data.issueId}`;
 
 export const notificationNumber = (notification: AnyNotification) =>
   isIncidentNotification(notification)
     ? notification.data.incidentNumber
-    : notification.data.issueNumber;
+    : isAccountNotification(notification)
+      ? ACCOUNT_NOTIFICATION_LABEL
+      : notification.data.issueNumber;
 
-/** One sentence per event type from FR-5.1, and FR-13.14 for incidents. */
+/** The second line: the issue title, the incident's class and severity, or the account. */
+export const notificationSummary = (notification: AnyNotification) =>
+  isIncidentNotification(notification)
+    ? incidentSummary(notification)
+    : isAccountNotification(notification)
+      ? accountSummary(notification)
+      : notification.data.title;
+
+/** One sentence per event type from FR-5.1, FR-13.14 for incidents, and account events. */
 export function describe(notification: AnyNotification): string {
   if (isIncidentNotification(notification)) return describeIncident(notification);
+  if (isAccountNotification(notification)) return describeAccount(notification);
   const who = notification.data.actorName;
   switch (notification.type) {
     case 'issue.created':

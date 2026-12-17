@@ -225,8 +225,25 @@ export type IncidentNotification = {
   };
 };
 
-/** What the notification endpoints return: issue events and incident events. */
-export type AnyNotification = Notification | IncidentNotification;
+/**
+ * An event about a user account rather than an issue, sent to administrators only
+ * (today: `account.recovered`, from the server's recover-account command).
+ */
+export type AccountNotification = {
+  id: string;
+  type: `account.${string}`;
+  readAt: string | null;
+  createdAt: string;
+  data: {
+    accountId: string;
+    accountName: string;
+    accountEmail: string;
+    actorName: string;
+  };
+};
+
+/** What the notification endpoints return: issue, incident and account events. */
+export type AnyNotification = Notification | IncidentNotification | AccountNotification;
 
 export type Paginated<T> = {
   data: T[];
