@@ -297,7 +297,7 @@ reportsRouter.get(
 
 /**
  * GET /api/reports/triage - FR-7.3 / G3: issues still at Not set priority or
- * unassigned more than 1 working day after creation. Sundays and Ethiopian
+ * unassigned once a whole working day has passed after the day of filing (Q26). Sundays and Ethiopian
  * public holidays do not count towards the day (Q12, Q24), so a Saturday report
  * is not overdue on Sunday, nor a report filed the day before Genna on Genna.
  */
@@ -343,18 +343,20 @@ reportsRouter.get(
       ),
       aged AS (
         SELECT i.*,
-               -- Working days elapsed, as domain/holidays.ts counts them: every
-               -- day but Sunday, minus public holidays.
+               -- Whole working days that have passed since the day of filing, as
+               -- pastWorkingDayDeadline in domain/holidays.ts counts them (Q26):
+               -- the days strictly between the filing day and today, every day
+               -- but Sunday, minus public holidays.
                (
                  SELECT COUNT(*)
                  FROM generate_series(
-                        date_trunc('day', i.created_at),
-                        date_trunc('day', now()),
+                        date_trunc('day', i.created_at) + interval '1 day',
+                        date_trunc('day', now()) - interval '1 day',
                         interval '1 day'
                       ) AS d
                  WHERE EXTRACT(ISODOW FROM d)::int <> ${NON_WORKING_ISO_WEEKDAY}::int
                    AND NOT EXISTS (SELECT 1 FROM holidays h WHERE h.day = d::date)
-               ) - 1 AS working_days_open
+               ) AS working_days_open
         FROM issue_reports i
         WHERE i.deleted_at IS NULL
           AND i.status IN ('open', 'in_progress')

@@ -482,6 +482,24 @@ describe('incident retention (FR-13.16, FR-13.17)', () => {
     ]);
   });
 
+  it('removes rejected and abandoned restricted records after 7 years too (Q25)', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const rejectedOld = await makeIncident(admin, { class: 'security', status: 'rejected', createdAt: yearsAgo(8) });
+    const rejectedYoung = await makeIncident(admin, { class: 'security', status: 'rejected', createdAt: yearsAgo(8) });
+    const abandoned = await makeIncident(admin, { class: 'field_safety', status: 'investigating', createdAt: yearsAgo(8) });
+    const active = await makeIncident(admin, { class: 'field_safety', status: 'investigating', createdAt: yearsAgo(8) });
+    const service = await makeIncident(admin, { class: 'service', status: 'rejected', createdAt: yearsAgo(8) });
+    await entry(rejectedOld.id, yearsAgo(7), admin.id, 'rejected');
+    await entry(rejectedYoung.id, yearsAgo(6), admin.id, 'rejected');
+    await entry(abandoned.id, yearsAgo(7), admin.id, 'investigating');
+    await entry(active.id, new Date(), admin.id, 'investigating');
+    await entry(service.id, yearsAgo(7), admin.id, 'rejected');
+
+    expect(await incidentRetention()).toMatchObject({ removed: 2, failed: 0 });
+    const left = await prisma.incident.findMany({ select: { id: true } });
+    expect(left.map((i) => i.id).sort()).toEqual([rejectedYoung.id, active.id, service.id].sort());
+  });
+
   it('keeps a record whose file cannot be deleted, and carries on with the others', async () => {
     const admin = await makeUser({ role: 'admin' });
     const closed = { status: 'closed' as const, closedAt: yearsAgo(7) };

@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.10.docx`](docs/PRD-v1.10.docx) (v1.1 to v1.9 are kept beside it). The
+[`docs/PRD-v1.11.docx`](docs/PRD-v1.11.docx) (v1.1 to v1.10 are kept beside it). The
 incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through
@@ -176,7 +176,7 @@ API never skips a night:
 | Send and retry outbound webhooks | every minute | FR-12.10 |
 | Send and retry incident email | every minute (a failure is retried after 15 minutes, for about 24 hours) | FR-13.19 |
 | Remind of external reporting deadlines and overdue follow-up actions | every 15 minutes | FR-13.13, FR-13.20 |
-| Remove people's details from incidents 2 years after closing or rejection (or 2 years after reporting, if neither and quiet for 6 months), and security and field records 7 years after closing | 02:45 daily | FR-13.16, FR-13.17 |
+| Remove people's details from incidents 2 years after closing or rejection (or 2 years after reporting, if neither and quiet for 6 months), and security and field records 7 years after closing, rejection, or (if neither and quiet for 6 months) reporting | 02:45 daily | FR-13.16, FR-13.17 |
 | Close issues resolved 14+ days ago | hourly | FR-2.5 |
 | Delete attachments on issues closed 2+ years (file by file, so a file added later is removed too; a file is marked removed only once the disk delete worked, and a failure is counted and retried the next night) | 02:30 daily | NFR-7 |
 | Prune expired sessions and invite links | 03:30 daily | housekeeping |
@@ -742,7 +742,7 @@ Names and contacts of people involved are removed 2 years after an incident is
 closed or rejected. For one that is neither (a reopened one included), they are
 removed 2 years after it was reported, unless a person added to its timeline in
 the last 6 months (every change a person makes does). Security and field or safety
-records go 7 years after closing; service incidents are kept indefinitely
+records go 7 years after closing or rejection, or after reporting if neither and quiet for 6 months (Q25); service incidents are kept indefinitely
 (FR-13.16, FR-13.17).
 
 After pulling this change run `npm install` (adds `nodemailer`) and

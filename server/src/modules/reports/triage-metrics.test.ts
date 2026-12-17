@@ -76,7 +76,7 @@ describe('triagedShare', () => {
     const result = triagedShare(
       [
         triaged(at('2026-11-16'), at('2026-11-16', '23:00')), // within
-        triaged(at('2026-11-16'), at('2026-11-17')), // late
+        triaged(at('2026-11-16'), at('2026-11-18')), // late: a whole working day (Tuesday) passed (Q26)
         issue({ createdAt: at('2026-11-16') }), // overdue: late
         issue({ createdAt: at('2026-11-18') }), // pending
         triaged(at('2026-11-18'), at('2026-11-18', '10:00')), // within

@@ -44,11 +44,11 @@ describe('responded within one working day (FR-7.3)', () => {
   // 2026-11-23 is a Monday.
   const monday = d('2026-11-23T09:00:00Z');
 
-  it('counts an answer on the same day as within, the next working day as late', () => {
+  it('counts an answer on the same or the next working day as within, a day later as late (Q26)', () => {
     const r = respondedInTime(
       [
         { createdAt: monday, firstResponseAt: d('2026-11-23T15:00:00Z') },
-        { createdAt: monday, firstResponseAt: d('2026-11-24T09:00:00Z') },
+        { createdAt: monday, firstResponseAt: d('2026-11-25T09:00:00Z') },
       ],
       d('2026-11-30T00:00:00Z'),
     );
@@ -66,13 +66,15 @@ describe('responded within one working day (FR-7.3)', () => {
   });
 
   it('counts Saturday as a working day, and Sunday as none (Q24)', () => {
+    // Filed on a Friday, answered on Monday: Saturday is a whole working day between.
     const saturday = respondedInTime(
-      [{ createdAt: d('2026-11-20T16:00:00Z'), firstResponseAt: d('2026-11-21T10:00:00Z') }],
+      [{ createdAt: d('2026-11-20T16:00:00Z'), firstResponseAt: d('2026-11-23T10:00:00Z') }],
       d('2026-11-30T00:00:00Z'),
     );
     expect(saturday).toMatchObject({ within: 0, late: 1 });
+    // Filed on a Saturday, answered on Monday: only Sunday lies between, and it is no working day.
     const sunday = respondedInTime(
-      [{ createdAt: d('2026-11-21T16:00:00Z'), firstResponseAt: d('2026-11-22T10:00:00Z') }],
+      [{ createdAt: d('2026-11-21T16:00:00Z'), firstResponseAt: d('2026-11-23T10:00:00Z') }],
       d('2026-11-30T00:00:00Z'),
     );
     expect(sunday).toMatchObject({ within: 1, late: 0 });

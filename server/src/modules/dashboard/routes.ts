@@ -5,7 +5,7 @@ import { prisma, notDeleted } from '../../prisma.js';
 import { handler } from '../../lib/http.js';
 import { currentUser } from '../../middleware/auth.js';
 import { can } from '../../domain/permissions.js';
-import { workingDaysBetween } from '../../domain/holidays.js';
+import { pastWorkingDayDeadline } from '../../domain/holidays.js';
 import { buildIssueWhere, issueListSelect, shapeIssue } from '../issues/service.js';
 import { countByBucket, hoursToResolve, median, topWithOther, windowFor } from './summary.js';
 
@@ -151,7 +151,7 @@ dashboardRouter.get(
         needsTriage: open.filter(needsTriage).length,
         unassigned: open.filter((i) => i.assignedTo === null).length,
         priorityNotSet: open.filter((i) => i.priority === 'not_set').length,
-        overdue: open.filter((i) => needsTriage(i) && workingDaysBetween(i.createdAt, now) >= 1)
+        overdue: open.filter((i) => needsTriage(i) && pastWorkingDayDeadline(i.createdAt, now, 1))
           .length,
         openByPriority: countBy(PRIORITIES, open.map((i) => i.priority)),
         trend: countByBucket(untriagedInWindow.map((i) => i.createdAt), window.buckets),

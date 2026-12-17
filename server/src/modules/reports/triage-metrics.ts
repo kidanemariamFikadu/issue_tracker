@@ -1,4 +1,4 @@
-import { workingDaysBetween } from '../../domain/holidays.js';
+import { pastWorkingDayDeadline } from '../../domain/holidays.js';
 
 /**
  * G3 / FR-7.3 - the share of new issues that got both a priority and an assignee
@@ -48,7 +48,8 @@ export type TriagedShare = {
 
 /**
  * "Within one working day" is the rule of the overdue list beside it: late once
- * `workingDaysBetween` from creation reaches 1.
+ * a whole working day has passed after the day of filing (Q26,
+ * `pastWorkingDayDeadline`).
  */
 export function triagedShare(issues: TriageHistory[], now: Date): TriagedShare {
   let within = 0;
@@ -56,7 +57,7 @@ export function triagedShare(issues: TriageHistory[], now: Date): TriagedShare {
   let pending = 0;
   for (const issue of issues) {
     const done = triagedAt(issue);
-    if (workingDaysBetween(issue.createdAt, done ?? now) >= 1) late += 1;
+    if (pastWorkingDayDeadline(issue.createdAt, done ?? now, 1)) late += 1;
     else if (done) within += 1;
     else pending += 1;
   }

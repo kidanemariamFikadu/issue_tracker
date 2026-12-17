@@ -352,9 +352,16 @@ function abandonedBefore(cutoff: Date, quietSince: Date) {
 export async function incidentRetention(now = new Date()): Promise<RetentionResult> {
   const result: RetentionResult = { peoplePurged: 0, removed: 0, failed: 0 };
 
-  // FR-13.17 - security and field/safety records go after 7 years. Service incidents never do.
+  // FR-13.17 (Q25) - security and field/safety records go after 7 years: counted
+  // from closing, from rejection, or, for one neither closed nor rejected, from
+  // reporting once it has been quiet 6 months. Service incidents never do.
+  const recordCutoff = retentionCutoff(RECORD_RETENTION_YEARS, now);
   const expired = {
-    ...closedBefore(retentionCutoff(RECORD_RETENTION_YEARS, now)),
+    OR: [
+      closedBefore(recordCutoff),
+      rejectedBefore(recordCutoff),
+      abandonedBefore(recordCutoff, activityCutoff(now)),
+    ],
     class: { in: ['security', 'field_safety'] },
   } satisfies Prisma.IncidentWhereInput;
 

@@ -1,4 +1,4 @@
-import { workingDaysBetween } from '../../domain/holidays.js';
+import { pastWorkingDayDeadline } from '../../domain/holidays.js';
 import type { Bucket } from '../dashboard/summary.js';
 
 /**
@@ -52,9 +52,9 @@ export function respondedInTime(
   let late = 0;
   for (const issue of issues) {
     if (issue.firstResponseAt) {
-      if (workingDaysBetween(issue.createdAt, issue.firstResponseAt) < 1) within += 1;
+      if (!pastWorkingDayDeadline(issue.createdAt, issue.firstResponseAt, 1)) within += 1;
       else late += 1;
-    } else if (workingDaysBetween(issue.createdAt, now) >= 1) {
+    } else if (pastWorkingDayDeadline(issue.createdAt, now, 1)) {
       late += 1;
     }
   }

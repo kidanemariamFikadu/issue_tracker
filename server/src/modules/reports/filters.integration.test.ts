@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { workingDaysBetween } from '../../domain/holidays.js';
+import { pastWorkingDayDeadline } from '../../domain/holidays.js';
 import { prisma } from '../../prisma.js';
 import {
   ensureCounter,
@@ -168,7 +168,13 @@ describe('the older reports take the same filters', () => {
     const res = await a.get('/api/reports/triage').expect(200);
     const stored = await prisma.issueReport.findMany({ select: { id: true, createdAt: true } });
     const expected = stored
-      .map((i) => [i.id, workingDaysBetween(i.createdAt, now)] as const)
+      .map((i) => {
+        // Whole working days passed since the day of filing (Q26): the largest
+        // number of days the issue is already past.
+        let days = 0;
+        while (pastWorkingDayDeadline(i.createdAt, now, days + 1)) days += 1;
+        return [i.id, days] as const;
+      })
       .filter(([, days]) => days >= 1);
     expect(
       Object.fromEntries(res.body.data.map((r: { id: string; workingDaysOpen: number }) => [r.id, r.workingDaysOpen])),

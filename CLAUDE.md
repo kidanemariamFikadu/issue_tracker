@@ -5,11 +5,14 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.10.docx` is the specification (v1.1 to v1.9 are kept as previous
-versions). v1.10 records what was built after v1.9: passkeys, Docker deployment with a bundled or
+`docs/PRD-v1.11.docx` is the specification (v1.1 to v1.10 are kept as previous
+versions). v1.11 answers Q25 (rejected and never-closed security/field records are removed 7 years
+after closing, rejection, or reporting once quiet 6 months) and Q26 (triage is overdue only once a
+whole working day has passed after the filing day, via `pastWorkingDayDeadline`); both are built.
+v1.10 records what was built after v1.9: passkeys, Docker deployment with a bundled or
 external PostgreSQL, the first-admin command, and the GAP-22 fixes (open: NFR-6 scheduled backups,
 demoted participant access, action-owner handover, leaderless incidents, class-change duty removal,
-Q13, Q16, Q25, Q26). v1.9 follows an audit against the system: it records the fixes’ rules, lists smaller
+Q13, Q16). v1.9 follows an audit against the system: it records the fixes’ rules, lists smaller
 shortfalls as GAP-22 and raises Q25 (retention of unclosed restricted incidents) and Q26 (when
 triage is overdue). v1.8 records the answers to Q23 and Q24 and adds rules that **are built** (GAP-20, GAP-21):
 Saturday as a working day for every response target, first-response working hours
