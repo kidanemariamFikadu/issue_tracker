@@ -1,4 +1,5 @@
 import { prisma, notDeleted, type Tx } from '../prisma.js';
+import { usersWhoCanViewIssue } from './visibility.js';
 
 /**
  * FR-5.1 - in-app notification fan-out. One place decides who hears about what,
@@ -10,6 +11,8 @@ import { prisma, notDeleted, type Tx } from '../prisma.js';
  *  Comment added    -> creator, assignee, followers, earlier commenters     (never: the author)
  *  Issue resolved   -> creator, followers                                   (never: whoever resolved)
  *  Issue reopened   -> assignee, creator, followers, all admins             (never: whoever reopened)
+ *
+ * In every row, only active users who can see the issue (domain/visibility.ts).
  */
 export type NotificationType =
   | 'issue.created'
@@ -118,10 +121,16 @@ export async function notify(
   if (recipients.size === 0) return 0;
 
   // Inactive accounts do not accumulate notifications.
-  const active = await client.user.findMany({
+  const activeUsers = await client.user.findMany({
     where: { id: { in: [...recipients] }, status: 'active', deletedAt: null },
-    select: { id: true },
+    select: { id: true, role: true },
   });
+  /**
+   * FR-2.6 / Q2 - nobody is told about an issue they cannot see: a follower or
+   * earlier commenter who has since been detached from the application, or a
+   * creator whose issue was moved. The rule is visibility.ts, not a copy of it.
+   */
+  const active = await usersWhoCanViewIssue(activeUsers, issue.id, client);
   if (active.length === 0) return 0;
 
   /**

@@ -12,6 +12,7 @@
  */
 import { ETHIOPIC_PAGE_SCRIPT } from '../../domain/ethiopic.js';
 import { escapeHtml, jsonForScript } from '../../lib/script-json.js';
+import { CONTEXT_LIMITS, PLATFORMS } from './client-context.js';
 
 export function renderModulePage(options: {
   publicKey: string;
@@ -107,6 +108,7 @@ export function renderModulePage(options: {
   .pill.in_progress { background: var(--warn-bg); color: var(--warn); }
   .pill.resolved { background: var(--good-bg); color: var(--good); }
   .pill.closed { background: var(--surface); color: var(--ink-faint); }
+  .pill.news { background: var(--accent); color: var(--accent-ink); }
   .note { padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 0.9375rem; }
   .note.bad { background: var(--bad-bg); color: var(--bad); }
   .note.good { background: var(--good-bg); color: var(--good); }
@@ -382,6 +384,65 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     });
   }
 
+  /* --- FR-12.10 unread -------------------------------------------------- */
+
+  /**
+   * What this device has opened: issue number to the time of the latest news
+   * seen. Kept here only; the tracker records nothing about what a reporter
+   * reads. Nothing in it identifies a person. Storage may be unavailable (a
+   * blocked third-party frame), and then it lasts as long as the page.
+   */
+  var SEEN_KEY = 'issue-tracker:seen:' + APP_KEY;
+  var seen = {};
+
+  function loadSeen() {
+    try {
+      var stored = JSON.parse(window.localStorage.getItem(SEEN_KEY) || '{}');
+      if (stored && typeof stored === 'object') {
+        Object.keys(stored).forEach(function (number) { markSeen(number, stored[number], true); });
+      }
+    } catch (e) { /* keep what is in memory */ }
+  }
+
+  function isUnseen(item) {
+    var at = seen[item.issueNumber];
+    return !at || Date.parse(item.activityAt) > Date.parse(at);
+  }
+
+  function markSeen(number, at, loadingStored) {
+    if (!at || !isUnseen({ issueNumber: number, activityAt: at })) return;
+    seen[number] = at;
+    if (loadingStored) return;
+    try { window.localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) { /* memory only */ }
+  }
+
+  /* --- FR-12.6 app context ---------------------------------------------- */
+
+  var CONTEXT_LIMITS = ${jsonForScript(CONTEXT_LIMITS)};
+  var PLATFORMS = ${jsonForScript(PLATFORMS)};
+  var hostContext = null;
+
+  /**
+   * What goes with a report: what the host app told us, and otherwise only what
+   * this page can know. Unknown keys and unusable values are dropped and long
+   * ones cut, so a mistake in the host never blocks someone's report. "web" is
+   * assumed only in a frame; a WebView that gives no platform sends none.
+   */
+  function buildContext(host, page) {
+    var given = host && typeof host === 'object' ? host : {};
+    var out = {};
+    Object.keys(CONTEXT_LIMITS).forEach(function (key) {
+      var value = typeof given[key] === 'number' ? String(given[key]) : given[key];
+      if (typeof value === 'string' && value.trim()) out[key] = value.trim().slice(0, CONTEXT_LIMITS[key]);
+    });
+    var platform = typeof given.platform === 'string' ? given.platform.trim().toLowerCase() : '';
+    if (PLATFORMS.indexOf(platform) > -1) out.platform = platform;
+    else if (page.framed) out.platform = 'web';
+    if (!out.language && page.language) out.language = String(page.language).slice(0, CONTEXT_LIMITS.language);
+    if (!out.screen && page.referrer) out.screen = String(page.referrer).slice(0, CONTEXT_LIMITS.screen);
+    return out;
+  }
+
   /* --- attachments ------------------------------------------------------ */
 
   var LIMITS = [
@@ -577,21 +638,39 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
   function listScreen() {
     say('');
     loading();
-    call('/issues?page=1&perPage=20').then(function (result) {
+    Promise.all([
+      call('/issues?page=1&perPage=20'),
+      // The badge is extra: the list still opens if this call fails.
+      call('/unread').catch(function () { return { activity: [] }; })
+    ]).then(function (results) {
+      var result = results[0];
+      loadSeen();
+      var news = {};
+      var unread = (results[1].activity || []).filter(isUnseen);
+      unread.forEach(function (item) { news[item.issueNumber] = true; });
+      // An older report with news is brought to the top, so it can be opened.
+      var listed = {};
+      result.data.forEach(function (issue) { listed[issue.issueNumber] = true; });
+      var rows = unread.filter(function (item) { return !listed[item.issueNumber]; }).concat(result.data);
+
       var html = languagePicker();
       html += '<h1>' + esc(t('listTitle')) + '</h1>';
       html += '<p class="muted">' + esc(t('listIntro')) + '</p>';
+      if (unread.length) {
+        html += '<p><span class="pill news">' + esc(t('unreadCount', { count: unread.length })) + '</span></p>';
+      }
       html += '<button class="primary" id="new" type="button">' + esc(t('reportProblem')) + '</button>';
 
-      if (!result.data.length) {
+      if (!rows.length) {
         html += '<div class="card" style="margin-top:12px"><p class="muted">' +
           esc(t('noReports')) + '</p></div>';
       } else {
         html += '<ul style="margin-top:12px">';
-        result.data.forEach(function (issue) {
+        rows.forEach(function (issue) {
           html += '<li><button class="row" type="button" data-number="' + esc(issue.issueNumber) + '">' +
             '<strong>' + esc(issue.issue) + '</strong>' +
             '<span class="pill ' + esc(issue.status) + '">' + esc(statusWord(issue.status)) + '</span> ' +
+            (news[issue.issueNumber] ? '<span class="pill news">' + esc(t('newUpdate')) + '</span> ' : '') +
             '<span class="muted">' + esc(when(issue.createdAt)) + '</span>' +
             '</button></li>';
         });
@@ -650,10 +729,12 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
       form.append('issue', title);
       form.append('description', detail);
 
-      // FR-12.6 - what this page can know without asking the user.
-      var context = { platform: 'web' };
-      if (navigator.language) context.language = navigator.language;
-      if (document.referrer) context.screen = document.referrer;
+      // FR-12.6 - sent without asking the user.
+      var context = buildContext(hostContext, {
+        framed: window.parent !== window,
+        language: navigator.language,
+        referrer: document.referrer
+      });
       form.append('clientContext', JSON.stringify(context));
 
       try {
@@ -679,6 +760,8 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     say('');
     loading();
     call('/issues/' + encodeURIComponent(number)).then(function (issue) {
+      loadSeen();
+      markSeen(issue.issueNumber, issue.activityAt);
       screenEl.innerHTML = '';
 
       var head = document.createElement('div');
@@ -818,10 +901,19 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     }
   }
 
-  function start(token, language) {
+  /**
+   * FR-12.6 - the host may also pass what it knows about itself: appVersion,
+   * platform, osVersion, deviceModel, screen and language.
+   */
+  function start(token, language, context) {
     if (started || typeof token !== 'string' || !token) return;
     started = true;
     identityToken = token;
+    hostContext = context && typeof context === 'object' ? context : null;
+    // The language the app names is also its context, unless it says otherwise.
+    if (language && !(hostContext && hostContext.language)) {
+      hostContext = Object.assign({}, hostContext, { language: language });
+    }
     setLang(languageFromToken(token, language));
     window.clearTimeout(giveUp);
     listScreen();
@@ -837,7 +929,7 @@ ${ETHIOPIC_PAGE_SCRIPT.split('\n')
     var data = event.data;
     if (!data || typeof data !== 'object') return;
     if (data.type !== 'issue-tracker:identity') return;
-    start(data.token, data.language);
+    start(data.token, data.language, data.context);
   });
 
   /** Mobile apps push the token in through the WebView bridge instead. */

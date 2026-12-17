@@ -20,6 +20,8 @@ export function CommentThread({
   isModuleFiled?: boolean;
 }) {
   const { can, session } = useAuth();
+  /** FR-3.6 - who may send a comment to the person who reported through the app. */
+  const maySend = isModuleFiled && can('issue.comment.to_reporter');
   const queryClient = useQueryClient();
 
   const [draft, setDraft] = useState('');
@@ -30,6 +32,7 @@ export function CommentThread({
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
+  const [editVisible, setEditVisible] = useState(false);
 
   const comments = useQuery({
     queryKey: ['issues', issueId, 'comments'],
@@ -45,7 +48,7 @@ export function CommentThread({
     mutationFn: async () => {
       const form = new FormData();
       form.set('comment', draft.trim());
-      if (isModuleFiled) form.set('visibleToReporter', String(visibleToReporter));
+      if (maySend) form.set('visibleToReporter', String(visibleToReporter));
       files.forEach((file) => form.append('attachments', file));
       return api.upload<Comment>(`/issues/${issueId}/comments`, form);
     },
@@ -62,7 +65,11 @@ export function CommentThread({
   });
 
   const edit = useMutation({
-    mutationFn: (id: string) => api.patch<Comment>(`/comments/${id}`, { comment: editDraft.trim() }),
+    mutationFn: (id: string) =>
+      api.patch<Comment>(`/comments/${id}`, {
+        comment: editDraft.trim(),
+        ...(maySend ? { visibleToReporter: editVisible } : {}),
+      }),
     onSuccess: async () => {
       setEditingId(null);
       setEditDraft('');
@@ -153,6 +160,17 @@ export function CommentThread({
                       minLength={3}
                       required
                     />
+                    {maySend && !comment.fromExternalReporter && (
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 rounded border-[#E3E8EB] accent-primary"
+                          checked={editVisible}
+                          onChange={(event) => setEditVisible(event.target.checked)}
+                        />
+                        Send to the reporter
+                      </label>
+                    )}
                     <div className="flex gap-2">
                       <Button
                         type="submit"
@@ -184,6 +202,7 @@ export function CommentThread({
                           onClick={() => {
                             setEditingId(comment.id);
                             setEditDraft(comment.comment ?? '');
+                            setEditVisible(comment.visibleToReporter ?? false);
                           }}
                           className={`rounded font-medium text-slate-500 hover:text-slate-900 hover:underline ${focusRing}`}
                         >
@@ -244,7 +263,12 @@ export function CommentThread({
               </button>
 
               {/* FR-3.6 - internal by default; this is what reaches the reporter. */}
-              {isModuleFiled && (
+              {isModuleFiled && !maySend && (
+                <span className="text-xs text-slate-500">
+                  The person who reported this from the app will not see your comment.
+                </span>
+              )}
+              {maySend && (
                 <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
                   <input
                     type="checkbox"

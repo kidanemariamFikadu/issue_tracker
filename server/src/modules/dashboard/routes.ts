@@ -89,7 +89,7 @@ dashboardRouter.get(
         // FR-6.2 - the 5 most recently created issues.
         prisma.issueReport.findMany({
           where: scope,
-          select: issueListSelect,
+          select: issueListSelect(user),
           orderBy: { createdAt: 'desc' },
           take: 5,
         }),

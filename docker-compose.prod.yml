@@ -1,0 +1,154 @@
+# Production stack. Run with the env file next to it:
+#
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#   docker compose --env-file .env.production -f docker-compose.prod.yml --profile https up -d --build   (with built-in HTTPS)
+#
+# External PostgreSQL (another host or a managed service): add the second file,
+#   docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-compose.external-db.yml up -d --build
+# and set DATABASE_URL in .env.production. Why a second file and not a profile: the
+# bundled database stays the default with no new setting, so an existing install that
+# upgrades keeps its `db` container; with a profile, an old .env.production would
+# silently stop starting it.
+#
+# See docs/DEPLOYMENT.md. The development docker-compose.yml is separate and untouched.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Everything the API, the scheduler and the migrate job read. WEB_ORIGIN and the
+# passkey (WebAuthn) origin and id are all derived from PUBLIC_URL, so they cannot
+# disagree: the server takes WEBAUTHN_ORIGIN / WEBAUTHN_RP_ID from WEB_ORIGIN.
+x-app-env: &app-env
+  NODE_ENV: production
+  TZ: ${TZ:-Africa/Addis_Ababa}
+  # ONE source of truth for the connection: DATABASE_URL, when set, wins (external
+  # database, see docker-compose.external-db.yml); otherwise it is built from the
+  # POSTGRES_* values for the bundled `db` service. The `:?` is only evaluated when
+  # the fallback is used, so an external database needs no POSTGRES_PASSWORD.
+  DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-issuetracker}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (bundled database) or DATABASE_URL (external database) in .env.production}@db:5432/${POSTGRES_DB:-issuetracker}?schema=public}
+  PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env.production}
+  WEB_ORIGIN: ${PUBLIC_URL}
+  WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.production}
+  JWT_TTL: ${JWT_TTL:-24h}
+  INTEGRATION_SECRET_KEY: ${INTEGRATION_SECRET_KEY:?Set INTEGRATION_SECRET_KEY in .env.production}
+  TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  STORAGE_ROOT: /data/attachments
+
+x-app: &app
+  image: issue-tracker:${IMAGE_TAG:-latest}
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-issuetracker}
+      # Not `:?` here: this file is also read (and its variables checked) in external-database
+      # mode, where there is no POSTGRES_PASSWORD. The DATABASE_URL line above is what
+      # demands it for the bundled database, and the postgres image refuses an empty one.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-issuetracker}
+    # No published port: only the other services on this compose network reach it.
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot: apply database migrations, then create the first administrator when
+  # ADMIN_EMAIL and ADMIN_NAME are set and none exists. The app and the scheduler
+  # wait for it to finish successfully.
+  migrate:
+    <<: *app
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *app-env
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
+    command:
+      - sh
+      - -c
+      - node dist/src/commands/wait-for-db.js && ../node_modules/.bin/prisma migrate deploy --schema prisma/schema.prisma && node dist/src/commands/create-admin.js --from-env
+
+  # The only service with a build section: one image serves app, scheduler and migrate.
+  app:
+    <<: *app
+    build:
+      context: .
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *app-env
+      PORT: "4000"
+    # Bound to this machine only by default. Set APP_BIND=0.0.0.0 to expose it
+    # directly (then you must terminate HTTPS yourself); see docs/DEPLOYMENT.md.
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-4000}:4000"
+    volumes:
+      - attachments:/data/attachments
+    # The image's HEALTHCHECK (GET /health) applies.
+
+  scheduler:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment: *app-env
+    command: ["node", "dist/src/commands/scheduler.js"]
+    # Needs the attachments disk: the retention job deletes expired files.
+    volumes:
+      - attachments:/data/attachments
+    # There is no HTTP port to probe in this process.
+    healthcheck:
+      disable: true
+
+  # Optional built-in HTTPS: `--profile https`. Gets and renews a certificate for
+  # the host name in PUBLIC_URL. Needs ports 80 and 443 reachable from the internet
+  # and DNS pointing at this host.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env.production}
+      CADDY_HTTP_PORT: ${CADDY_HTTP_PORT:-80}
+      CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-443}
+    ports:
+      - "${CADDY_HTTP_PORT:-80}:${CADDY_HTTP_PORT:-80}"
+      - "${CADDY_HTTPS_PORT:-443}:${CADDY_HTTPS_PORT:-443}"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  db-data:
+  attachments:
+  caddy-data:
+  caddy-config:

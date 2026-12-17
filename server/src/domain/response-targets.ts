@@ -1,5 +1,5 @@
 import type { Priority } from '@prisma/client';
-import { workingDaysBetween, workingTimeBetween } from './holidays.js';
+import { pastWorkingDayDeadline, workingTimeBetween } from './holidays.js';
 
 /**
  * FR-7.4a (Q18, Q24) - the first-response target of an issue, by priority, and
@@ -30,7 +30,7 @@ export function pastResponseTarget(priority: Priority, createdAt: Date, at: Date
   const target = RESPONSE_TARGETS[priority];
   return target.unit === 'working_hours'
     ? workingTimeBetween(createdAt, at) > target.value * 3_600_000
-    : workingDaysBetween(createdAt, at) > target.value;
+    : pastWorkingDayDeadline(createdAt, at, target.value);
 }
 
 export type WithinTarget = {

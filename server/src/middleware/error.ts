@@ -9,12 +9,64 @@ export function notFoundHandler(_req: Request, res: Response) {
   res.status(404).json({ error: { code: 'not_found', message: 'No such endpoint.' } });
 }
 
+/**
+ * body-parser (express.json / urlencoded) fails with an http-errors object that
+ * carries a `type` such as 'entity.parse.failed' or 'entity.too.large', a 4xx
+ * status and, for a parse failure, the raw `body` it could not read.
+ */
+function isBodyParserError(error: unknown): error is Error & { type: string; status: number } {
+  if (!(error instanceof Error)) return false;
+  const e = error as Error & { type?: unknown; status?: unknown };
+  return (
+    typeof e.type === 'string' &&
+    typeof e.status === 'number' &&
+    e.status >= 400 &&
+    e.status < 500
+  );
+}
+
+/**
+ * NFR-10 / NFR-2 - what an unexpected failure may put in the log: the error's
+ * name and code and where it was thrown, never its message or properties. A
+ * message can quote what the client sent (a Prisma validation error prints the
+ * query arguments, a parse error the raw body), and incident text and personal
+ * data must not reach application logs.
+ */
+export function safeErrorSummary(error: unknown): string {
+  if (!(error instanceof Error)) return `non-error value (${typeof error})`;
+  const code = (error as { code?: unknown }).code;
+  const frames = (error.stack ?? '')
+    .split('\n')
+    .filter((line) => /^\s+at\s/.test(line))
+    .slice(0, 10)
+    .join('\n');
+  return `${error.name}${typeof code === 'string' ? ` ${code}` : ''}${frames ? `\n${frames}` : ''}`;
+}
+
 export function errorHandler(
   error: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction,
 ): void {
+  /**
+   * A malformed or oversized request body is the client's mistake, not ours:
+   * answer 400 and log nothing, since the error object holds the body itself.
+   * This covers every router, /api/embed included.
+   */
+  if (isBodyParserError(error)) {
+    res.status(400).json({
+      error: {
+        code: 'bad_request',
+        message:
+          error.type === 'entity.too.large'
+            ? 'The request body is too large.'
+            : 'The request body could not be read.',
+      },
+    });
+    return;
+  }
+
   if (error instanceof AppError) {
     res
       .status(error.status)
@@ -80,7 +132,7 @@ export function errorHandler(
     }
   }
 
-  console.error('[unhandled]', error);
+  console.error(`[unhandled] ${req.method} ${req.baseUrl}${req.path}: ${safeErrorSummary(error)}`);
   res.status(500).json({
     error: {
       code: 'server_error',

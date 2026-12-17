@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { productionSecretProblems } from './secrets-check.js';
+import { productionSecretProblems, resolveWebauthnConfig, webauthnConfigProblems } from './secrets-check.js';
 
 const good = {
   JWT_SECRET: 'k3Jx9vQm2LpRt7YbN4wZs8HdGf6UcA1e',
@@ -29,5 +29,50 @@ describe('production mail secrets (NFR-10)', () => {
 
   it('refuses a user with no password', () => {
     expect(productionSecretProblems({ ...good, ...mail }).join()).toMatch(/SMTP_PASSWORD is missing/);
+  });
+});
+
+describe('passkey (WebAuthn) configuration', () => {
+  const resolve = (extra: Record<string, string>) =>
+    resolveWebauthnConfig({ WEB_ORIGIN: 'https://tracker.example.org', ...extra });
+
+  it('defaults the rpID and origin to WEB_ORIGIN', () => {
+    expect(resolve({})).toEqual({
+      origin: 'https://tracker.example.org',
+      rpID: 'tracker.example.org',
+      rpName: 'Issue Tracker',
+    });
+    expect(resolveWebauthnConfig({ WEB_ORIGIN: 'http://localhost:5173/' })).toMatchObject({
+      origin: 'http://localhost:5173',
+      rpID: 'localhost',
+    });
+  });
+
+  it('accepts HTTPS with a matching or parent-domain rpID in production', () => {
+    expect(webauthnConfigProblems(resolve({}), true)).toEqual([]);
+    expect(webauthnConfigProblems(resolve({ WEBAUTHN_RP_ID: 'example.org' }), true)).toEqual([]);
+  });
+
+  it('refuses plain HTTP and localhost in production, but not in development', () => {
+    const local = resolveWebauthnConfig({ WEB_ORIGIN: 'http://localhost:5173' });
+    expect(webauthnConfigProblems(local, false)).toEqual([]);
+    const problems = webauthnConfigProblems(local, true).join(' ');
+    expect(problems).toMatch(/https/);
+    expect(problems).toMatch(/localhost/);
+    expect(
+      webauthnConfigProblems(resolveWebauthnConfig({ WEB_ORIGIN: 'http://tracker.example.org' }), true).join(),
+    ).toMatch(/https/);
+  });
+
+  it('refuses an rpID that is not the origin host or a parent of it', () => {
+    for (const WEBAUTHN_RP_ID of ['other.org', 'ample.org', 'sub.tracker.example.org']) {
+      expect(webauthnConfigProblems(resolve({ WEBAUTHN_RP_ID }), true).join()).toMatch(/WEBAUTHN_RP_ID/);
+    }
+  });
+
+  it('refuses an origin with a path', () => {
+    expect(
+      webauthnConfigProblems(resolve({ WEBAUTHN_ORIGIN: 'https://tracker.example.org/app' }), true).join(),
+    ).toMatch(/without a path/);
   });
 });

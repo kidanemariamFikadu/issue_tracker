@@ -130,6 +130,21 @@ export function workingDaysBetween(from: Date, to: Date): number {
   return Math.max(0, [...workingDays(start, end)].length - 1);
 }
 
+/**
+ * FR-7.4a / FR-13.18 - whether `at` falls after a target of `days` working days:
+ * the target runs to the end of the `days`th working day after the day of
+ * `from`. So `at` is late once that many working days lie wholly between the two
+ * days. Counted from the day after filing, so a filing on a day off gets no
+ * extra day, and a day off right after the deadline day is already late.
+ * Days are UTC, as in `workingDaysBetween`.
+ */
+export function pastWorkingDayDeadline(from: Date, at: Date, days: number): boolean {
+  const first = startOfDay(from.getTime()) + DAY_MS;
+  const last = startOfDay(at.getTime()) - DAY_MS;
+  if (last < first) return false;
+  return [...workingDays(first, last)].length >= days;
+}
+
 /** FR-7.4a (Q24) - East Africa Time: UTC+3 all year, with no daylight saving. */
 const EAT_OFFSET_MS = 3 * 3_600_000;
 

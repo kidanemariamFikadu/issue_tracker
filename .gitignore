@@ -8,3 +8,6 @@ web/public/tmp-module-demo.html
 coverage/
 *.log
 .DS_Store
+
+# Production secrets and the Docker deployment env file
+.env.production

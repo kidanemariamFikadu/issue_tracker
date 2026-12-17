@@ -2,7 +2,7 @@ import { z } from 'zod';
 import path from 'node:path';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
-import { productionSecretProblems } from './lib/secrets-check.js';
+import { productionSecretProblems, resolveWebauthnConfig, webauthnConfigProblems } from './lib/secrets-check.js';
 
 /**
  * Configuration lives in a single `.env` at the repository root, so the API,
@@ -33,6 +33,8 @@ const schema = z.object({
   // Matches the one-day session in modules/auth (SESSION_DAYS).
   JWT_TTL: z.string().default('24h'),
   STORAGE_ROOT: z.string().default('./storage/attachments'),
+  /** Built web app to serve from this process (production, single origin). Unset in development. */
+  WEB_DIST: optionalText,
   /**
    * FR-12.1 - encrypts app integration secrets at rest. 32 bytes of hex.
    * Losing it means every registered app has to rotate its secret.
@@ -61,6 +63,14 @@ const schema = z.object({
   SMTP_USER: optionalText,
   SMTP_PASSWORD: optionalText,
   SMTP_FROM: optionalText,
+  /**
+   * FR-10.1 - passkeys. The relying-party id (a host name) and the exact origin of
+   * the sign-in screen. Both default to WEB_ORIGIN; set them only when the web app
+   * is served from somewhere else. Production refuses http and a mismatched id.
+   */
+  WEBAUTHN_RP_ID: optionalText,
+  WEBAUTHN_ORIGIN: optionalText,
+  WEBAUTHN_RP_NAME: optionalText,
 });
 
 const parsed = schema.safeParse(process.env);
@@ -70,9 +80,11 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration:\n${details}`);
 }
 
+const webauthn = resolveWebauthnConfig(parsed.data);
+
 // Development defaults must never reach production.
 if (parsed.data.NODE_ENV === 'production') {
-  const problems = productionSecretProblems(parsed.data);
+  const problems = [...productionSecretProblems(parsed.data), ...webauthnConfigProblems(webauthn, true)];
   if (problems.length > 0) {
     throw new Error(`Unsafe production configuration:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
   }
@@ -83,6 +95,8 @@ export const env = {
   isProduction: parsed.data.NODE_ENV === 'production',
   isTest: parsed.data.NODE_ENV === 'test',
   storageRoot: path.resolve(process.cwd(), parsed.data.STORAGE_ROOT),
+  /** FR-10.1 - the passkey relying party: rpID, origin and display name. */
+  webauthn,
 };
 
 export type Env = typeof env;

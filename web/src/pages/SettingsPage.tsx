@@ -387,12 +387,16 @@ function EditUserForm({
     user.applications.map((a) => a.id),
   );
 
+  // Only what changed is sent, so a sole administrator can still edit their own name.
+  const sorted = (ids: number[]) => [...ids].sort((a, b) => a - b).join();
   const save = useMutation({
     mutationFn: () =>
       api.patch<unknown>(`/admin/users/${user.id}`, {
-        name: name.trim(),
-        role,
-        applicationIds,
+        ...(name.trim() !== user.name ? { name: name.trim() } : {}),
+        ...(role !== user.role ? { role } : {}),
+        ...(sorted(applicationIds) !== sorted(user.applications.map((a) => a.id))
+          ? { applicationIds }
+          : {}),
       }),
     onSuccess: onSaved,
     onError,
@@ -587,6 +591,7 @@ function NamedListSection<T extends { id: number; name: string; active: boolean 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [kept, setKept] = useState<string | null>(null);
 
   const list = useQuery({
     queryKey: listKey,
@@ -623,9 +628,27 @@ function NamedListSection<T extends { id: number; name: string; active: boolean 
     onError: fail,
   });
 
+  // FR-8.2 / FR-8.3 - deleting something in use deactivates it instead.
+  const remove = useMutation({
+    mutationFn: (item: T) =>
+      api.delete<{ deactivatedInstead?: boolean } | undefined>(`${writePath}/${item.id}`),
+    onSuccess: (result, item) => {
+      setError(null);
+      setKept(result?.deactivatedInstead ? item.name : null);
+      void invalidate();
+    },
+    onError: fail,
+  });
+
   return (
     <div className="space-y-4">
       {error && <Alert tone="error">{error}</Alert>}
+      {kept && (
+        <Alert tone="info" title="Deactivated, not deleted">
+          {kept} is in use, so it was deactivated instead. What is already recorded against it is
+          unaffected.
+        </Alert>
+      )}
 
       <Card title={title}>
         <p className="mb-3 text-sm text-slate-500">{description}</p>
@@ -717,6 +740,23 @@ function NamedListSection<T extends { id: number; name: string; active: boolean 
                     >
                       {item.active ? 'Deactivate' : 'Reactivate'}
                     </button>
+                    <button
+                      type="button"
+                      disabled={remove.isPending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Delete ${item.name}? If anything uses it, it is deactivated instead.`,
+                          )
+                        ) {
+                          setKept(null);
+                          remove.mutate(item);
+                        }
+                      }}
+                      className="rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      Delete
+                    </button>
                   </>
                 )}
               </li>
@@ -775,6 +815,22 @@ function ManualsSection() {
     mutationFn: (payload: { id: number; sequence: number }) =>
       api.patch<UserManual>(`/admin/manuals/${payload.id}`, { sequence: payload.sequence }),
     onSuccess: invalidate,
+    onError: fail,
+  });
+
+  // FR-8.4 - the title and address of a manual can be corrected in place.
+  const [editing, setEditing] = useState<{ id: number; title: string; url: string } | null>(null);
+  const update = useMutation({
+    mutationFn: (manual: { id: number; title: string; url: string }) =>
+      api.patch<UserManual>(`/admin/manuals/${manual.id}`, {
+        title: manual.title.trim(),
+        url: manual.url.trim(),
+      }),
+    onSuccess: () => {
+      setEditing(null);
+      setError(null);
+      void invalidate();
+    },
     onError: fail,
   });
 
@@ -837,7 +893,42 @@ function ManualsSection() {
           </EmptyState>
         ) : (
           <ul className="-mx-5 divide-y divide-[#E3E8EB]">
-            {items.map((manual, index) => (
+            {items.map((manual, index) =>
+              editing?.id === manual.id ? (
+                <li key={manual.id} className="px-5 py-3">
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      setError(null);
+                      update.mutate(editing);
+                    }}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <input
+                      aria-label="Title"
+                      className={`${inputClass} max-w-xs`}
+                      value={editing.title}
+                      onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+                      required
+                      autoFocus
+                    />
+                    <input
+                      aria-label="Document URL"
+                      type="url"
+                      className={`${inputClass} min-w-[14rem] flex-1`}
+                      value={editing.url}
+                      onChange={(event) => setEditing({ ...editing, url: event.target.value })}
+                      required
+                    />
+                    <Button type="submit" size="sm" variant="primary" disabled={update.isPending}>
+                      Save
+                    </Button>
+                    <Button type="button" size="sm" onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                  </form>
+                </li>
+              ) : (
               <li key={manual.id} className="flex items-center gap-3 px-5 py-3">
                 <span className="w-8 shrink-0 text-xs text-slate-400">#{manual.sequence}</span>
                 <span className="min-w-0 flex-1">
@@ -866,6 +957,13 @@ function ManualsSection() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setEditing({ id: manual.id, title: manual.title, url: manual.url })}
+                  className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     if (window.confirm(`Remove "${manual.title}"?`)) remove.mutate(manual.id);
                   }}
@@ -874,7 +972,8 @@ function ManualsSection() {
                   Remove
                 </button>
               </li>
-            ))}
+              ),
+            )}
           </ul>
         )}
       </Card>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { ApiError, api } from '../lib/api';
+import { WebhookDeliveries } from './WebhookDeliveries';
 import { Alert, Button, Card, EmptyState, Field, Spinner, inputClass } from './ui';
 
 type Integration = {
@@ -286,6 +287,9 @@ export function AppIntegrationPanel({
         </Alert>
 
         {body}
+
+        {/* FR-12.10 - what was sent to the app's webhook, and what failed. */}
+        <WebhookDeliveries applicationId={application.id} />
       </div>
     </Card>
   );

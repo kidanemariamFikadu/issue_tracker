@@ -4,6 +4,7 @@ import { booleanParam } from '../../lib/params.js';
 import { prisma } from '../../prisma.js';
 import { handler, paginated } from '../../lib/http.js';
 import { currentUser } from '../../middleware/auth.js';
+import { visibleNotificationScope } from './visible.js';
 
 export const notificationsRouter = Router();
 
@@ -20,20 +21,16 @@ notificationsRouter.get(
       })
       .parse(req.query);
 
-    const where = {
-      notifiableId: user.id,
-      ...(query.unread ? { readAt: null } : {}),
-    };
-
+    // Only notices about issues and incidents the viewer can still see (Q2, NFR-10).
+    const scope = await visibleNotificationScope(user);
     const [total, data, unreadCount] = await Promise.all([
-      prisma.notification.count({ where }),
-      prisma.notification.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
+      scope.count({ unread: query.unread }),
+      scope.list({
+        unread: query.unread,
         skip: (query.page - 1) * query.perPage,
         take: query.perPage,
       }),
-      prisma.notification.count({ where: { notifiableId: user.id, readAt: null } }),
+      scope.count({ unread: true }),
     ]);
 
     res.json({ ...paginated(data, total, query.page, query.perPage), unreadCount });
@@ -45,13 +42,10 @@ notificationsRouter.get(
   '/summary',
   handler(async (req, res) => {
     const user = currentUser(req);
+    const scope = await visibleNotificationScope(user);
     const [unreadCount, recent] = await Promise.all([
-      prisma.notification.count({ where: { notifiableId: user.id, readAt: null } }),
-      prisma.notification.findMany({
-        where: { notifiableId: user.id },
-        orderBy: { createdAt: 'desc' },
-        take: 8,
-      }),
+      scope.count({ unread: true }),
+      scope.list({ skip: 0, take: 8 }),
     ]);
     res.json({ unreadCount, recent });
   }),

@@ -5,6 +5,7 @@ import {
   holidayWarnings,
   holidaysForYear,
   loadMovableHolidays,
+  pastWorkingDayDeadline,
   resetHolidayCache,
   workingDaysBetween,
   workingTimeBetween,
@@ -218,5 +219,50 @@ describe('workingTimeBetween', () => {
   it('is zero when the end is not after the start', () => {
     expect(hours('2026-11-16T11:00', '2026-11-16T11:00')).toBe(0);
     expect(hours('2026-11-17T11:00', '2026-11-16T11:00')).toBe(0);
+  });
+});
+
+/**
+ * FR-7.4a / FR-13.18 - a target of N working days runs to the end of the Nth
+ * working day after the day of filing. 2026-11-20 is a Friday, 11-22 a Sunday.
+ */
+describe('pastWorkingDayDeadline', () => {
+  const at = (date: string, time = '09:00') => new Date(`${date}T${time}:00Z`);
+  const late = (filed: string, answered: string, days: number) =>
+    pastWorkingDayDeadline(at(filed), at(answered), days);
+
+  it('lasts to the end of the next working day', () => {
+    expect(pastWorkingDayDeadline(at('2026-11-16'), at('2026-11-17', '23:59'), 1)).toBe(false);
+    expect(pastWorkingDayDeadline(at('2026-11-16'), at('2026-11-18', '00:00'), 1)).toBe(true);
+  });
+
+  it('gives no extra day to a filing on a Sunday', () => {
+    expect(late('2026-11-22', '2026-11-23', 1)).toBe(false);
+    expect(late('2026-11-22', '2026-11-24', 1)).toBe(true);
+    expect(late('2026-11-22', '2026-11-25', 3)).toBe(false);
+    expect(late('2026-11-22', '2026-11-26', 3)).toBe(true);
+  });
+
+  it('gives no extra day to a filing on a public holiday', () => {
+    // Genna, Thursday 7 January 2027: Friday is the first working day after.
+    expect(late('2027-01-07', '2027-01-08', 1)).toBe(false);
+    expect(late('2027-01-07', '2027-01-09', 1)).toBe(true);
+  });
+
+  it('is late on a non-working day right after the deadline day', () => {
+    // Filed Friday, one working day: Saturday. Sunday is after its end.
+    expect(late('2026-11-20', '2026-11-22', 1)).toBe(true);
+    // Filed Tuesday 5 January: Wednesday is the deadline, Genna comes after it.
+    expect(late('2027-01-05', '2027-01-07', 1)).toBe(true);
+  });
+
+  it('is not late on a non-working day before the deadline day ends', () => {
+    expect(late('2026-11-21', '2026-11-22', 1)).toBe(false);
+    expect(late('2027-01-06', '2027-01-07', 1)).toBe(false);
+  });
+
+  it('is never late on the day of filing, or before it', () => {
+    expect(late('2026-11-22', '2026-11-22', 1)).toBe(false);
+    expect(late('2026-11-17', '2026-11-16', 1)).toBe(false);
   });
 });

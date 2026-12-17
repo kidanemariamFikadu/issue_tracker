@@ -5,6 +5,7 @@ import {
   filterShape,
   ormFilter,
   refineRange,
+  reportPeriods,
   resolveWindow,
   sqlFilter,
   windowForRange,
@@ -112,5 +113,40 @@ describe('real dates only', () => {
     expect(schema.safeParse({ from: '2026-02-28', to: '2026-03-31' }).success).toBe(true);
     expect(schema.safeParse({ from: '2028-02-29', to: '2028-03-01' }).success).toBe(true); // leap year
     expect(schema.safeParse({ from: '2026-02-29', to: '2026-03-02' }).success).toBe(false);
+  });
+});
+
+describe('the periods of the general and user reports (FR-7.1, FR-7.8)', () => {
+  // A Friday.
+  const now = new Date('2026-12-04T10:00:00Z');
+  const days = (dates: Date[]) => dates.map((d) => d.toISOString().slice(0, 10));
+
+  it.each([
+    ['week', '2026-09-14', '2026-11-30'],
+    ['month', '2026-01-01', '2026-12-01'],
+    ['year', '2015-01-01', '2026-01-01'],
+  ] as const)('shows the last twelve %ss', (granularity, first, last) => {
+    const r = reportPeriods({ granularity }, now);
+    const starts = days(r.periods);
+    expect(starts).toHaveLength(12);
+    expect(starts[0]).toBe(first);
+    expect(starts[11]).toBe(last);
+    expect(r.step).toBe(granularity);
+    expect(r.from.toISOString().slice(0, 10)).toBe(first);
+    expect(r.to).toEqual(now);
+  });
+
+  it('draws a custom range of up to about three months day by day, whatever the grouping', () => {
+    const r = reportPeriods({ granularity: 'year', from: '2026-08-01', to: '2026-10-31' }, now);
+    expect(r.step).toBe('day');
+    expect(r.periods).toHaveLength(92);
+    expect(r.to.toISOString()).toBe('2026-11-01T00:00:00.000Z');
+  });
+
+  it('draws a longer one month by month, labelled by the first of the month', () => {
+    const r = reportPeriods({ granularity: 'week', from: '2026-01-15', to: '2026-05-02' }, now);
+    expect(r.step).toBe('month');
+    expect(days(r.periods)).toEqual(['2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01', '2026-05-01']);
+    expect(r.from.toISOString().slice(0, 10)).toBe('2026-01-15');
   });
 });

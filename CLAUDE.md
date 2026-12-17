@@ -5,8 +5,10 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.8.docx` is the specification (v1.1 to v1.7 are kept as previous
-versions). v1.8 records the answers to Q23 and Q24 and adds rules that **are built** (GAP-20, GAP-21):
+`docs/PRD-v1.9.docx` is the specification (v1.1 to v1.8 are kept as previous
+versions). v1.9 follows an audit against the system: it records the fixes’ rules, lists smaller
+shortfalls as GAP-22 and raises Q25 (retention of unclosed restricted incidents) and Q26 (when
+triage is overdue). v1.8 records the answers to Q23 and Q24 and adds rules that **are built** (GAP-20, GAP-21):
 Saturday as a working day for every response target, first-response working hours
 (Mon–Fri 08:30–17:30 less 12:30–13:30, Sat 08:30–12:30, East Africa Time; Not set takes the
 medium target) (GAP-20); and, for incidents, rejected ones out of report figures, people's
@@ -35,7 +37,7 @@ marked `reviewed: false`, and Sidamo is empty. A language stays English in
 production until a native speaker checks it and sets `reviewed: true`; append
 `?lang=<code>&preview=1` to the module URL to review one on a phone. Never fill
 Sidamo with machine output. Q17 is answered: Amharic and Tigrinya show Ethiopian dates, behind a second
-review of the month names (`ethiopicMonthsReviewed`). Still open: Q13 (the agent-facing app, not yet named), Q16 (no review date yet).
+review of the month names (`ethiopicMonthsReviewed`). Still open: Q13 (the agent-facing app, not yet named), Q16 (no review date yet), Q25, Q26.
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update
@@ -75,6 +77,10 @@ If you find yourself re-deriving one of these in a route, import it instead. Eac
 has unit tests beside it; a rule change should start with the test.
 
 ## Non-negotiables
+
+- **Only the filer rewrites an issue’s text and attachments** (FR-1.5); staff triage fields only.
+  A module-filed issue never changes application, and a webhook only goes to the reporter’s own app.
+- **A notification is only for someone who can see the record**, when sent and when listed.
 
 - **Check permissions on the server.** Every write route carries
   `requirePermission(...)`, and reads go through `issueVisibilityFilter`. The UI
@@ -133,6 +139,8 @@ has unit tests beside it; a rule change should start with the test.
 
 ## Incidents (FR-13)
 
+- **Being lead counts only while the person can lead** (`actsAsLead`); demoting or deactivating
+  hands their open incidents to the admin (FR-13.7).
 - **A restricted incident does not exist** for anyone outside it: filter every query, count,
   report, export and attachment through `incidentVisibilityFilter`, and answer **404**.
 - Names and phone numbers of people involved live only in `incident_people` (lead and admins).
@@ -146,6 +154,21 @@ has unit tests beside it; a rule change should start with the test.
   class, severity, status and a sign-in link, nothing else, over an encrypted connection.
 - Incidents never appear in the embedded module or a webhook, and their text is not logged.
 - The access log has no foreign keys on purpose: it outlives a removed record.
+
+## Deployment (Docker)
+
+`docs/DEPLOYMENT.md` is the operator guide; `docker-compose.prod.yml`, `Dockerfile` and `docker/` build it.
+One image runs the API (which also serves the built web app, `WEB_DIST`) and the scheduler. `PUBLIC_URL`
+is the one setting that drives `WEB_ORIGIN`, the passkey origin and id, and the setup link. The first
+admin is created by `create-admin` (or `ADMIN_EMAIL`/`ADMIN_NAME` at first start) as an invited account with a
+one-time link, never with a password in a variable. Do not run the seed in production (it refuses). The
+start script is `node dist/src/index.js`; keep the Dockerfile in step if the build output moves. Changing the
+shape of `server/config` or `docs/translations` means checking the image still finds them.
+The database is either the bundled `db` container (default; `DATABASE_URL` is built from `POSTGRES_*`) or an
+external PostgreSQL (`-f docker-compose.external-db.yml` and `DATABASE_URL` in `.env.production`, which wins when
+set). Keep `POSTGRES_PASSWORD` out of any `:?` check in the base compose file (external mode has none), print only
+host, port and database from a database URL (`lib/database-url.ts`, never the password), and remember that
+Prisma 6.3.1 verifies a server certificate only with `sslaccept=strict`; `sslmode=verify-full` merely encrypts.
 
 ## Conventions
 
@@ -252,6 +275,10 @@ text log as React text, never HTML, because log content is untrusted.
 
 - **A reset or invite link never signs an existing user in** (`POST /auth/invite/:token`): it
   would skip their second factor. Only first-time setup (`passwordHash == null`) gets a session.
+- **"Has two-factor" is decided in one place, `domain/second-factor.ts`**: a confirmed authenticator app or at
+  least one passkey. Never test `twoFactorConfirmedAt` on its own. A passkey is only ever a second factor:
+  it is sent with the password at sign-in and never opens a session by itself, its challenge is single-use,
+  and origin and site id come from `WEBAUTHN_*` (production refuses http or a mismatching id).
 - **The second factor is checked only through `checkSecondFactor`** (`modules/auth/two-factor.ts`):
   it records the used time step (no replay) and consumes recovery codes. Never call `otplib`'s
   `verify` directly on a login path.
@@ -260,8 +287,10 @@ text log as React text, never HTML, because log content is untrusted.
   the current password (plus a current code where two-factor is on). The new secret stays in
   `twoFactorPendingSecret` until confirmed. A stolen cookie or token must not be able to swap the
   second factor.
-- **Auth routes other than `/me`, `/two-factor/*`, `/logout` and the invite/login pair carry
-  `requireTwoFactor`**, so a half-enrolled staff account cannot use them.
+- **Auth routes other than `/me`, `/two-factor/*`, `/passkeys/register/*`, `/passkeys/challenge`, `/logout` and
+  the invite/login pair carry `requireTwoFactor`**, so a half-enrolled staff account cannot use them
+  (the passkey routes listed are how it enrols). Removing a factor is refused if it would leave an admin
+  or developer with none.
 - **Cookie-authenticated writes pass `sameOriginWrites`** (`middleware/csrf.ts`) — mounted on
   `/api/auth` and on the guarded router, not on `/api/embed`.
 - Sign-in always does a password hash (`timingHash`) so response time does not reveal which emails

@@ -5,14 +5,18 @@ import type { Role } from '@prisma/client';
 import { env } from '../env.js';
 import { prisma } from '../prisma.js';
 import { forbidden, unauthorized } from '../lib/errors.js';
-import { can, twoFactorRequired, type Permission } from '../domain/permissions.js';
+import { can, type Permission } from '../domain/permissions.js';
+import { hasSecondFactor, mustEnrollSecondFactor } from '../domain/second-factor.js';
 
 export type AuthUser = {
   id: string;
   name: string;
   email: string;
   role: Role;
+  /** NFR-2 - a confirmed authenticator app or at least one passkey (domain/second-factor.ts). */
   twoFactorConfirmed: boolean;
+  /** NFR-2 - the role requires two-factor and the account has none yet. */
+  mustEnrollTwoFactor: boolean;
 };
 
 declare global {
@@ -53,7 +57,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     if (bearer?.startsWith('it_')) {
       const token = await prisma.apiToken.findUnique({
         where: { tokenHash: hashToken(bearer) },
-        include: { user: true },
+        include: { user: { include: withPasskeyCount } },
       });
       if (!token || token.revokedAt) throw unauthorized('This API token is not valid.');
       assertUsable(token.user);
@@ -82,7 +86,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     const session = await prisma.session.findUnique({
       where: { id: claims.sid },
-      include: { user: true },
+      include: { user: { include: withPasskeyCount } },
     });
     if (!session || session.revokedAt || session.expiresAt < new Date()) {
       throw unauthorized('Your session has expired. Please sign in again.');
@@ -111,19 +115,25 @@ function assertUsable(user: {
   if (!user.emailVerifiedAt) throw forbidden('Please verify your email address first.');
 }
 
+/** The passkey count rides along with the user, so the two-factor check needs no extra query. */
+const withPasskeyCount = { _count: { select: { passkeys: true } } } as const;
+
 function toAuthUser(u: {
   id: string;
   name: string;
   email: string;
   role: Role;
   twoFactorConfirmedAt: Date | null;
+  _count: { passkeys: number };
 }): AuthUser {
+  const factors = { twoFactorConfirmedAt: u.twoFactorConfirmedAt, passkeyCount: u._count.passkeys };
   return {
     id: u.id,
     name: u.name,
     email: u.email,
     role: u.role,
-    twoFactorConfirmed: u.twoFactorConfirmedAt !== null,
+    twoFactorConfirmed: hasSecondFactor(factors),
+    mustEnrollTwoFactor: mustEnrollSecondFactor(u.role, factors),
   };
 }
 
@@ -131,7 +141,7 @@ function toAuthUser(u: {
 export function requireTwoFactor(req: Request, _res: Response, next: NextFunction) {
   const user = req.user;
   if (!user) return next(unauthorized());
-  if (twoFactorRequired(user.role) && !user.twoFactorConfirmed) {
+  if (user.mustEnrollTwoFactor) {
     return next(
       forbidden('Two-factor authentication must be enabled on your account before you continue.'),
     );

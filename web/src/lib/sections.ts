@@ -31,7 +31,7 @@ export const REPORT_SECTIONS: SectionDef<ReportSection>[] = [
   {
     key: 'triage',
     label: 'Triage health',
-    description: 'Open issues still waiting for a priority and an assignee, against the one working day target.',
+    description: 'New issues triaged within one working day, and open issues still waiting for a priority or an assignee.',
   },
   {
     key: 'response',

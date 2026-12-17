@@ -3,10 +3,22 @@ import { createApp } from './app.js';
 import { env } from './env.js';
 import { prisma } from './prisma.js';
 import { refreshLanguageOverlay } from './modules/admin/language-store.js';
+import { ensureDatabase } from './lib/ensure-database.js';
 
 async function main() {
   // NFR-3 - the private disk must exist before the first upload.
   await fs.mkdir(env.storageRoot, { recursive: true });
+
+  // Fail with a plain message (and a nonzero exit) when the database cannot be reached.
+  const databaseReady = await ensureDatabase({
+    who: 'api',
+    production: env.isProduction,
+    policy: { totalMs: 30_000, intervalMs: 2_000 },
+  });
+  if (!databaseReady) {
+    await prisma.$disconnect();
+    process.exit(1);
+  }
 
   await refreshLanguageOverlay(); // FR-12.12 - admin translation edits
   const app = createApp();

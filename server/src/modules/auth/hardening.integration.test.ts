@@ -49,7 +49,7 @@ describe('a reset link is not a way around two-factor', () => {
 
     // The new password works, but only together with the authenticator code.
     const noCode = await api().post('/api/auth/login').send({ email: admin.email, password: NEW_PASSWORD });
-    expect(noCode.body).toEqual({ twoFactorRequired: true });
+    expect(noCode.body).toEqual({ twoFactorRequired: true, methods: ['totp'] });
     await api()
       .post('/api/auth/login')
       .send({ email: admin.email, password: NEW_PASSWORD, twoFactorCode: code() })
@@ -111,7 +111,7 @@ describe('the second factor is single-use', () => {
     const admin = await makeUser({ role: 'admin' });
     await login(admin.email, { twoFactorCode: '000000' }).expect(401);
     const none = await login(admin.email).expect(200);
-    expect(none.body).toEqual({ twoFactorRequired: true });
+    expect(none.body).toEqual({ twoFactorRequired: true, methods: ['totp'] });
   });
 });
 
@@ -200,6 +200,86 @@ describe('changing the email address', () => {
   });
 });
 
+describe('FR-10.2 - the step-up for tokens, email and password', () => {
+  it('creating an API token needs the current password, and a code where two-factor is on', async () => {
+    const dev = await makeUser({ role: 'dev' });
+    const a = await signIn(dev);
+
+    await a.post('/api/auth/tokens').send({ name: 'ci' }).expect(422);
+    await a.post('/api/auth/tokens').send({ name: 'ci', currentPassword: 'wrong', code: code() }).expect(422);
+    const noCode = await a.post('/api/auth/tokens').send({ name: 'ci', currentPassword: TEST_PASSWORD }).expect(422);
+    expect(noCode.body.error.message).toMatch(/authenticator/);
+    await a.post('/api/auth/tokens').send({ name: 'ci', currentPassword: TEST_PASSWORD, code: '000000' }).expect(422);
+    expect(await prisma.apiToken.count({ where: { userId: dev.id } })).toBe(0);
+
+    const made = await a
+      .post('/api/auth/tokens')
+      .send({ name: 'ci', currentPassword: TEST_PASSWORD, code: code() })
+      .expect(201);
+    expect(made.body.token).toMatch(/^it_/);
+
+    // The code is single-use: the same one cannot make a second token.
+    const again = await a
+      .post('/api/auth/tokens')
+      .send({ name: 'ci2', currentPassword: TEST_PASSWORD, code: code() })
+      .expect(422);
+    expect(again.body.error.message).toMatch(/already used/);
+  });
+
+  it('accepts a recovery code in place of the authenticator code, once', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    await prisma.user.update({
+      where: { id: admin.id },
+      data: { twoFactorRecoveryCodes: hashRecoveryCodes(['AAAAA11111']) },
+    });
+    const a = await signIn(admin);
+    const body = { name: 'ci', currentPassword: TEST_PASSWORD, code: 'AAAAA-11111' };
+    await a.post('/api/auth/tokens').send(body).expect(201);
+    await a.post('/api/auth/tokens').send(body).expect(422);
+  });
+
+  it('a reporter without two-factor needs only the password for a token', async () => {
+    const a = await signIn(await makeUser({ role: 'user' }));
+    await a.post('/api/auth/tokens').send({ name: 'ci', currentPassword: TEST_PASSWORD }).expect(201);
+  });
+
+  it('changing the email needs a code where two-factor is on', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const a = await signIn(admin);
+    await a.patch('/api/auth/profile').send({ email: 'moved@example.test', currentPassword: TEST_PASSWORD }).expect(422);
+    await a
+      .patch('/api/auth/profile')
+      .send({ email: 'moved@example.test', currentPassword: TEST_PASSWORD, code: '000000' })
+      .expect(422);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).email).toBe(admin.email);
+    await a
+      .patch('/api/auth/profile')
+      .send({ email: 'moved@example.test', currentPassword: TEST_PASSWORD, code: code() })
+      .expect(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).email).toBe('moved@example.test');
+    // A name alone is not a sensitive change.
+    await a.patch('/api/auth/profile').send({ name: 'Renamed' }).expect(200);
+  });
+
+  it('changing the password needs a code where two-factor is on', async () => {
+    const dev = await makeUser({ role: 'dev' });
+    const a = await signIn(dev);
+    const change = { currentPassword: TEST_PASSWORD, password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD };
+    await a.put('/api/auth/password').send(change).expect(422);
+    await a.put('/api/auth/password').send({ ...change, code: '000000' }).expect(422);
+    await a.put('/api/auth/password').send({ ...change, code: code() }).expect(204);
+    await login(dev.email, { twoFactorCode: undefined }).expect(401); // the old password is gone
+  });
+
+  it('a reporter without two-factor changes the password with the password alone', async () => {
+    const a = await signIn(await makeUser({ role: 'user' }));
+    await a
+      .put('/api/auth/password')
+      .send({ currentPassword: TEST_PASSWORD, password: NEW_PASSWORD, passwordConfirmation: NEW_PASSWORD })
+      .expect(204);
+  });
+});
+
 describe('a half-enrolled admin', () => {
   it('can enrol, but cannot use the rest of the account API', async () => {
     const admin = await makeUser({ role: 'admin', twoFactor: false });
@@ -207,7 +287,11 @@ describe('a half-enrolled admin', () => {
     await a.get('/api/auth/me').expect(200);
     await a.get('/api/auth/tokens').expect(403);
     await a.get('/api/auth/sessions').expect(403);
-    await a.post('/api/auth/tokens').send({ name: 'x' }).expect(403);
+    await a.post('/api/auth/tokens').send({ name: 'x', currentPassword: TEST_PASSWORD }).expect(403);
+    // Nor the profile photo routes (NFR-2): only /me, two-factor, logout and invite/login.
+    await a.delete('/api/auth/profile/photo').expect(403);
+    await a.get(`/api/auth/users/${admin.id}/photo`).expect(403);
+    await a.post('/api/auth/profile/photo').attach('photo', Buffer.from('x'), 'a.png').expect(403);
     await a.post('/api/auth/two-factor/start').send({ currentPassword: TEST_PASSWORD }).expect(200);
   });
 });

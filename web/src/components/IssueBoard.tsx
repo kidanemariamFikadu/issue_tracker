@@ -73,10 +73,12 @@ export function IssueBoard({ filters, statusFilter }: { filters: string; statusF
               onChange={(event) => setReason(event.target.value)}
             >
               <option value="not_a_bug">Not a bug</option>
-              <option value="duplicate">Duplicate</option>
               <option value="other">Other</option>
             </select>
           </label>
+          <span className="basis-full text-xs text-slate-500">
+            For a duplicate, open the issue and use “Close as duplicate”.
+          </span>
           <Button type="submit" size="sm" variant="primary" disabled={move.isPending}>
             Close issue
           </Button>
@@ -90,7 +92,9 @@ export function IssueBoard({ filters, statusFilter }: { filters: string; statusF
           'grid gap-3',
           columns.length === BOARD_COLUMNS.length
             ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4'
-            : 'grid-cols-1',
+            : columns.length > 1
+              ? 'grid-cols-1 md:grid-cols-2'
+              : 'grid-cols-1',
         )}
       >
         {columns.map((status) => (

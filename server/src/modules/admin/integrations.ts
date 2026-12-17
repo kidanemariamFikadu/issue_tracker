@@ -191,9 +191,9 @@ integrationsRouter.delete(
 );
 
 /**
- * GET /api/admin/applications/:id/webhook-deliveries - FR-12.10.
- * The outbox is readable now; the delivery job is the next stage of GAP-16, so
- * this currently lists nothing.
+ * GET /api/admin/applications/:id/webhook-deliveries - FR-12.10, the delivery
+ * log, so an admin can see what failed. `failedOnly` leaves out what arrived,
+ * which includes deliveries still being retried.
  */
 integrationsRouter.get(
   '/applications/:id/webhook-deliveries',
@@ -223,15 +223,14 @@ integrationsRouter.get(
       }),
     ]);
 
-    res.json({
-      ...paginated(
+    res.json(
+      paginated(
         data.map((d) => ({ ...d, id: String(d.id) })),
         total,
         query.page,
         query.perPage,
       ),
-      deliveryImplemented: false,
-    });
+    );
   }),
 );
 
@@ -284,7 +283,7 @@ externalReportersRouter.get(
         take: query.perPage,
         include: {
           application: { select: { id: true, name: true } },
-          _count: { select: { issues: true } },
+          _count: { select: { issues: { where: notDeleted } } },
         },
       }),
     ]);

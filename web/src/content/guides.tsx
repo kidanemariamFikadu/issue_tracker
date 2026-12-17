@@ -105,6 +105,8 @@ const usingTracker: Guide = {
         ['Comment on an issue you can see', YES, YES, YES],
         ['Follow an issue', YES, YES, YES],
         ['Reopen your own resolved issue (within 14 days)', YES, YES, YES],
+        ['Edit the wording and files of an issue you reported, while Open or In Progress', YES, YES, YES],
+        ['Send a comment to the person who reported from inside an app', NO, YES, YES],
         ['Read the manuals', YES, YES, YES],
         ['See every issue', NO, YES, YES],
         ['Triage: set category, application, priority, status', NO, YES, YES],
@@ -127,14 +129,20 @@ const usingTracker: Guide = {
     inShort('Reporters report and follow. Developers triage and fix. Administrators assign, delete, report and configure.'),
 
     h('Signing in and your profile'),
-    p('New people join through an invite link sent by an administrator. Developers and administrators must use two-factor sign-in. This means that, after your password, you type a short code from an authenticator app on your phone. Reporters may turn it on if they want to.'),
+    p('New people join through an invite link sent by an administrator. Developers and administrators must use two-factor sign-in: after your password, you confirm it is you a second way. Reporters may turn it on if they want to. There are two ways, and you can have both:'),
+    bullets(
+      'A passkey. Your phone or computer confirms it is you with your fingerprint, face or screen lock (or you touch a security key). Nothing to type. At sign-in, choose "Use passkey". To sign in on a computer with a passkey on your phone, choose your phone in the window that opens and follow the prompt on the phone.',
+      'An authenticator app, such as Google Authenticator or Microsoft Authenticator, which shows a new 6-digit code every 30 seconds. When you set it up on the phone that has the app, tap "Open in my authenticator app" instead of scanning: you cannot scan your own screen. On a computer, scan the QR code with your phone, or copy the key and type it into the app.',
+    ),
+    p('When you turn two-factor on for the first time you get eight recovery codes. Keep them somewhere safe, away from your phone. If you lose your phone or passkey, each recovery code signs you in once. If a code is not accepted, check that the time on your phone is set automatically, then wait for the next code.'),
     p('Open the menu under your avatar at the top right to reach these:'),
     bullets(
-      'My profile and security: your name, email, password, photo and two-factor sign-in.',
+      'My profile and security: your name, email, password, photo and two-factor sign-in. Under Two-factor authentication you can add, rename and remove passkeys, and set up or replace your authenticator app. Developers and administrators must always keep at least one passkey or the app.',
       'My issues: the issues you reported.',
       'Sign out.',
     ),
-    inShort('Use your invite link once, then sign in with your password, plus a code if two-factor is on.'),
+    p('Changing your email address or password, creating an API token, and adding or removing a passkey or the authenticator app, ask for your current password. If two-factor sign-in is on, they also ask you to confirm with your passkey, or to enter a current code from your authenticator app or one of your recovery codes. Each code works once.'),
+    inShort('Use your invite link once, then sign in with your password, plus your passkey or a code if two-factor is on.'),
 
     h('Finding your way around'),
     bullets(
@@ -157,6 +165,7 @@ const usingTracker: Guide = {
       'Attach screenshots, videos or files if they help, then submit.',
     ),
     p('Every issue gets a number such as IR-00042. Numbers are never reused, so a number always points at one issue.'),
+    p('While your issue is Open or In Progress you can correct it: use "Edit this issue" on its page to change the application, title, description, steps, expected and actual result, or to add and remove files. Only the person who filed an issue can do this. Developers and administrators set the category, application, priority and status of other people\u2019s issues, but cannot rewrite them; they can add files in a comment. The history records every edit, and the assignee and followers are told.'),
     inShort('Pick the application, then say what happened, how to repeat it, and what you expected.'),
 
     h('What makes a good report'),
@@ -214,12 +223,13 @@ const usingTracker: Guide = {
         ['Open', 'In Progress', 'Developer or administrator'],
         ['In Progress', 'Resolved', 'Developer or administrator'],
         ['In Progress', 'Open', 'Developer or administrator (pick it back up)'],
-        ['Open', 'Closed', 'Developer or administrator (for example a duplicate or not a bug)'],
+        ['Open', 'Closed', 'Developer or administrator, with a reason (not a bug or other)'],
         ['In Progress', 'Closed', 'Developer or administrator'],
         ['Resolved', 'Closed', 'Automatic 14 days after resolution, or a developer or administrator'],
         ['Resolved', 'Open (reopen)', 'The reporter within 14 days of resolution, or a developer or administrator'],
       ],
     ),
+    p('Closing an issue that is not Resolved always asks for a reason. A duplicate is closed differently: use "Close as duplicate" in the Triage panel and give the original issue number, so the two are linked. "Duplicate" is not offered as an ordinary close reason, on the board or in bulk triage.'),
     p('Why a window for reopening? A fix usually shows whether it works within a couple of weeks. After 14 days a Resolved issue closes by itself, and a reporter can no longer reopen it. If the problem comes back after that, ask a developer or administrator to reopen it, or file a new issue and mention the old number.'),
     inShort('Open, then In Progress, then Resolved, then Closed. Reporters can reopen a Resolved issue for 14 days.'),
 
@@ -308,8 +318,9 @@ const usingTracker: Guide = {
         ['Issue reopened', 'The assignee, the creator, followers, all administrators', 'Whoever reopened it'],
       ],
     ),
-    p('People who have been made inactive stop receiving notifications.'),
-    note('Issues filed from inside another app: staff comments on them are internal by default. The person who reported the issue only sees comments marked as visible to the reporter. That person has no tracker account, so they get no bell notification. Their app is told through a webhook instead.'),
+    p('People who have been made inactive stop receiving notifications. You are only ever told about issues you can see. If you lose sight of an issue, for example because you were removed from its application or it was deleted, its notifications leave your bell and the Notifications page too. The same goes for incidents.'),
+    p('When an issue is closed as a duplicate, the person who reported it starts following the original, but only if they can see the original.'),
+    note('Issues filed from inside another app: staff comments on them are internal by default. The person who reported the issue only sees comments marked as visible to the reporter. Developers and administrators choose this with "Send to the reporter", when writing a comment or when editing one later. Other staff can still comment on such an issue and always see what they wrote, but the person who reported it does not. That person has no tracker account, so they get no bell notification. Their app is told through a webhook instead. Such an issue always stays with the app it came from: its application cannot be changed.'),
     inShort('Follow what you care about. You hear about other people’s actions, never your own.'),
 
     h('The issue list'),
@@ -318,7 +329,7 @@ const usingTracker: Guide = {
     bullets(
       'Use the "mine" shortcut to see only your issues.',
       'Administrators can export the list to CSV.',
-      'Developers and administrators can select several issues and triage them together. Each issue is checked on its own, and the tracker tells you about any it skipped.',
+      'Developers and administrators can select several issues and triage them together. Each issue is checked on its own, and the tracker tells you about any it skipped, for example one being closed without a reason.',
     ),
     inShort('The web address is the view, so copy it to share what you see.'),
 
@@ -329,17 +340,18 @@ const usingTracker: Guide = {
       'A trend chart.',
       'A breakdown by priority, source and application.',
       'A triage panel and an in-app reports panel.',
-      'Your queue: the issues waiting for you.',
+      'Your queue: the issues assigned to you, or for reporters the issues you filed.',
     ),
+    p('Each total at the top (Created, Open, In progress, Done) opens the issue list filtered to match: the same application, issues filed since the period began and, for Done, both resolved and closed. The queue link keeps the application you chose. On the list, "Created from", "Created to" and the status "Done (resolved or closed)" show those filters; empty them or use "Clear filters" to see everything again.'),
     p('You only ever see figures for issues you are allowed to see, so a reporter’s dashboard counts that reporter’s issues.'),
     inShort('Pick a period, optionally an application, and read the totals, trend and your queue.'),
 
     h('Reports'),
     p('Administrators have seven reports, each its own entry under Reports in the left menu.'),
     bullets(
-      'General: issues created and resolved over time, median time to resolve, resolved per person and open issues by age.',
-      'By user: the same figures for one person, as reporter and as resolver.',
-      'Triage health: the open issues still waiting for a priority or an assignee for more than one working day. It is a live view of the queue, so it has no date range.',
+      'General: issues created and resolved over the last twelve weeks, months or years, or a date range of your own (day by day up to about three months, then month by month), median time to resolve, resolved per person and open issues by age.',
+      'By user: one person as reporter and as resolver: what they reported and resolved, their median time to resolve, open issues by age (those they reported and those assigned to them), and how many were ever assigned to them.',
+      'Triage health: the open issues still waiting for a priority or an assignee for more than one working day, and the share of new issues that got both before the next working day began. The list is a live view of the queue; the dates choose only which new issues the share counts, and one still waiting inside its time is pending and not counted.',
       'Response time: how long reporters wait for a first assignment and a first reply they can read, with the median, the 90th percentile, the share answered within the target for each priority (an unanswered issue still inside its target is pending and not counted) and the share answered before the next working day began.',
       'Reopen rate: how many resolved issues came back, by application, category and the person who resolved them. An automatic close is not a reopen.',
       'Backlog trend: how many issues were Open or In Progress at the end of each day or month, and whether the backlog is growing.',
@@ -412,6 +424,7 @@ const usingTracker: Guide = {
     bullets(
       'Whoever acknowledges an incident that has no lead becomes its lead. The lead is always an active developer or administrator.',
       'Administrators assign the lead and add or remove participants. A developer can use Take lead on a service incident that has none.',
+      'If a lead’s account is made inactive, or they become a reporter, the incidents they lead that are not closed or rejected pass to the administrator who made the change, and the timeline says so. Closed and rejected incidents keep their name as lead, but not the lead’s access: they no longer see the people involved, and a restricted incident disappears for them unless they are also a participant.',
       'Timeline: status, severity and lead changes are recorded automatically. Add notes with the time the thing happened. A note is for responders only unless you tick Share with the reporter. Entries cannot be edited or deleted; correct one by adding another.',
       'Linked issues: add one by its number. On a service incident, Create issue from incident opens a prefilled issue and links it once filed. Check the copied text first, because people who can see the issue may not see the incident.',
       'The lead or an administrator can edit the details. Only an administrator can change the class, which changes who can see it.',
@@ -472,10 +485,10 @@ const usingTracker: Guide = {
     h('Settings (administrators)'),
     bullets(
       'Users: invite people, and activate or deactivate accounts.',
-      'Applications: the apps people can report issues against, including registering the embedded reporting module.',
-      'Categories: the list of issue categories.',
+      'Applications: the apps people can report issues against, including registering the embedded reporting module and seeing which webhook deliveries failed. Deleting an application that anything uses (issues, incidents, in-app reporters or a module registration) deactivates it instead.',
+      'Categories: the list of issue categories. Deleting one that is in use deactivates it instead.',
       'Incident types: the types within the three incident classes. Add, rename or retire them. A type that has been used can only be retired; an unused one can be deleted. The three classes are fixed.',
-      'User manuals: links to extra manuals, shown under More manuals.',
+      'User manuals: links to extra manuals, shown under More manuals. Their title, address and order can be changed.',
       'Languages: translate the reporting widget or add a language. Every language can also have its month names translated (Gregorian and Ethiopian) and choose which calendar its dates use.',
       'Branding: the product name, logo and colours (see the next section).',
     ),
@@ -546,7 +559,7 @@ const usingTracker: Guide = {
 
     h('Checklist'),
     bullets(
-      'Two-factor sign-in is on (required for developers and administrators).',
+      'Two-factor sign-in is on with a passkey or an authenticator app (required for developers and administrators), and your recovery codes are saved somewhere safe.',
       'New issues name the application and include steps to reproduce and the expected and actual result.',
       'Attachments are within the size limits.',
       'You follow the issues you care about.',
@@ -776,7 +789,16 @@ app.listen(3000);`,
     const { token } = await response.json();
 
     frame.contentWindow.postMessage(
-      { type: 'issue-tracker:identity', token },            // optional: language: 'am'
+      {
+        type: 'issue-tracker:identity',
+        token,
+        language: 'am',                                     // optional
+        context: {                                          // optional
+          appVersion: '4.2.0',
+          platform: 'web',
+          screen: '/orders/summary',
+        },
+      },
       TRACKER,                                              // only deliver to the tracker
     );
   });
@@ -804,8 +826,11 @@ app.listen(3000);`,
         },
         {
           title: 'Hand the token to the page',
-          text: 'After the page has finished loading, use your WebView’s run-JavaScript method to call the function below. Pass the token as a string.',
-          code: `window.issueTrackerSetIdentity('<token>')`,
+          text: 'After the page has finished loading, use your WebView’s run-JavaScript method to call the function below. Pass the token as a string. The language and the app context are optional; pass null as the language if you only have context.',
+          code: `window.issueTrackerSetIdentity('<token>', 'am', {
+  appVersion: '4.2.0', platform: 'android', osVersion: '14',
+  deviceModel: 'Tecno Spark 10', screen: 'OrderSummary'
+})`,
           language: 'js',
           check: 'The spinner is replaced by the list of the user’s issues. If no token arrives within about 10 seconds, the module shows a message that it cannot start.',
         },
@@ -820,7 +845,26 @@ app.listen(3000);`,
       'GET /embed/attachments/:id',
       'GET /embed/unread',
     ),
+    p('From a browser on your own origin these calls work only if that origin is on the app’s allowed list. GET /embed/unread lists the user’s reports that have news: a reply they can read or a status change made by someone else. Each entry has an activityAt time. The tracker does not record what a user has opened, so compare activityAt with what your screens have shown; ?since=<time> limits the list.'),
+    p('The hosted module does this for you: it marks reports with news and shows how many there are. It remembers what has been opened on that device only, so on a new device, or if the browser blocks storage, older news shows as new again.'),
     inShort('In a WebView, load the module address, then call window.issueTrackerSetIdentity with a token from your backend.'),
+
+    h('App context'),
+    p('The context tells staff where a problem happened. The module sends it with each new report; the person reporting is not asked and cannot edit it. Developers and administrators see it on the issue. Pass it as context in the identity message, or as the third argument of window.issueTrackerSetIdentity. Longer values are cut to the limit, and unknown fields are ignored. If you build your own screens, send the same object as the clientContext field of POST /embed/issues; there the limits are enforced and anything else is refused.'),
+    table(
+      'App context fields, all optional',
+      ['Field', 'Meaning', 'Limit'],
+      [
+        ['appVersion', 'The version of your app', '60 characters'],
+        ['platform', 'web, android or ios. If you give none, the module records web inside an iframe and nothing in a WebView', 'one of the three'],
+        ['osVersion', 'Operating system version', '60 characters'],
+        ['deviceModel', 'The device', '120 characters'],
+        ['screen', 'The screen or route the user was on. Otherwise the framing page’s address, if the browser gives it', '200 characters'],
+        ['language', 'Your app’s language. Otherwise the language you passed, or the device’s', '35 characters'],
+      ],
+      [0],
+    ),
+    inShort('Pass what your app knows next to the token; do not put personal data in it.'),
 
     h('The identity token fields'),
     p('The token is a JWT signed with HS256 and your secret. The tracker checks the signature, the audience and the expiry. It allows 30 seconds of clock difference.'),
@@ -847,7 +891,7 @@ app.listen(3000);`,
       'Webhook events and when they fire',
       ['Event', 'Fires when'],
       [
-        ['comment.visible', 'Staff add a comment that the reporter is allowed to read. Internal notes never send a webhook. The payload also has a comment with an excerpt (the first 140 characters) and authorName.'],
+        ['comment.visible', 'Staff add a comment that the reporter is allowed to read, or later make an internal one readable. Internal notes never send a webhook. The payload also has a comment with an excerpt (the first 140 characters) and authorName.'],
         ['issue.resolved', 'A developer or administrator sets the status to Resolved.'],
         ['issue.closed', 'The issue is closed: by staff, as a duplicate, or automatically after the reopen window.'],
         ['issue.reopened', 'Staff move a Resolved issue back to Open. When the reporter reopens it themselves, no webhook is sent, because your app already knows.'],
@@ -873,7 +917,7 @@ app.listen(3000);`,
     h('What reporters can see'),
     bullets(
       'A reporter only ever sees their own issues through the module. Anything else comes back as "not found".',
-      'Staff comments are internal by default and are not shown unless they are marked visible to the reporter.',
+      'Staff comments are internal by default and are not shown unless a developer or administrator marks them visible to the reporter.',
       'Staff see the reporter’s name. Only developers and administrators can see their email or phone.',
     ),
     inShort('A reporter sees their own issues and the comments meant for them, nothing else.'),

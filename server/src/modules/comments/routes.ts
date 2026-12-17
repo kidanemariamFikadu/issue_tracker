@@ -25,6 +25,9 @@ const commentSchema = z.object({
     .optional(),
 });
 
+const NOT_TO_REPORTER =
+  'Only developers and administrators can send a comment to the reporter, or change one the reporter can read.';
+
 const commentSelect = {
   id: true,
   comment: true,
@@ -113,6 +116,10 @@ commentsRouter.post(
     if (!(await canViewIssue(user, req.params.issueId!))) {
       throw notFound('That issue does not exist, or you cannot see it.');
     }
+    // FR-3.6 - not everyone who may comment may speak to the external reporter.
+    if (body.visibleToReporter && !can(user.role, 'issue.comment.to_reporter')) {
+      throw forbidden(NOT_TO_REPORTER);
+    }
     if (files.length > MAX_FILES) throw unprocessable(`You can attach at most ${MAX_FILES} files.`);
 
     const stored: StoredFile[] = [];
@@ -176,7 +183,14 @@ commentsRouter.patch(
 
     const existing = await prisma.issueComment.findFirst({
       where: { id: req.params.id!, ...notDeleted },
-      select: { id: true, createdById: true, comment: true, issueReportId: true },
+      select: {
+        id: true,
+        createdById: true,
+        comment: true,
+        issueReportId: true,
+        visibleToReporter: true,
+        issue: { select: { source: true } },
+      },
     });
     if (!existing) throw notFound('That comment no longer exists.');
     // The issue must still be visible to the editor and not soft-deleted.
@@ -184,6 +198,21 @@ commentsRouter.patch(
       throw notFound('That comment no longer exists.');
     }
     if (existing.createdById !== user.id) throw forbidden('You can only edit your own comments.');
+
+    /**
+     * FR-3.6 - without the capability an author may neither make a comment
+     * visible to the reporter nor change the words of one the reporter reads.
+     * Taking it back to internal is always allowed.
+     */
+    const willBeVisible = body.visibleToReporter ?? existing.visibleToReporter;
+    const newlyVisible = willBeVisible && !existing.visibleToReporter;
+    if (
+      willBeVisible &&
+      (newlyVisible || existing.issue.source === 'embed') &&
+      !can(user.role, 'issue.comment.to_reporter')
+    ) {
+      throw forbidden(NOT_TO_REPORTER);
+    }
 
     const comment = await prisma.issueComment.update({
       where: { id: existing.id },
@@ -198,6 +227,16 @@ commentsRouter.patch(
       },
       select: commentSelect,
     });
+
+    // FR-12.10 - an internal note made readable is a new reply to the reporter.
+    // queueWebhook itself ignores anything not filed through an app that wants it.
+    if (newlyVisible) {
+      await queueWebhook({
+        issueId: existing.issueReportId,
+        event: 'comment.visible',
+        comment: { excerpt: comment.comment.slice(0, 140), authorName: user.name },
+      });
+    }
 
     res.json({ ...comment, removed: false, fromExternalReporter: false, canEdit: true });
   }),

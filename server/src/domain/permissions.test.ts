@@ -1,6 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { can, permissionsFor, twoFactorRequired } from './permissions.js';
+import { can, checkReportEdit, permissionsFor, twoFactorRequired } from './permissions.js';
 import { formatIssueNumber, parseIssueNumber } from './issue-number.js';
+
+describe('FR-1.5 - who may rewrite a report', () => {
+  const issue = { createdById: 'me', status: 'open' as const };
+
+  it('allows only the person who filed it, whatever their role', () => {
+    for (const role of ['user', 'dev', 'admin'] as const) {
+      expect(checkReportEdit({ id: 'me', role }, issue).ok).toBe(true);
+      expect(checkReportEdit({ id: 'someone', role }, issue)).toMatchObject({ ok: false, why: 'not_yours' });
+    }
+  });
+
+  it('allows nobody on staff to rewrite a module-filed issue', () => {
+    expect(checkReportEdit({ id: 'me', role: 'admin' }, { createdById: null, status: 'open' }).ok).toBe(false);
+  });
+
+  it('stops once the issue is resolved or closed', () => {
+    for (const status of ['open', 'in_progress'] as const) {
+      expect(checkReportEdit({ id: 'me', role: 'user' }, { createdById: 'me', status }).ok).toBe(true);
+    }
+    for (const status of ['resolved', 'closed'] as const) {
+      expect(checkReportEdit({ id: 'me', role: 'user' }, { createdById: 'me', status })).toMatchObject({
+        ok: false,
+        why: 'status',
+      });
+    }
+  });
+});
+
+describe('FR-3.6 - who may speak to the external reporter', () => {
+  it('is developers and administrators', () => {
+    expect(can('user', 'issue.comment.to_reporter')).toBe(false);
+    expect(can('dev', 'issue.comment.to_reporter')).toBe(true);
+    expect(can('admin', 'issue.comment.to_reporter')).toBe(true);
+  });
+});
 
 /** Chapter 2 - the capability matrix, as a table rather than prose. */
 describe('role capabilities', () => {

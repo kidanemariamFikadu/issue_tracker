@@ -14,8 +14,9 @@ export function viewOf(value: string | null | undefined): IssueView {
   return value === 'table' ? 'table' : 'board';
 }
 
-/** Columns to show: all four, or only the one the status filter selects. */
+/** Columns to show: all four, or only those the status filter selects. */
 export function visibleColumns(statusFilter: string): IssueStatus[] {
+  if (statusFilter === 'done') return ['resolved', 'closed'];
   return BOARD_COLUMNS.includes(statusFilter as IssueStatus)
     ? [statusFilter as IssueStatus]
     : BOARD_COLUMNS;

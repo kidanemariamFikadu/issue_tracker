@@ -84,7 +84,7 @@ describe('buildReportQuery', () => {
   });
   it('drops controls a report does not offer', () => {
     const f = { ...EMPTY_FILTERS, from: '2026-11-01', to: '2026-11-02', resolvedById: 'u1', granularity: 'week' as const };
-    expect(buildReportQuery('triage', f)).toBe('');
+    expect(buildReportQuery('triage', f)).toBe('?from=2026-11-01&to=2026-11-02');
     expect(buildReportQuery('reopens', f)).toBe('?from=2026-11-01&to=2026-11-02&resolvedById=u1');
     expect(buildReportQuery('general', f)).toBe('?from=2026-11-01&to=2026-11-02&granularity=week');
   });

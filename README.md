@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.8.docx`](docs/PRD-v1.8.docx) (v1.1 to v1.7 are kept beside it). The
+[`docs/PRD-v1.9.docx`](docs/PRD-v1.9.docx) (v1.1 to v1.8 are kept beside it). The
 incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through
@@ -105,7 +105,7 @@ web/                    React single-page app
   src/layout/           the app shell, sidebar and notification bell
   src/lib/              API client, types, branding and theme, logo colour picker
   src/auth/             session and permission context
-docs/                   the PRD (current: v1.8) and translations/ (module drafts)
+docs/                   the PRD (current: v1.9) and translations/ (module drafts)
 ```
 
 The rules that the whole system depends on live in `server/src/domain/` rather
@@ -210,11 +210,21 @@ Other things worth knowing:
 - Sessions are httpOnly cookies backed by a `sessions` row, so deactivating an
   account or revoking a session takes effect on the next request.
 - Changing a password revokes the user's other sessions.
-- 2FA is TOTP, required for admins and developers, with single-use recovery codes.
+- 2FA is a passkey (WebAuthn) or an authenticator app (TOTP), required for admins and
+  developers, with single-use recovery codes. See [Account security](#account-security).
 - Login is rate-limited to 10 attempts per 15 minutes per IP, and failures return
   one message so the endpoint does not enumerate accounts.
 - API tokens are stored as SHA-256 hashes and act as their owner, with that
   owner's role (FR-11.1).
+- Notifications are listed and counted only while the viewer can still see the
+  issue or incident they are about (`modules/notifications/visible.ts`, using the
+  rules in `domain/visibility.ts` and `domain/incident-visibility.ts`), and are only
+  ever written for people who can see it.
+- An issue filed through the module stays in its application: moving it is refused
+  (422), and `queueWebhook` never sends to an app other than the reporter's own.
+- A malformed or oversized request body gets 400 and is not logged; an unexpected
+  error is logged by name, code and stack frames only, never its message or the
+  request body (NFR-10).
 
 ### Invite and reset links
 
@@ -241,7 +251,10 @@ matching UI action (FR-11.2).
 **Auth and account** — `POST /auth/login`, `POST /auth/logout`,
 `GET /auth/me`, `GET|POST /auth/invite/:token`, `PATCH /auth/profile`,
 `PUT /auth/password`, `POST /auth/two-factor/start`,
-`POST /auth/two-factor/confirm`, `DELETE /auth/two-factor`,
+`POST /auth/two-factor/confirm`, `POST /auth/two-factor/disable`,
+`POST /auth/login/passkey-options`, `POST /auth/passkeys/register/options`,
+`POST /auth/passkeys/register/verify`, `POST /auth/passkeys/challenge`,
+`GET /auth/passkeys`, `PATCH /auth/passkeys/:id`, `POST /auth/passkeys/:id/remove`,
 `POST|DELETE /auth/profile/photo`, `GET /auth/users/:id/photo`,
 `GET /auth/sessions`, `DELETE /auth/sessions/:id`,
 `GET|POST /auth/tokens`, `DELETE /auth/tokens/:id`
@@ -253,10 +266,19 @@ matching UI action (FR-11.2).
 `PATCH /issues/:id/status`, `POST /issues/:id/duplicate` (dev, admin),
 `POST /issues/bulk` (dev, admin; assignment within it admin-only),
 `DELETE /issues/:id` and `POST /issues/:id/restore` (admin),
-`PUT|DELETE /issues/:id/follow`
+`PUT|DELETE /issues/:id/follow`.
+`PATCH /issues/:id` rewrites a report (application, title, description, steps,
+expected and actual result, attachments) and is for the person who filed it only,
+while it is Open or In Progress (FR-1.5); the web screen is the issue page with
+`?edit=1`. Staff change other people's issues through triage and status, so nobody
+can rewrite a module-filed issue. Closing an issue that is not Resolved needs a
+reason, singly or in bulk, and `duplicate` is accepted only through
+`POST /issues/:id/duplicate`, which records the original (FR-2.6, FR-2.8)
 
 **Comments** — `GET|POST /issues/:issueId/comments`,
-`PATCH|DELETE /comments/:id`
+`PATCH|DELETE /comments/:id`. On a module-filed issue only developers and admins
+may set `visibleToReporter` or edit a comment the reporter can read; everyone
+always sees their own comments (FR-3.6)
 
 **Attachments** — `GET /attachments/:id`, `GET /attachments/comments/:id` (images and
 videos are always shown inline; a PDF or text log downloads unless `?view=1` asks to view it,
@@ -269,6 +291,9 @@ which is what the in-app viewer and the module's View button send)
 `GET /reports/users/:id` (admin), `GET /reports/triage` (admin),
 `GET /reports/response`, `GET /reports/reopens`, `GET /reports/backlog` (admin; all
 reports share the filters under [Reports](#reports)), `GET /reports/holidays` (admin)
+
+The dashboard's totals link to the issue list: `GET /issues` also takes `createdFrom` and
+`createdTo` (UTC days, both included) and `status=done` (resolved or closed) (FR-6.1).
 
 **Embedded module** (FR-12, no staff session — app key + identity token) —
 `GET|POST /embed/issues`, `GET /embed/issues/:number`,
@@ -292,7 +317,10 @@ user), `PUT /admin/branding`, `POST|DELETE /admin/branding/logo` (admin);
 `PATCH /admin/users/:id`, `POST /admin/users/:id/password-reset`,
 `POST|PATCH|DELETE /admin/applications[/:id]`,
 `POST|PATCH|DELETE /admin/categories[/:id]`,
-`POST|PATCH|DELETE /admin/manuals[/:id]`
+`POST|PATCH|DELETE /admin/manuals[/:id]`.
+Deleting an application that anything uses (issues, incidents, external reporters, a
+module registration or its delivery log), or a category in use, deactivates it
+instead (FR-8.2, FR-8.3)
 
 </details>
 
@@ -362,6 +390,11 @@ app's public key as their audience, and must carry a user id, a name, and an
 email or a phone number. A request from a browser origin that is not on the
 app's allowed list is refused.
 
+The browser preflight for `/embed` carries no app key, so it is allowed for any
+origin on an enabled registration's list; the request that follows is held to the
+list of the app whose key it carries. The rest of the API answers cross-origin
+requests only to `WEB_ORIGIN`.
+
 The demo seed registers **Lersha Agent App** with fixed keys so you can try this
 without clicking through the admin screen:
 
@@ -401,6 +434,17 @@ A mobile app loads the same URL in a WebView and calls
 `window.issueTrackerSetIdentity('<token>')` through its JavaScript bridge. An
 app that would rather build its own screens can skip the page and call the
 `/embed` endpoints directly with the same two headers.
+
+The host can also say what it knows about itself, shown to developers and admins
+on the issue (FR-12.6): add `context: { appVersion, platform, osVersion,
+deviceModel, screen, language }` to the identity message, or pass it as the third
+argument, `window.issueTrackerSetIdentity(token, language, context)`. `platform`
+is `web`, `android` or `ios`; without it the page records `web` only when framed.
+
+The page marks reports with news (a reply the reporter can read, or a status
+change that was not theirs) using `GET /embed/unread`. What has been opened is
+remembered in the browser's `localStorage` on that device, as issue numbers and
+times; the tracker stores nothing about what a reporter reads.
 
 ### Languages (FR-12.12)
 
@@ -490,10 +534,26 @@ const expected = crypto
 
 Answer 2xx once you have stored it. Anything else is retried with growing gaps
 for 24 hours, then abandoned; every attempt is recorded and an admin can read
-the log at `GET /admin/applications/:id/webhook-deliveries`. An internal staff
-comment never triggers a webhook — only one marked visible to the reporter.
+the log under Settings, Applications (`GET /admin/applications/:id/webhook-deliveries`).
+An internal staff comment never triggers a webhook: only one marked visible to the
+reporter does, whether when it is written or when it is edited to become visible.
 
 ## Deployment
+
+**With Docker (recommended):** a production image, a compose file (PostgreSQL, migrations, API with the web app on one
+origin, scheduler, optional Caddy for HTTPS) and a first-administrator command are described in
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). In short:
+
+```bash
+node scripts/init-env.mjs --url https://tracker.example.org --admin-email you@example.org --admin-name "Your Name"
+docker compose --env-file .env.production -f docker-compose.prod.yml --profile https up -d --build
+docker compose --env-file .env.production -f docker-compose.prod.yml logs migrate   # the one-time setup link
+```
+
+The database is the bundled PostgreSQL container by default; to use PostgreSQL on another server or a managed service instead,
+add `-f docker-compose.external-db.yml` and set `DATABASE_URL` (`node scripts/init-env.mjs --external-db`; see DEPLOYMENT.md, 3.7).
+
+**Without Docker:**
 
 ```bash
 npm ci
@@ -544,6 +604,13 @@ Copy `.env.example` to `.env`. The server reads these (`server/src/env.ts`):
 | `SMTP_HOST` / `SMTP_FROM` | — | Mail server and sender for incident email (FR-13.19). Without both, nothing is sent and the queued messages say so |
 | `SMTP_PORT` | `587` | 465 uses TLS from the start; any other port requires STARTTLS |
 | `SMTP_USER` / `SMTP_PASSWORD` | — | Mail sign-in. Production refuses a placeholder password |
+| `WEBAUTHN_RP_ID` | host name of `WEB_ORIGIN` | The passkey relying-party id. Must be the origin's host name or a parent domain of it. Changing it later invalidates every registered passkey |
+| `WEBAUTHN_ORIGIN` | `WEB_ORIGIN` | The exact origin (scheme, host, port) of the sign-in screen, which every passkey response must come from |
+| `WEBAUTHN_RP_NAME` | `Issue Tracker` | The name a phone shows when it creates a passkey |
+
+Production refuses to start with a passkey origin that is not `https`, an rpID of `localhost`,
+or an rpID that does not match the origin (`lib/secrets-check.ts`). In development
+`http://localhost:5173` works, since browsers treat localhost as secure.
 
 The session row and cookie last one day (a constant in the auth module, not a
 setting). `JWT_TTL` is the lifetime of the token inside the cookie: the code default
@@ -556,6 +623,11 @@ Tracked against the PRD rather than pretending it is all finished.
 
 - **Incidents (3.13)** are built but have not been checked in a browser, and no
   message has been sent through a real mail server.
+- **GAP-22 — smaller shortfalls** found by auditing the system against the PRD:
+  upload previews, viewer navigation, some sorting and filters, board columns over
+  100 cards, a per-app module rate limit, automated backups and a few others. The
+  full list is in PRD v1.9, chapter 6.
+
 - **GAP-17 — module languages: the code is done, the review is not.** The
   mechanism is built and tested (FR-12.12): selection in the PRD's order, tag
   matching so `am-ET` and `amh` both mean Amharic, English fallback for any
@@ -601,6 +673,12 @@ signed-in user can report one. Service incidents are visible to developers, admi
 the reporter and users of an affected application; security and field or safety
 incidents only to the reporter, the lead, named participants and admins. To anyone
 else they do not exist.
+
+When a lead is deactivated or demoted to reporter, the incidents they lead that are not
+closed or rejected pass to the admin making the change (timeline entry, access log and
+notice, as a lead change). Being named lead only counts while the person is an active
+admin or developer, so the old lead of a closed record keeps their name on it but not
+the people involved or a restricted record's visibility.
 
 SEV1 and SEV2 incidents send email, and security ones must be reported outside the
 organization within 72 hours of being noticed. Both need the scheduler running, and
@@ -682,9 +760,18 @@ add under Settings → User manuals (links) show below them as "More manuals".
 
 Admins see these under **Reports** (FR-7). The first four existed before v1.6:
 
-- **General** — created and resolved over time, median time to resolve, resolved per
+- **General** — created and resolved over the last twelve weeks, months or years (or a
+  custom range), the median time to resolve over every resolution in it, resolved per
   person, open issues by age.
-- **User**, **Triage** (G3, FR-7.3) and the holiday check.
+- **User** (FR-7.2) — one person as reporter and resolver, with the median time to
+  resolve, open issues by age (reported by them, and assigned to them) and every issue
+  ever assigned to them, from the assignment history. All take the shared filters; the
+  dates apply to what was created or resolved.
+- **Triage** (G3, FR-7.3) — the live queue of untriaged issues past their day, and the
+  share of issues created in the period (default Week) that got both a priority and an
+  assignee within it, rebuilt from `issue_events`. An issue is late once
+  `workingDaysBetween` from filing reaches 1, as in the queue; one still inside that is
+  pending and left out. Also the holiday check.
 - **Response time** (FR-7.4, FR-7.4a) — median and 90th percentile from creation to first
   assignment and to first response, the share answered within target and the share
   answered before the next working day began, by priority and by application. A first
@@ -692,8 +779,9 @@ Admins see these under **Reports** (FR-7). The first four existed before v1.6:
   one marked visible to the reporter). Targets follow the issue's current priority:
   high 4 working hours, medium and Not set 1 working day, low 3 working days. A target
   of N working days runs to the end of the Nth working day after the day of filing (UTC
-  days), as incident acknowledgement does; the older one-working-day share is one day
-  stricter. An unanswered issue still inside its target is counted as pending and left
+  days), as incident acknowledgement does: a filing on a day off gets no extra day, and
+  an answer on a day off after the deadline day is late. The older one-working-day share
+  is one day stricter. An unanswered issue still inside its target is counted as pending and left
   out of the share.
 
 **Working calendar** (FR-7.3, `domain/holidays.ts`): Sundays and Ethiopian public
@@ -720,7 +808,7 @@ can be bookmarked or shared:
 
 | Filter | Query | Notes |
 |---|---|---|
-| Period | `period=week\|month\|year` | As on the dashboard |
+| Period | `period=week\|month\|year` | As on the dashboard; General and User take `granularity` instead and show the last twelve |
 | Custom range | `from=YYYY-MM-DD&to=YYYY-MM-DD` | Both days included, UTC, up to 5 years; needs both ends. Up to about 3 months is drawn per day, longer per month |
 | Application, category | `applicationId`, `categoryId` | |
 | Priority | `priority=high\|medium\|low\|not_set` | |
@@ -728,8 +816,9 @@ can be bookmarked or shared:
 | Assignee | `assigneeId` | The issue's current assignee |
 | Resolved by | `resolvedById` | Reopen report only |
 
-Filters apply to an issue's *current* attributes. **Triage** is a live snapshot of the
-queue, so it takes every filter except dates. A bad range (one end only, backwards, a date
+Filters apply to an issue's *current* attributes. The **Triage** queue is a live snapshot,
+so dates never narrow it; they choose only which new issues its share is measured over.
+A bad range (one end only, backwards, a date
 that does not exist such as 31 February, or over five years) is refused with a 422 and a
 message. The rules are in `modules/reports/filters.ts`; the three new reports count days in
 UTC, leave out deleted issues, and never return an external reporter's contact details. The
@@ -749,16 +838,41 @@ no route to internal services to close it.
 
 ## Account security
 
-- **Two-factor** (admins and developers must have it; reporters may). A six-digit code is
-  accepted **once**: the time step is recorded, so a watched or phished code cannot be replayed.
-  Each account gets eight single-use **recovery codes** when it enrols; entering one in place of a
-  code signs you in and uses it up, so losing the phone does not mean editing the database.
+- **Two-factor** (admins and developers must have it; reporters may) is either kind of factor:
+  an authenticator app (TOTP) or one or more **passkeys** (WebAuthn: a phone's fingerprint, face
+  or screen lock, or a security key). "Enrolled" means a confirmed app **or** at least one passkey,
+  and `domain/second-factor.ts` is the only place that decides it (the `requireTwoFactor` gate,
+  `mustEnrollTwoFactor`, sign-in, step-up, the admin Users list). A six-digit code is accepted
+  **once**: the time step is recorded, so a watched or phished code cannot be replayed. Each
+  account gets eight single-use **recovery codes** when its **first** factor of either kind is
+  enrolled (a passkey-only account has them too); entering one in place of a code signs you in
+  and uses it up, so losing the phone does not mean editing the database. Re-doing the app setup
+  issues a fresh set; adding another passkey keeps the codes you saved.
+- **Passkeys are a second factor, never a replacement for the password.** Sign-in checks the
+  password, answers `{ twoFactorRequired: true, methods: ['passkey', 'totp'] }`, and the second
+  request repeats the password with the passkey assertion, so an assertion alone never opens a
+  session. A wrong password or unknown email gets the same 401 from `/login` and from
+  `/login/passkey-options`. Every ceremony uses a server-issued challenge stored in
+  `webauthn_challenges`: bound to one user and one purpose (`register`, `login`, `step_up`),
+  deleted when it is checked (single use, even on failure), replaced by a newer one for the same
+  purpose, and expired after five minutes (the prune job removes leftovers). Verification
+  (`@simplewebauthn/server`) checks the origin and rpID, requires user verification, refuses a
+  credential that belongs to another user, and refuses a signature counter that did not move
+  forward (authenticators that keep no counter report 0 and are accepted while the stored value
+  is 0). Only the credential id, public key, counter, transports, name, dates and backup flags
+  are stored; challenges and credentials are never logged. Registration asks for user
+  verification, no attestation, a discoverable credential where possible, and any kind of
+  authenticator (phone, laptop, security key), and excludes the user's existing passkeys.
+- **Removing a factor** (a passkey, or the authenticator app) needs the step-up and is refused
+  with 403 when it would leave an admin or developer with none. A reporter who removes their last
+  factor has two-factor turned off, recovery codes included.
 - **A reset link never signs you in.** For an existing user it sets the new password and sends
   them to sign in, authenticator code included; only a brand-new account (no password yet) is
   signed in, so it can enrol. A reset also revokes sessions and API tokens.
-- **Sensitive changes need the password.** Starting two-factor setup, turning it off, changing
-  the email, changing the password and creating an API token all re-check the current password
-  (and a current code where two-factor is on). The new authenticator secret is held as
+- **Sensitive changes need the password.** Starting two-factor setup, adding or removing a
+  passkey, removing the authenticator app, changing the email, changing the password and creating
+  an API token all re-check the current password (and a second factor where two-factor is on: a
+  passkey, an authenticator code or a recovery code). The new authenticator secret is held as
   "pending" and replaces the active one only when a code from it is confirmed. A **personal API
   token can do none of these**.
 - **Brute force.** Sign-in is limited per client address (10 / 15 min) **and** per account (10
@@ -770,7 +884,22 @@ no route to internal services to close it.
   (API tokens, scripts, tests) are unaffected. `/api/embed` is separate.
 - **Sessions** last one day; the session token is signed and verified with HS256 only.
   `NODE_ENV` defaults to `production`, so forgetting to set it fails safe.
-- A half-enrolled admin or developer can reach `/me` and the two-factor setup, nothing else.
+- A half-enrolled admin or developer can reach `/me`, the two-factor setup and passkey
+  registration (`/auth/passkeys/register/*`, `/auth/passkeys/challenge`), nothing else (the
+  profile photo routes included). Listing, renaming and removing passkeys need an enrolled account.
+- The step-up fields are `currentPassword` plus either `code` (an authenticator or recovery code)
+  or `passkey` (an assertion for the challenge from `POST /auth/passkeys/challenge`) on
+  `POST /auth/tokens`, `PATCH /auth/profile` (when the email changes), `PUT /auth/password`,
+  `POST /auth/two-factor/start`, `POST /auth/two-factor/disable`,
+  `POST /auth/passkeys/register/options` and `POST /auth/passkeys/:id/remove`; the second factor
+  is needed only where two-factor is on.
+- **Phones.** The setup screen returns the `otpauth://` link as well as the QR code, so someone
+  setting up on the phone that holds the authenticator app taps "Open in my authenticator app"
+  (scanning your own screen is impossible). Code boxes open the number pad and accept
+  `one-time-code` autofill. Passkey challenges are fetched before the tap that shows the
+  fingerprint or face prompt, because Safari on iOS only shows it straight from a tap. If the
+  browser has no WebAuthn, the passkey options are hidden. Passkeys need HTTPS in production (see
+  the `WEBAUTHN_*` variables).
 
 ### Known dependency advisories
 

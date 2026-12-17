@@ -1,0 +1,25 @@
+.git
+.gitignore
+.github
+.claude
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/*.log
+# Secrets and local state never go into an image.
+.env
+.env.*
+!.env.example
+!.env.production.example
+**/storage
+server/storage
+docker-compose*.yml
+Dockerfile
+.dockerignore
+web/public/tmp-module-demo.html
+docs/*
+!docs/translations
+!docs/translations/module-strings-draft.json
+*.md
+!README.md

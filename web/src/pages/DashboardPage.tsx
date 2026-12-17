@@ -17,7 +17,7 @@ import {
 } from 'recharts';
 import { api, query } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
-import { useBrandColors } from '../lib/branding';
+import { issueListLink } from '../lib/issue-links';
 import { Spinner } from '../components/ui';
 import type { Application, IssueListItem, IssueStatus, Priority } from '../lib/types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
@@ -72,15 +72,16 @@ type Dashboard = {
 /* ---------------------------------------------------------------------------
  * Visual language: light, flat, thin 1px borders, no shadows, big numbers.
  * Green carries "created" and positive change, indigo the second series and
- * the triage banner, orange secondary or warning values.
+ * orange secondary or warning values. These carry meaning, so they are fixed
+ * (FR-8.8): only links, highlights and the banners follow the brand's
+ * secondary colour, through the `secondary` tokens.
  * ------------------------------------------------------------------------- */
 
 const C = {
   green: '#16a34a',
   greenSoft: '#dcfce7',
-  /** Deprecated names, mapped to the brand's secondary colour (CSS variables; charts use useBrandColors). */
-  indigo: 'var(--secondary)',
-  indigoSoft: 'var(--secondary-soft)',
+  indigo: '#4f46e5',
+  indigoSoft: '#e0e7ff',
   orange: '#f97316',
   orangeSoft: '#ffedd5',
   lavender: '#8b5cf6',
@@ -90,15 +91,8 @@ const C = {
   axis: '#94a3b8',
 };
 
-/** SVG attributes cannot take CSS variables, so chart fills resolve the brand tokens to hex. */
-function useSvgFill() {
-  const { secondaryColor } = useBrandColors();
-  return (colour: string) => {
-    if (colour === C.indigo) return secondaryColor;
-    if (colour === C.indigoSoft) return `color-mix(in srgb, ${secondaryColor} 12%, #ffffff)`;
-    return colour;
-  };
-}
+const BANNER_GRADIENT =
+  'linear-gradient(135deg, color-mix(in srgb, var(--secondary) 55%, #000000) 0%, var(--secondary) 100%)';
 
 const PERIOD_LABEL: Record<Period, string> = { week: 'Week', month: 'Month', year: 'Year' };
 const PERIOD_NOUN: Record<Period, string> = {
@@ -196,7 +190,7 @@ export function DashboardPage() {
           </div>
         </header>
 
-        <KpiStrip data={data} />
+        <KpiStrip data={data} applicationId={applicationId} />
 
         <div className="grid gap-5 lg:grid-cols-3">
           <TrendCard data={data} className="lg:col-span-2" />
@@ -207,8 +201,12 @@ export function DashboardPage() {
         <InAppBanner data={data} />
 
         <div className="grid gap-5 lg:grid-cols-5">
-          <RecentCard issues={data.recent} className="lg:col-span-3" />
-          <QueueCard mine={data.mine} className="lg:col-span-2" />
+          <RecentCard
+            issues={data.recent}
+            allHref={issueListLink({ applicationId })}
+            className="lg:col-span-3"
+          />
+          <QueueCard mine={data.mine} applicationId={applicationId} className="lg:col-span-2" />
         </div>
       </div>
     </div>
@@ -283,7 +281,7 @@ function ApplicationFilter({
       >
         <SlidersIcon />
         Filters
-        <span className="max-w-[10rem] truncate rounded-full bg-[#dcfce7] px-2 py-0.5 text-xs font-semibold text-[#15803d]">
+        <span className="max-w-[10rem] truncate rounded-full bg-secondary-soft px-2 py-0.5 text-xs font-semibold text-secondary">
           {selected?.name ?? 'All'}
         </span>
         <ChevronIcon />
@@ -337,7 +335,7 @@ function FilterOption({
         onClick={onClick}
         className={clsx(
           'flex w-full items-center justify-between px-3.5 py-2 text-left text-sm hover:bg-slate-50',
-          active && 'font-semibold text-[#15803d]',
+          active && 'font-semibold text-secondary',
         )}
       >
         {children}
@@ -351,14 +349,17 @@ function FilterOption({
  * Row 1 - FR-6.1: the total, and counts by current status.
  * ------------------------------------------------------------------------- */
 
-function KpiStrip({ data }: { data: Dashboard }) {
+function KpiStrip({ data, applicationId }: { data: Dashboard; applicationId: number | undefined }) {
   const done = data.byStatus.resolved + data.byStatus.closed;
+  // FR-6.1 - each count opens the list filtered to what it counted.
+  const list = (status?: string) =>
+    issueListLink({ applicationId, createdSince: data.window.since, status });
   const cells = [
     {
       label: 'Created',
       value: data.created,
       caption: `new issues ${PERIOD_NOUN[data.period]}`,
-      to: '/issues',
+      to: list(),
       tone: [C.greenSoft, C.green],
       icon: <PlusIcon />,
     },
@@ -366,7 +367,7 @@ function KpiStrip({ data }: { data: Dashboard }) {
       label: 'Open',
       value: data.byStatus.open,
       caption: 'of those, not started',
-      to: '/issues?status=open',
+      to: list('open'),
       tone: [C.indigoSoft, C.indigo],
       icon: <InboxIcon />,
     },
@@ -374,7 +375,7 @@ function KpiStrip({ data }: { data: Dashboard }) {
       label: 'In progress',
       value: data.byStatus.in_progress,
       caption: 'of those, being worked on',
-      to: '/issues?status=in_progress',
+      to: list('in_progress'),
       tone: [C.orangeSoft, C.orange],
       icon: <ClockIcon />,
     },
@@ -382,7 +383,7 @@ function KpiStrip({ data }: { data: Dashboard }) {
       label: 'Done',
       value: done,
       caption: `${data.byStatus.resolved} resolved · ${data.byStatus.closed} closed`,
-      to: '/issues?status=resolved',
+      to: list('done'),
       tone: [C.lavenderSoft, C.lavender],
       icon: <CheckIcon />,
     },
@@ -437,7 +438,6 @@ function TrendCard({ data, className }: { data: Dashboard; className?: string })
   const [series, setSeries] = useState<'created' | 'resolved'>('created');
   const total = data.trend.reduce((sum, p) => sum + p[series], 0);
   const colour = series === 'created' ? C.green : C.indigo;
-  const svgFill = useSvgFill();
 
   const tick = (iso: string) => {
     const date = new Date(iso);
@@ -495,7 +495,7 @@ function TrendCard({ data, className }: { data: Dashboard; className?: string })
               formatter={(value: number) => [value, series === 'created' ? 'Created' : 'Resolved']}
               contentStyle={{ borderRadius: 12, border: '1px solid #E3E8EB', boxShadow: 'none' }}
             />
-            <Bar dataKey={series} fill={svgFill(colour)} radius={[6, 6, 0, 0]} maxBarSize={36} />
+            <Bar dataKey={series} fill={colour} radius={[6, 6, 0, 0]} maxBarSize={36} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -598,7 +598,6 @@ function Donut({
   caption: string;
   className?: string;
 }) {
-  const svgFill = useSvgFill();
   const shown = total > 0 ? slices.filter((s) => s.value > 0) : [{ label: 'None', value: 1, colour: '#eef2f6' }];
   return (
     <div
@@ -620,7 +619,7 @@ function Donut({
             isAnimationActive={false}
           >
             {shown.map((s) => (
-              <Cell key={s.label} fill={svgFill(s.colour)} />
+              <Cell key={s.label} fill={s.colour} />
             ))}
           </Pie>
         </PieChart>
@@ -802,7 +801,7 @@ function TriageBanner({ data }: { data: Dashboard }) {
   return (
     <Banner label="Triage">
       <Hero
-        gradient="linear-gradient(135deg, color-mix(in srgb, var(--secondary) 55%, #000000) 0%, var(--secondary) 100%)"
+        gradient={BANNER_GRADIENT}
         eyebrowText="Triage"
         title="Waiting for an owner"
         description="Open issues with no assignee or no priority yet. The target is one working day."
@@ -887,7 +886,7 @@ function InAppBanner({ data }: { data: Dashboard }) {
   return (
     <Banner label="In-app reports">
       <Hero
-        gradient="linear-gradient(135deg, #14532d 0%, #16a34a 100%)"
+        gradient={BANNER_GRADIENT}
         eyebrowText="In-app reports"
         title="From Lersha's apps"
         description="Problems end users reported from inside the apps, through the embedded module."
@@ -959,12 +958,20 @@ const STATUS_DOT: Record<IssueStatus, string> = {
 };
 
 /** FR-6.2 - the 5 most recently created issues, with category, reporter and assignee. */
-function RecentCard({ issues, className }: { issues: IssueListItem[]; className?: string }) {
+function RecentCard({
+  issues,
+  allHref,
+  className,
+}: {
+  issues: IssueListItem[];
+  allHref: string;
+  className?: string;
+}) {
   return (
     <section className={clsx(card, 'flex flex-col p-6 sm:p-7', className)}>
       <div className="flex items-center justify-between border-b border-[#E3E8EB] pb-4">
         <p className={eyebrow}>Most recent issues</p>
-        <Link to="/issues" className="text-sm font-medium text-[#15803d] hover:underline">
+        <Link to={allHref} className="text-sm font-medium text-secondary hover:underline">
           See all
         </Link>
       </div>
@@ -1021,7 +1028,15 @@ function RecentCard({ issues, className }: { issues: IssueListItem[]; className?
 }
 
 /** FR-6.7 - assigned to you (staff) or filed by you (reporters). */
-function QueueCard({ mine, className }: { mine: Dashboard['mine']; className?: string }) {
+function QueueCard({
+  mine,
+  applicationId,
+  className,
+}: {
+  mine: Dashboard['mine'];
+  applicationId: number | undefined;
+  className?: string;
+}) {
   const done = mine.byStatus.resolved + mine.byStatus.closed;
   const assigned = mine.scope === 'assigned';
   const rows: { label: string; value: number; colour: string; warn?: boolean }[] = [
@@ -1036,7 +1051,7 @@ function QueueCard({ mine, className }: { mine: Dashboard['mine']; className?: s
       <div className="flex items-baseline justify-between gap-3 border-b border-[#E3E8EB] pb-4">
         <h2 className="text-lg font-bold">{assigned ? 'Assigned to you' : 'Your reports'}</h2>
         <Link
-          to={assigned ? '/issues?assignedToMe=true' : '/issues?mine=true'}
+          to={issueListLink({ applicationId, queue: mine.scope })}
           className="text-sm text-slate-500 hover:text-slate-900"
         >
           {mine.total} all time

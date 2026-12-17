@@ -411,3 +411,30 @@ describe('module-filed issues on the staff screens', () => {
     expect(row.creator).toBe('Almaz Worku');
   });
 });
+
+describe('NFR-10 - a malformed or oversized body', () => {
+  it('answers 400 on the module and the staff API, and never logs the body', async () => {
+    const { publicKey, token } = await scenario();
+    const user = await signIn(await makeUser({ role: 'user' }));
+    const logged: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void logged.push(...args);
+    try {
+      const broken = '{"issue": "Farmer Abebe 0911000000"';
+      const embed = await api()
+        .post('/api/embed/issues')
+        .set('x-app-key', publicKey)
+        .set('authorization', `Bearer ${token}`)
+        .set('Content-Type', 'application/json')
+        .send(broken)
+        .expect(400);
+      expect(embed.body.error.code).toBe('bad_request');
+      // (An oversized body is covered by middleware/error.test.ts.)
+      await user.post('/api/issues').set('Content-Type', 'application/json').send(broken).expect(400);
+    } finally {
+      console.error = original;
+    }
+    expect(logged.map(String).join(' ')).not.toContain('Abebe');
+    expect(logged).toHaveLength(0);
+  });
+});

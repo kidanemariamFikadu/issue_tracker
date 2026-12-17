@@ -78,6 +78,8 @@ model User {
   inviteTokens   InviteToken[]
   apiTokens      ApiToken[]
   sessions       Session[]
+  passkeys       Passkey[]
+  webauthnChallenges WebauthnChallenge[]
   reportedIssues IssueReport[]     @relation("issue_creator")
   assignedIssues IssueReport[]     @relation("issue_assignee")
   resolvedIssues IssueReport[]     @relation("issue_resolver")
@@ -489,6 +491,52 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+/// FR-10.1 / NFR-2 - a passkey (WebAuthn credential) used as a second factor.
+/// Only what verification needs is kept: the credential id, its public key and
+/// signature counter, the transports the browser reported, and the backup flags.
+/// No attestation, no device details.
+model Passkey {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// base64url, as the browser sends it.
+  credentialId   String    @unique @map("credential_id")
+  /// COSE public key.
+  publicKey      Bytes     @map("public_key")
+  /// The authenticator's signature counter (an unsigned 32-bit value; 0 if it keeps none).
+  counter        BigInt    @default(0)
+  transports     String[]
+  name           String
+  /// Whether the passkey can be synced to other devices (multi-device credential).
+  backupEligible Boolean   @default(false) @map("backup_eligible")
+  backedUp       Boolean   @default(false) @map("backed_up")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  lastUsedAt     DateTime? @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("passkeys")
+}
+
+/// FR-10.1 - a WebAuthn challenge the server issued. Single use: it is deleted
+/// when it is checked, whatever the outcome, and it expires after five minutes.
+/// See modules/auth/passkeys.ts for why this is a table and not a signed token.
+model WebauthnChallenge {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// register | login | step_up - a challenge only works for what it was issued for.
+  purpose   String
+  challenge String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+  @@map("webauthn_challenges")
 }
 
 /// FR-12.12 - an admin's edits to a module language. A row here overrides the

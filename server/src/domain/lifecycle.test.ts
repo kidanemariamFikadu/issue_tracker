@@ -3,6 +3,7 @@ import {
   REOPEN_WINDOW_DAYS,
   availableTransitions,
   canTransition,
+  checkCloseReason,
   type Actor,
 } from './lifecycle.js';
 
@@ -180,5 +181,24 @@ describe('availableTransitions', () => {
     expect(availableTransitions({ from: 'closed', actor: admin, issue: issue(), now: NOW })).toEqual(
       [],
     );
+  });
+});
+
+describe('FR-2.8 / FR-2.6 - the reason that goes with a close', () => {
+  it('is required unless the issue is already Resolved', () => {
+    expect(checkCloseReason({ from: 'open', to: 'closed' }).ok).toBe(false);
+    expect(checkCloseReason({ from: 'in_progress', to: 'closed' }).ok).toBe(false);
+    expect(checkCloseReason({ from: 'resolved', to: 'closed' }).ok).toBe(true);
+    expect(checkCloseReason({ from: 'open', to: 'closed', closeReason: 'not_a_bug' }).ok).toBe(true);
+  });
+
+  it('never accepts "duplicate", which names no original', () => {
+    for (const from of ['open', 'in_progress', 'resolved'] as const) {
+      expect(checkCloseReason({ from, to: 'closed', closeReason: 'duplicate' }).ok).toBe(false);
+    }
+  });
+
+  it('asks nothing of other moves', () => {
+    expect(checkCloseReason({ from: 'open', to: 'in_progress' }).ok).toBe(true);
   });
 });

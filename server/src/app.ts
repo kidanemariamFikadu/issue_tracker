@@ -25,13 +25,20 @@ import { embedRouter } from './modules/embed/routes.js';
 import { incidentsRouter } from './modules/incidents/routes.js';
 import { incidentReportRouter } from './modules/incidents/report.js';
 import { incidentTypesRouter } from './modules/incidents/types.js';
+import { serveWebApp } from './lib/web-static.js';
 
 export function createApp() {
   const app = express();
 
   app.set('trust proxy', env.TRUST_PROXY_HOPS);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
-  app.use(cors({ origin: env.WEB_ORIGIN, credentials: true }));
+  /**
+   * The web app's CORS. Not for the module API: that answers its own preflight
+   * and sets its own headers from each app's allowed-origin list (FR-12.4,
+   * modules/embed/context.ts), which this would otherwise overrule.
+   */
+  const webCors = cors({ origin: env.WEB_ORIGIN, credentials: true });
+  app.use((req, res, next) => (/^\/api\/embed(\/|$)/i.test(req.path) ? next() : webCors(req, res, next)));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(cookieParser());
@@ -80,6 +87,9 @@ export function createApp() {
   guarded.use('/', catalogRouter);
 
   app.use('/api', guarded);
+
+  // Production only: serve the built web app from this process (WEB_DIST).
+  if (env.WEB_DIST) serveWebApp(app, env.WEB_DIST);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

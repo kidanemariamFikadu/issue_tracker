@@ -1,0 +1,27 @@
+# Built-in HTTPS (compose profile "https").
+#
+# The site address is PUBLIC_URL, e.g. https://tracker.example.org, so the
+# certificate, the application's WEB_ORIGIN and the passkey origin all come from
+# one value. Caddy obtains and renews the certificate itself (Let's Encrypt /
+# ZeroSSL) and redirects http to https. For that, DNS for the host name must
+# point at this machine and ports 80 and 443 must be reachable from the internet.
+#
+# HSTS: the application already sends Strict-Transport-Security (helmet). It is
+# not added again here, and "preload" is deliberately not set, so a mistake can
+# still be undone.
+{
+	http_port {$CADDY_HTTP_PORT:80}
+	https_port {$CADDY_HTTPS_PORT:443}
+}
+
+{$PUBLIC_URL} {
+	encode zstd gzip
+	# Uploads are limited by the application (NFR-3); leave headroom for multipart overhead.
+	request_body {
+		max_size 100MB
+	}
+	# Caddy sets X-Forwarded-For and -Proto itself; the app trusts exactly one hop
+	# (TRUST_PROXY_HOPS=1).
+	reverse_proxy app:4000
+	header -Server
+}

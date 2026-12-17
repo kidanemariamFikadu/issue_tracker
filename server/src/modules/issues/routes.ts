@@ -10,10 +10,11 @@ import { nextIssueNumber } from '../../domain/issue-number.js';
 import { notify } from '../../domain/notifications.js';
 import { queueWebhook, type WebhookEvent } from '../../domain/webhooks.js';
 import { storeFile, deleteStoredFile, MAX_FILES, type StoredFile } from '../../domain/uploads.js';
-import { ASSIGNABLE_ROLES, can } from '../../domain/permissions.js';
+import { ASSIGNABLE_ROLES, can, checkReportEdit } from '../../domain/permissions.js';
 import {
   availableTransitions,
   canTransition,
+  checkCloseReason,
   REOPEN_WINDOW_DAYS,
   STATUS_LABELS,
 } from '../../domain/lifecycle.js';
@@ -63,7 +64,7 @@ issuesRouter.get(
       prisma.issueReport.count({ where }),
       prisma.issueReport.findMany({
         where,
-        select: issueListSelect,
+        select: issueListSelect(user),
         orderBy: issueOrderBy(query.sort, query.direction),
         skip: (query.page - 1) * query.perPage,
         take: query.perPage,
@@ -261,7 +262,7 @@ issuesRouter.post(
 
     const issue = await prisma.issueReport.findUniqueOrThrow({
       where: { id: created.id },
-      select: issueDetailSelect,
+      select: issueDetailSelect(user),
     });
     res.status(201).json(decorate(issue, user));
   }),
@@ -275,7 +276,7 @@ issuesRouter.get(
     const filter = await issueVisibilityFilter(user);
     const issue = await prisma.issueReport.findFirst({
       where: { AND: [{ id: req.params.id! }, filter] },
-      select: issueDetailSelect,
+      select: issueDetailSelect(user),
     });
 
     if (!issue) {
@@ -284,7 +285,7 @@ issuesRouter.get(
       if (can(user.role, 'issue.delete')) {
         const removed = await prisma.issueReport.findFirst({
           where: { id: req.params.id!, deletedAt: { not: null } },
-          select: issueDetailSelect,
+          select: issueDetailSelect(user),
         });
         if (removed) {
           res.json({ ...decorate(removed, user), isDeleted: true });
@@ -331,7 +332,11 @@ issuesRouter.get(
   }),
 );
 
-/** PATCH /api/issues/:id - FR-1.5, the reporter edits their own open issue. */
+/**
+ * PATCH /api/issues/:id - FR-1.5, the person who filed an Open or In Progress
+ * issue corrects it and adds or removes its attachments. This is the only route
+ * that does either; who may use it is `checkReportEdit`.
+ */
 issuesRouter.patch(
   '/:id',
   requirePermission('issue.edit.own'),
@@ -342,27 +347,40 @@ issuesRouter.patch(
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
 
     const issue = await prisma.issueReport.findFirst({
-      where: { id: req.params.id!, ...notDeleted },
-      include: { attachments: { select: { id: true, path: true } } },
+      where: { AND: [{ id: req.params.id! }, await issueVisibilityFilter(user)] },
+      include: { attachments: { select: { id: true, path: true, originalName: true } } },
     });
-    if (!issue) throw notFound('That issue no longer exists.');
+    if (!issue) throw notFound('That issue does not exist, or you cannot see it.');
 
-    const isOwner = issue.createdById === user.id;
-    const isStaff = can(user.role, 'issue.triage');
-    if (!isOwner && !isStaff) throw forbidden('You can only edit issues you reported.');
-
-    // FR-1.5 - editable while Open or In Progress.
-    if (issue.status !== 'open' && issue.status !== 'in_progress') {
-      throw unprocessable(
-        `A ${STATUS_LABELS[issue.status].toLowerCase()} issue can no longer be edited.`,
-      );
+    const allowed = checkReportEdit(user, issue);
+    if (!allowed.ok) {
+      throw allowed.why === 'not_yours' ? forbidden(allowed.reason) : unprocessable(allowed.reason);
     }
 
-    if (body.applicationId && body.applicationId !== issue.applicationId) {
-      await assertApplicationUsable(body.applicationId);
+    const movingApplication =
+      body.applicationId !== undefined && body.applicationId !== issue.applicationId;
+    if (movingApplication) {
+      assertApplicationMovable(issue);
+      await assertApplicationUsable(body.applicationId!);
       // Q2 - moving an issue is filing against the new application.
-      await assertReporterAttached(user, body.applicationId);
+      await assertReporterAttached(user, body.applicationId!);
     }
+
+    // Only real changes are written and recorded. A multipart form sends line
+    // breaks as CRLF, which on its own is not an edit.
+    const texts = (
+      [
+        ['issue', 'title'],
+        ['description', 'description'],
+        ['stepsToReproduce', 'steps_to_reproduce'],
+        ['expectedActual', 'expected_actual'],
+      ] as const
+    ).flatMap(([key, field]) => {
+      const next = body[key];
+      return next !== undefined && next !== unixLines(issue[key])
+        ? [{ key, field, oldValue: issue[key], newValue: next }]
+        : [];
+    });
 
     const removeIds = body.removeAttachmentIds ?? [];
     const toRemove = issue.attachments.filter((a) => removeIds.includes(a.id));
@@ -371,24 +389,20 @@ issuesRouter.patch(
       throw unprocessable(`An issue can hold at most ${MAX_FILES} attachments.`);
     }
 
+    if (!movingApplication && !texts.length && !toRemove.length && !files.length) {
+      res.json(await detail(issue.id, user));
+      return;
+    }
+
     const stored: StoredFile[] = [];
     try {
       for (const file of files) stored.push(await storeFile(file, 'issues'));
-    } catch (error) {
-      await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
-      throw error;
-    }
-
-    try {
       await prisma.$transaction(async (tx) => {
         await tx.issueReport.update({
           where: { id: issue.id },
           data: {
-            ...(body.applicationId ? { applicationId: body.applicationId } : {}),
-            ...(body.issue ? { issue: body.issue } : {}),
-            ...(body.description ? { description: body.description } : {}),
-            ...(body.stepsToReproduce ? { stepsToReproduce: body.stepsToReproduce } : {}),
-            ...(body.expectedActual ? { expectedActual: body.expectedActual } : {}),
+            ...(movingApplication ? { applicationId: body.applicationId } : {}),
+            ...Object.fromEntries(texts.map((t) => [t.key, t.newValue])),
             updatedById: user.id,
             ...(stored.length ? { attachments: { createMany: { data: stored } } } : {}),
           },
@@ -398,15 +412,20 @@ issuesRouter.patch(
           await tx.attachment.deleteMany({ where: { id: { in: toRemove.map((a) => a.id) } } });
         }
 
-        if (body.applicationId && body.applicationId !== issue.applicationId) {
-          await recordEvents(tx, issue.id, user.id, [
-            {
-              field: 'application',
-              oldValue: String(issue.applicationId),
-              newValue: String(body.applicationId),
-            },
-          ]);
-        }
+        await recordEvents(tx, issue.id, user.id, [
+          ...(movingApplication
+            ? [
+                {
+                  field: 'application',
+                  oldValue: String(issue.applicationId),
+                  newValue: String(body.applicationId),
+                },
+              ]
+            : []),
+          ...texts.map(({ field, oldValue, newValue }) => ({ field, oldValue, newValue })),
+          ...toRemove.map((a) => ({ field: 'attachment_removed', oldValue: a.originalName, newValue: null })),
+          ...stored.map((f) => ({ field: 'attachment_added', oldValue: null, newValue: f.originalName })),
+        ]);
       });
     } catch (error) {
       await Promise.all(stored.map((s) => deleteStoredFile(s.path).catch(() => undefined)));
@@ -418,13 +437,11 @@ issuesRouter.patch(
     // FR-1.5 - notifies the assignee, the creator and followers, not the editor.
     await notify('issue.updated', { issueId: issue.id, actorId: user.id, actorName: user.name });
 
-    const updated = await prisma.issueReport.findUniqueOrThrow({
-      where: { id: issue.id },
-      select: issueDetailSelect,
-    });
-    res.json(decorate(updated, user));
+    res.json(await detail(issue.id, user));
   }),
 );
+
+const unixLines = (text: string) => text.replace(/\r\n/g, '\n').trim();
 
 /** PATCH /api/issues/:id/triage - FR-2.1, developers and admins. */
 issuesRouter.patch(
@@ -438,15 +455,27 @@ issuesRouter.patch(
     });
     if (!issue) throw notFound('That issue no longer exists.');
 
-    if (body.applicationId) await assertApplicationUsable(body.applicationId);
-    if (body.categoryId) await assertCategoryUsable(body.categoryId);
+    /**
+     * The panel resends every field, changed or not. Only a value that actually
+     * changes is checked, so an issue whose application or category has since
+     * been deactivated can still have its priority set.
+     */
+    const movingApplication =
+      body.applicationId !== undefined && body.applicationId !== issue.applicationId;
+    const movingCategory = body.categoryId !== undefined && body.categoryId !== issue.categoryId;
+
+    if (movingApplication) {
+      assertApplicationMovable(issue);
+      await assertApplicationUsable(body.applicationId!);
+    }
+    if (movingCategory && body.categoryId) await assertCategoryUsable(body.categoryId);
 
     await prisma.$transaction(async (tx) => {
       await tx.issueReport.update({
         where: { id: issue.id },
         data: {
-          ...(body.categoryId !== undefined ? { categoryId: body.categoryId } : {}),
-          ...(body.applicationId ? { applicationId: body.applicationId } : {}),
+          ...(movingCategory ? { categoryId: body.categoryId } : {}),
+          ...(movingApplication ? { applicationId: body.applicationId } : {}),
           ...(body.priority ? { priority: body.priority } : {}),
           updatedById: user.id,
         },
@@ -570,9 +599,9 @@ issuesRouter.patch(
     });
     if (!check.ok) throw unprocessable(check.reason);
 
-    if (body.status === 'closed' && !body.closeReason && issue.status !== 'resolved') {
-      throw badRequest('Say why the issue is being closed.');
-    }
+    // FR-2.8 / FR-2.6 - a close needs a reason, and "duplicate" needs the original.
+    const reason = checkCloseReason({ from: issue.status, to: body.status, closeReason: body.closeReason });
+    if (!reason.ok) throw body.closeReason ? unprocessable(reason.reason) : badRequest(reason.reason);
 
     const now = new Date();
     await prisma.$transaction(async (tx) => {
@@ -654,13 +683,23 @@ issuesRouter.post(
        * duplicate. An external reporter cannot follow another issue: they only
        * ever see their own (FR-12.7), and their app hears about their own
        * issue through a webhook instead (FR-12.10).
+       *
+       * Q2 - and only if they can see the original: following is reading, so a
+       * reporter whose duplicate points at another application's issue does not
+       * start hearing about it (FR-5.1 checks visibility too).
        */
-      if (issue.createdById) {
+      const reporter = issue.createdById
+        ? await tx.user.findUnique({
+            where: { id: issue.createdById },
+            select: { id: true, role: true },
+          })
+        : null;
+      if (reporter && (await canViewIssue(reporter, original.id, tx))) {
         await tx.issueFollower.upsert({
           where: {
-            issueReportId_userId: { issueReportId: original.id, userId: issue.createdById },
+            issueReportId_userId: { issueReportId: original.id, userId: reporter.id },
           },
-          create: { issueReportId: original.id, userId: issue.createdById },
+          create: { issueReportId: original.id, userId: reporter.id },
           update: {},
         });
       }
@@ -746,8 +785,12 @@ issuesRouter.post(
           actor: { kind: 'user', role: user.role, userId: user.id },
           issue: { createdById: issue.createdById, resolvedAt: issue.resolvedAt },
         });
-        if (!check.ok) {
-          skipped.push({ id, issueNumber: issue.issueNumber, reason: check.reason });
+        // FR-2.8 / FR-2.6 - the same close-reason rule as a single change.
+        const verdict = check.ok
+          ? checkCloseReason({ from: issue.status, to: body.status, closeReason: body.closeReason })
+          : check;
+        if (!verdict.ok) {
+          skipped.push({ id, issueNumber: issue.issueNumber, reason: verdict.reason });
           continue;
         }
       }
@@ -963,7 +1006,7 @@ issuesRouter.delete(
 async function detail(id: string, user: ReturnType<typeof currentUser>) {
   const issue = await prisma.issueReport.findUniqueOrThrow({
     where: { id },
-    select: issueDetailSelect,
+    select: issueDetailSelect(user),
   });
   return decorate(issue, user);
 }
@@ -991,6 +1034,8 @@ function decorate(
     ...shapeIssue(rest as Record<string, unknown>, user.role),
     isFollowing: (followers ?? []).some((f) => f.userId === user.id),
     isCreator: issue.creator?.id === user.id,
+    // FR-1.5 - a hint for the edit screen; PATCH /:id checks again.
+    canEdit: checkReportEdit(user, { createdById: issue.creator?.id ?? null, status: issue.status }).ok,
     availableTransitions: availableTransitions({
       from: issue.status,
       actor: { kind: 'user', role: user.role, userId: user.id },
@@ -1017,6 +1062,20 @@ function webhookEventForStatus(
   if (to === 'closed') return 'issue.closed';
   if (to === 'open' && from === 'resolved') return 'issue.reopened';
   return null;
+}
+
+/**
+ * FR-2.1 / FR-12.10 - an issue filed through the module stays with the app it
+ * came from. Its external reporter belongs to that one application: moved, the
+ * issue would be shown to another app's users and its webhooks aimed at the
+ * wrong integration. Called only when the application really changes.
+ */
+function assertApplicationMovable(issue: { source: string }) {
+  if (issue.source === 'embed') {
+    throw unprocessable(
+      'This issue was reported from inside an app, so it stays with that application.',
+    );
+  }
 }
 
 async function assertApplicationUsable(id: number) {

@@ -105,13 +105,18 @@ export async function purgeExpiredAttachments(now = new Date()): Promise<number>
   return purged;
 }
 
-/** Housekeeping: expired sessions and used invite links need not be kept. */
+/**
+ * Housekeeping: expired sessions and used invite links need not be kept, nor
+ * passkey (WebAuthn) challenges past their five minutes: an expired one is
+ * already refused, this only stops the table growing.
+ */
 export async function pruneExpiredSessions(now = new Date()): Promise<number> {
-  const [sessions, invites] = await Promise.all([
+  const [sessions, invites, challenges] = await Promise.all([
     prisma.session.deleteMany({
       where: { OR: [{ expiresAt: { lt: now } }, { revokedAt: { lt: new Date(now.getTime() - 30 * 86_400_000) } }] },
     }),
     prisma.inviteToken.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 30 * 86_400_000) } } }),
+    prisma.webauthnChallenge.deleteMany({ where: { expiresAt: { lt: now } } }),
   ]);
-  return sessions.count + invites.count;
+  return sessions.count + invites.count + challenges.count;
 }

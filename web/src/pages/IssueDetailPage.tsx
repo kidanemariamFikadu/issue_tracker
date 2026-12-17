@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNow } from 'date-fns';
 import { ApiError, api } from '../lib/api';
@@ -15,16 +15,21 @@ import {
 import { Page, Panel, focusRing } from '../components/design';
 import { AttachmentList } from '../components/AttachmentList';
 import { CommentThread } from '../components/CommentThread';
+import { IssueEditForm } from '../components/IssueEditForm';
 import { IssueHistory } from '../components/IssueHistory';
 import { LinkedIncidentsPanel } from '../components/incidents/LinkedIncidentsPanel';
 import { TriagePanel } from '../components/TriagePanel';
 import type { Issue, IssueStatus } from '../lib/types';
 import { STATUS_LABELS } from '../lib/types';
 
+const PLATFORM_LABELS = { web: 'Web', android: 'Android', ios: 'iOS' } as const;
+
 /** FR-3.3 - the full record, its attachments, the comment thread and the history. */
 export function IssueDetailPage() {
   const { id = '' } = useParams();
   const { can, session } = useAuth();
+  /** FR-1.5 - the edit screen is ?edit=1, so it can be linked to and closed by going back. */
+  const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   /** Set when an issue filed from an incident could not be linked back to it (FR-13.11). */
@@ -96,6 +101,16 @@ export function IssueDetailPage() {
   }
 
   const issue = issueQuery.data!;
+  const mayEdit = issue.canEdit && !issue.isDeleted;
+  const editing = mayEdit && params.get('edit') === '1';
+  const stopEditing = () =>
+    setParams(
+      (current) => {
+        current.delete('edit');
+        return current;
+      },
+      { replace: true },
+    );
 
   return (
     <Page>
@@ -169,6 +184,7 @@ export function IssueDetailPage() {
             {issue.original.issueNumber}
           </Link>{' '}
           — {issue.original.issue}
+          {issue.original.isDeleted && ' (deleted)'}
         </Alert>
       )}
       {issue.duplicates.length > 0 && (
@@ -183,6 +199,7 @@ export function IssueDetailPage() {
                   {duplicate.issueNumber}
                 </Link>{' '}
                 {duplicate.issue}
+                {duplicate.isDeleted && <span className="text-slate-500"> (deleted)</span>}
               </li>
             ))}
           </ul>
@@ -206,6 +223,9 @@ export function IssueDetailPage() {
       <div className="grid gap-5 lg:grid-cols-3">
         {/* The record and the thread */}
         <div className="space-y-5 lg:col-span-2">
+          {editing ? (
+            <IssueEditForm key={issue.id} issue={issue} onDone={stopEditing} />
+          ) : (
           <Panel title="Details">
             <dl className="space-y-4 text-sm">
               <div>
@@ -224,6 +244,7 @@ export function IssueDetailPage() {
               </div>
             </dl>
           </Panel>
+          )}
 
           {/* FR-12.6 / FR-12.11 - what the app sent, and who reported it. */}
           {issue.source === 'embed' && (
@@ -251,12 +272,10 @@ export function IssueDetailPage() {
                   <Detail label="App version" value={issue.clientContext.appVersion} />
                 )}
                 {issue.clientContext?.platform && (
-                  <Detail
-                    label="Platform"
-                    value={`${issue.clientContext.platform}${
-                      issue.clientContext.osVersion ? ` · ${issue.clientContext.osVersion}` : ''
-                    }`}
-                  />
+                  <Detail label="Platform" value={PLATFORM_LABELS[issue.clientContext.platform]} />
+                )}
+                {issue.clientContext?.osVersion && (
+                  <Detail label="Operating system version" value={issue.clientContext.osVersion} />
                 )}
                 {issue.clientContext?.deviceModel && (
                   <Detail label="Device" value={issue.clientContext.deviceModel} />
@@ -277,7 +296,7 @@ export function IssueDetailPage() {
             </Panel>
           )}
 
-          {issue.attachments.length > 0 && (
+          {!editing && issue.attachments.length > 0 && (
             <Panel title={`Attachments (${issue.attachments.length})`}>
               <AttachmentList attachments={issue.attachments} />
             </Panel>
@@ -353,7 +372,7 @@ export function IssueDetailPage() {
 
           {/* FR-2.1, FR-2.2, FR-2.6 - developer and admin controls. */}
           {(can('issue.triage') || can('issue.assign')) && !issue.isDeleted && (
-            <TriagePanel issue={issue} onError={setActionError} />
+            <TriagePanel key={issue.application.id} issue={issue} onError={setActionError} />
           )}
 
           {/* FR-13.11 - only the incidents this viewer can see; nothing otherwise. */}
@@ -388,8 +407,8 @@ export function IssueDetailPage() {
           )}
 
           {/* FR-1.5 - the reporter can edit their own issue while it is open. */}
-          {issue.isCreator &&
-            (issue.status === 'open' || issue.status === 'in_progress') &&
+          {mayEdit &&
+            !editing &&
             session && (
               <Panel title="Your report">
                 <p className="text-sm text-slate-600">
@@ -476,9 +495,11 @@ function StatusAction({
             onChange={(event) => setReason(event.target.value)}
           >
             <option value="not_a_bug">Not a bug</option>
-            <option value="duplicate">Duplicate</option>
             <option value="other">Other</option>
           </select>
+          <span className="mt-1 block font-normal">
+            For a duplicate, use “Close as duplicate” under Triage, which links the original.
+          </span>
         </label>
         <div className="flex gap-2">
           <Button type="submit" size="sm" variant="primary" disabled={pending}>

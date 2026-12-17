@@ -11,7 +11,6 @@ import {
 } from 'recharts';
 import { api } from '../lib/api';
 import { inclusiveRangeText } from '../lib/report-range';
-import { useBrandColors } from '../lib/branding';
 import { PRIORITY_LABELS } from '../lib/types';
 import type { Priority } from '../lib/types';
 import { Alert, EmptyState, IssueLink, Spinner } from '../components/ui';
@@ -22,6 +21,8 @@ type FlowProps = { queryString: string };
 
 const AXIS = C.axis;
 const GRID = '#E3E8EB';
+/** FR-8.8 - chart series keep their own colour; they do not follow the brand theme. */
+const SERIES_COLOUR = '#4f46e5';
 
 /* ---------------------------------------------------------------------------
  * Shared helpers
@@ -242,7 +243,7 @@ function ResponseTable({
   const head = `${table.headCell} text-right`;
   return (
     <div className={`${table.wrap} relative`}>
-      <table className="w-full min-w-[52rem] text-sm">
+      <table className="w-full min-w-[64rem] text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className={table.head}>
@@ -254,6 +255,12 @@ function ResponseTable({
             </th>
             <th scope="col" className={head}>
               Assignment median
+            </th>
+            <th scope="col" className={head}>
+              Assignment P90
+            </th>
+            <th scope="col" className={head}>
+              Not assigned
             </th>
             <th scope="col" className={head}>
               Response median
@@ -268,7 +275,7 @@ function ResponseTable({
               Before next working day
             </th>
             <th scope="col" className={head}>
-              Waiting
+              No response
             </th>
           </tr>
         </thead>
@@ -281,6 +288,8 @@ function ResponseTable({
               </th>
               <td className={num}>{row.issues}</td>
               <td className={num}>{formatDuration(row.assignment.medianHours)}</td>
+              <td className={num}>{formatDuration(row.assignment.p90Hours)}</td>
+              <td className={num}>{row.assignment.pending}</td>
               <td className={num}>{formatDuration(row.response.medianHours)}</td>
               <td className={num}>{formatDuration(row.response.p90Hours)}</td>
               <td className={num}>
@@ -477,8 +486,8 @@ function RateTable({
                 <div className="flex items-center gap-2">
                   <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-100" aria-hidden>
                     <div
-                      className="h-full rounded-full bg-secondary"
-                      style={{ width: `${Math.min(100, row.ratePct ?? 0)}%` }}
+                      className="h-full rounded-full"
+                      style={{ width: `${Math.min(100, row.ratePct ?? 0)}%`, backgroundColor: SERIES_COLOUR }}
                     />
                   </div>
                   <span className="tabular-nums text-slate-700">{pctText(row.ratePct)}</span>
@@ -529,7 +538,6 @@ export function BacklogTrendReport(props: FlowProps) {
 }
 
 function BacklogBody({ data }: { data: BacklogReport }) {
-  const { secondaryColor } = useBrandColors();
   const { summary } = data;
 
   if (data.steps.length === 0) {
@@ -611,7 +619,7 @@ function BacklogBody({ data }: { data: BacklogReport }) {
                 type="monotone"
                 dataKey="backlog"
                 name="Backlog"
-                stroke={secondaryColor}
+                stroke={SERIES_COLOUR}
                 strokeWidth={2}
                 dot={{ r: 3, strokeWidth: 2, fill: '#fff' }}
                 isAnimationActive={false}

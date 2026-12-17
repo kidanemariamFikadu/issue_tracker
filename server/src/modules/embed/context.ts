@@ -1,10 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
-import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { env } from '../../env.js';
 import { forbidden, unauthorized } from '../../lib/errors.js';
 import { verifyIdentityToken } from '../../domain/integrations.js';
+
+export { clientContextSchema } from './client-context.js';
 
 /**
  * FR-12.2 / FR-12.3 / NFR-9 - the module's front door.
@@ -134,6 +135,32 @@ export async function authenticateEmbed(req: Request, res: Response, next: NextF
     if (!integration || !integration.enabled) {
       throw unauthorized('That app key is not valid.');
     }
+
+    /**
+     * FR-12.4 - the allowed-origin list governs two different things, and they
+     * must not be confused:
+     *
+     *  - which sites may *frame* the hosted page, enforced by frame-ancestors
+     *    where the page is served;
+     *  - which sites may call this API *cross-origin*, enforced here, for an
+     *    app that builds its own screens against the module API.
+     *
+     * The hosted page is served by the tracker, so its own calls carry the
+     * tracker's origin. Browsers omit Origin on a same-origin GET but send it
+     * on a same-origin POST, so without this the page could read but not write.
+     */
+    const origin = req.header('origin');
+    const ownOrigin = `${req.protocol}://${req.get('host') ?? ''}`;
+
+    if (origin && origin !== ownOrigin) {
+      if (!integration.allowedOrigins.includes(origin)) {
+        throw forbidden('This site is not allowed to use the reporting module for that app.');
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'false');
+      res.setHeader('Vary', 'Origin');
+    }
+
     if (!integration.application.active) {
       throw forbidden('That application is no longer accepting issues.');
     }
@@ -185,31 +212,6 @@ export async function authenticateEmbed(req: Request, res: Response, next: NextF
       reporter,
     };
 
-    /**
-     * FR-12.4 - the allowed-origin list governs two different things, and they
-     * must not be confused:
-     *
-     *  - which sites may *frame* the hosted page, enforced by frame-ancestors
-     *    where the page is served;
-     *  - which sites may call this API *cross-origin*, enforced here, for an
-     *    app that builds its own screens against the module API.
-     *
-     * The hosted page is served by the tracker, so its own calls carry the
-     * tracker's origin. Browsers omit Origin on a same-origin GET but send it
-     * on a same-origin POST, so without this the page could read but not write.
-     */
-    const origin = req.header('origin');
-    const ownOrigin = `${req.protocol}://${req.get('host') ?? ''}`;
-
-    if (origin && origin !== ownOrigin) {
-      if (!integration.allowedOrigins.includes(origin)) {
-        throw forbidden('This site is not allowed to use the reporting module for that app.');
-      }
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Credentials', 'false');
-      res.setHeader('Vary', 'Origin');
-    }
-
     return next();
   } catch (error) {
     return next(error);
@@ -221,15 +223,34 @@ export function embedContext(req: Request): EmbedContext {
   return req.embed;
 }
 
-/** FR-12.6 - the context the host app sends with an issue. Never reporter-editable. */
-export const clientContextSchema = z
-  .object({
-    appVersion: z.string().max(60).optional(),
-    platform: z.enum(['web', 'android', 'ios']).optional(),
-    osVersion: z.string().max(60).optional(),
-    deviceModel: z.string().max(120).optional(),
-    screen: z.string().max(200).optional(),
-    language: z.string().max(35).optional(),
-  })
-  .strict()
-  .optional();
+/**
+ * FR-12.4 - the preflight for an app that calls the module API from its own web
+ * origin. A browser sends it without the app key, so it can only ask whether the
+ * origin is on some registered, enabled app's list; the request that follows is
+ * held to the list of the app whose key it carries (`authenticateEmbed`).
+ * Credentials are never allowed: the module does not use cookies.
+ */
+export async function embedPreflight(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.setHeader('Vary', 'Origin');
+    const origin = req.header('origin');
+    const known = origin
+      ? await prisma.appIntegration.findFirst({
+          where: { enabled: true, application: { active: true }, allowedOrigins: { has: origin } },
+          select: { id: true },
+        })
+      : null;
+    if (origin && known) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'authorization, content-type, x-app-key, x-identity-token',
+      );
+      res.setHeader('Access-Control-Max-Age', '600');
+    }
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}

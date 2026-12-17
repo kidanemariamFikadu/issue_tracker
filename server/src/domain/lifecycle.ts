@@ -125,6 +125,31 @@ export function canTransition(params: {
   return { ok: false, reason: `You are not allowed to move an issue to ${label(to)}.` };
 }
 
+/**
+ * FR-2.8 / FR-2.6 - the reason that goes with a close, for the ordinary status
+ * change, the board and bulk triage alike. Closing an issue that is not Resolved
+ * needs one, and "duplicate" is not accepted here: it names no original, so only
+ * the mark-as-duplicate action may record it.
+ */
+export function checkCloseReason(params: {
+  from: IssueStatus;
+  to: IssueStatus;
+  closeReason?: 'duplicate' | 'not_a_bug' | 'other';
+}): TransitionCheck {
+  if (params.to !== 'closed') return { ok: true };
+  if (params.closeReason === 'duplicate') {
+    return {
+      ok: false,
+      reason:
+        'To close an issue as a duplicate, use "Close as duplicate" on the issue and give the original issue number.',
+    };
+  }
+  if (!params.closeReason && params.from !== 'resolved') {
+    return { ok: false, reason: 'Say why the issue is being closed.' };
+  }
+  return { ok: true };
+}
+
 /** Transitions available to this actor right now - drives the UI without being the authority. */
 export function availableTransitions(params: {
   from: IssueStatus;

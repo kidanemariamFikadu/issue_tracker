@@ -25,7 +25,13 @@ export async function buildIssueWhere(
   if (q.applicationId) clauses.push({ applicationId: q.applicationId });
   if (q.categoryId) clauses.push({ categoryId: q.categoryId });
   if (q.priority) clauses.push({ priority: q.priority });
-  if (q.status) clauses.push({ status: q.status });
+  if (q.status) {
+    clauses.push({ status: q.status === 'done' ? { in: ['resolved', 'closed'] } : q.status });
+  }
+  if (q.createdFrom) clauses.push({ createdAt: { gte: new Date(`${q.createdFrom}T00:00:00Z`) } });
+  if (q.createdTo) {
+    clauses.push({ createdAt: { lt: new Date(Date.parse(`${q.createdTo}T00:00:00Z`) + 86_400_000) } });
+  }
   if (q.assignedTo) clauses.push({ assignedTo: q.assignedTo });
 
   // FR-4.2 - filter by source, and open one external reporter's whole history.
@@ -106,8 +112,23 @@ export function issueOrderBy(
   }
 }
 
-/** The shape the list and detail views render. */
-export const issueListSelect = {
+/**
+ * The shape the list and detail views render, for this viewer. GAP-4 / FR-3.6 -
+ * the comment count covers live comments the viewer may read, nothing else.
+ */
+export function issueListSelect(user: AuthUser) {
+  return {
+    ...listFields,
+    _count: {
+      select: {
+        comments: { where: { ...notDeleted, AND: [commentVisibilityFilter(user)] } },
+        attachments: true,
+      },
+    },
+  } satisfies Prisma.IssueReportSelect;
+}
+
+const listFields = {
   id: true,
   issueNumber: true,
   issue: true,
@@ -136,21 +157,33 @@ export const issueListSelect = {
       application: { select: { id: true, name: true } },
     },
   },
-  _count: { select: { comments: true, attachments: true } },
 } satisfies Prisma.IssueReportSelect;
 
-export const issueDetailSelect = {
-  ...issueListSelect,
+export function issueDetailSelect(user: AuthUser) {
+  return {
+    ...issueListSelect(user),
+    ...detailFields,
+    // GAP-4 - deleted duplicates are left out for all but those who may see
+    // deleted issues (FR-8.5); `shapeIssue` does the same for the original.
+    duplicates: {
+      ...(can(user.role, 'issue.delete') ? {} : { where: notDeleted }),
+      select: { id: true, issueNumber: true, issue: true, deletedAt: true },
+    },
+  } satisfies Prisma.IssueReportSelect;
+}
+
+const detailFields = {
   description: true,
   stepsToReproduce: true,
   expectedActual: true,
   closedAt: true,
   attachmentsPurgedAt: true,
+  // FR-12.6 - what the host app sent; staff only, see `shapeIssue`.
+  clientContext: true,
   agent: {
     select: { id: true, lershaId: true, firstName: true, middleName: true, lastName: true, phone: true },
   },
-  original: { select: { id: true, issueNumber: true, issue: true, status: true } },
-  duplicates: { select: { id: true, issueNumber: true, issue: true } },
+  original: { select: { id: true, issueNumber: true, issue: true, status: true, deletedAt: true } },
   attachments: {
     select: {
       id: true,
@@ -211,7 +244,11 @@ export async function similarIssues(params: {
 /**
  * FR-12.11 - an external reporter's email and phone are shown only to
  * developers and admins. A staff reporter who can see a module-filed issue
- * under Q2 sees the name and source app, and nothing else.
+ * under Q2 sees the name and source app, and nothing else. The app context
+ * (FR-12.6) is likewise for those who work the issue (issue.view.all).
+ *
+ * GAP-4 - a link to a deleted issue is shown only to those who may see deleted
+ * issues (FR-8.5), and marked as such.
  *
  * Applied to every issue leaving the API, so a new endpoint cannot forget it.
  */
@@ -219,32 +256,43 @@ export function shapeIssue<
   T extends {
     externalReporter?: ExternalReporterShape | null;
     agent?: { phone?: string | null } | null;
-    original?: { id: string; issueNumber: string } | null;
-    duplicates?: { id: string; issueNumber: string }[];
+    original?: LinkedIssue | null;
+    duplicates?: LinkedIssue[];
+    clientContext?: unknown;
   },
 >(issue: T, role: Role): T {
-  if (can(role, 'issue.view.all')) return issue;
-
   const shaped: T = { ...issue };
+  const seesDeleted = can(role, 'issue.delete');
+  const marked = ({ deletedAt, ...link }: LinkedIssue) => ({ ...link, isDeleted: Boolean(deletedAt) });
+  const readable = (link: LinkedIssue) => seesDeleted || !link.deletedAt;
+
+  if (issue.original) {
+    shaped.original = (readable(issue.original) ? marked(issue.original) : null) as T['original'];
+  }
+  if (issue.duplicates) {
+    shaped.duplicates = issue.duplicates.filter(readable).map(marked) as T['duplicates'];
+  }
+
+  if (can(role, 'issue.view.all')) return shaped;
 
   if (issue.externalReporter) {
     const { email: _email, phone: _phone, externalUserId: _id, ...rest } = issue.externalReporter;
     shaped.externalReporter = rest as ExternalReporterShape;
   }
+  delete shaped.clientContext;
   // A reporter has no need for the agent's phone number, nor for the titles of
   // issues they may not otherwise be able to see.
   if (issue.agent) {
     const { phone: _p, ...agent } = issue.agent;
     shaped.agent = agent as T['agent'];
   }
-  if (issue.original) {
-    shaped.original = { id: issue.original.id, issueNumber: issue.original.issueNumber } as T['original'];
-  }
-  if (issue.duplicates) {
-    shaped.duplicates = issue.duplicates.map((d) => ({ id: d.id, issueNumber: d.issueNumber })) as T['duplicates'];
-  }
+  const bare = (link: LinkedIssue) => ({ id: link.id, issueNumber: link.issueNumber });
+  if (shaped.original) shaped.original = bare(shaped.original) as T['original'];
+  if (shaped.duplicates) shaped.duplicates = shaped.duplicates.map(bare) as T['duplicates'];
   return shaped;
 }
+
+type LinkedIssue = { id: string; issueNumber: string; deletedAt?: Date | null };
 
 type ExternalReporterShape = {
   id: string;
@@ -255,7 +303,11 @@ type ExternalReporterShape = {
   application?: { id: number; name: string };
 };
 
-/** NFR-5 - record a change to status, priority, assignee, category or application. */
+/**
+ * NFR-5 - record a change to status, priority, assignee, category or application,
+ * and a reporter's edits to the text and attachments (FR-1.5). The flow reports
+ * read only the `status` and `assignee` fields.
+ */
 export async function recordEvents(
   client: Prisma.TransactionClient,
   issueReportId: string,

@@ -1,5 +1,6 @@
 import { prisma, type Tx } from '../prisma.js';
 import { canSeeIncidentShape } from './incident-visibility.js';
+import { ASSIGNABLE_ROLES } from './permissions.js';
 import { isSevere, type ExternalAudience } from './incident-rules.js';
 
 /**
@@ -164,7 +165,8 @@ export async function queueIncidentEmail(
       deletedAt: null,
       OR: [
         ...(kind === 'lead' ? [] : [{ role: 'admin' as const }]),
-        ...(incident.leadId ? [{ id: incident.leadId }] : []),
+        // FR-13.7 - the lead only while they can still lead (not after a demotion).
+        ...(incident.leadId ? [{ id: incident.leadId, role: { in: ASSIGNABLE_ROLES } }] : []),
       ],
     },
     select: { id: true },

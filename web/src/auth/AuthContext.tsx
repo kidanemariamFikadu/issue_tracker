@@ -1,7 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, api } from '../lib/api';
-import type { Permission, Session } from '../lib/types';
+import type { AuthenticationResponseJSON } from '../lib/passkeys';
+import type { Permission, SecondFactorMethod, Session } from '../lib/types';
+
+/** The second step of sign-in: an authenticator or recovery code, or a passkey. */
+export type SecondFactor = { twoFactorCode: string } | { passkey: AuthenticationResponseJSON };
 
 type AuthState = {
   session: Session | null;
@@ -11,9 +15,10 @@ type AuthState = {
   login: (
     email: string,
     password: string,
-    twoFactorCode?: string,
+    second?: SecondFactor,
   ) => Promise<
-    { twoFactorRequired: true } | { session: Session; recoveryCodesLeft?: number }
+    | { twoFactorRequired: true; methods: SecondFactorMethod[] }
+    | { session: Session; recoveryCodesLeft?: number }
   >;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -45,14 +50,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh().catch(() => setLoading(false));
   }, [refresh]);
 
-  const login = useCallback<AuthState['login']>(async (email, password, twoFactorCode) => {
-    const result = await api.post<Session | { twoFactorRequired: true }>('/auth/login', {
-      email,
-      password,
-      ...(twoFactorCode ? { twoFactorCode } : {}),
-    });
+  const login = useCallback<AuthState['login']>(async (email, password, second) => {
+    const result = await api.post<
+      Session | { twoFactorRequired: true; methods: SecondFactorMethod[] }
+    >('/auth/login', { email, password, ...(second ?? {}) });
 
-    if ('twoFactorRequired' in result) return { twoFactorRequired: true };
+    if ('twoFactorRequired' in result) {
+      return { twoFactorRequired: true, methods: result.methods ?? ['totp'] };
+    }
     const { recoveryCodesLeft, ...rest } = result;
     setSessionState(rest);
     return {

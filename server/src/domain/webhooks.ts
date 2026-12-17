@@ -70,6 +70,28 @@ export type WebhookPayload = {
 };
 
 /**
+ * FR-12.10 - whether an event on an issue may be told to the issue's app at all.
+ *
+ *  - only a module-filed issue with an external reporter has anyone to tell;
+ *  - never when the reporter caused the event themselves;
+ *  - never to an application other than the reporter's own. An external reporter
+ *    belongs to exactly one app (FR-12.3), and the issue cannot be moved (FR-2.1);
+ *    this is the defence in case a row was moved some other way, so one app's
+ *    user identifiers and issue numbers never reach another app's endpoint.
+ */
+export function webhookAllowed(p: {
+  source: string;
+  issueApplicationId: number;
+  reporterApplicationId: number | null;
+  externalReporterId: string | null;
+  actorExternalReporterId: string | null;
+}): boolean {
+  if (p.source !== 'embed' || !p.externalReporterId || p.reporterApplicationId === null) return false;
+  if (p.actorExternalReporterId && p.actorExternalReporterId === p.externalReporterId) return false;
+  return p.reporterApplicationId === p.issueApplicationId;
+}
+
+/**
  * Queues a webhook if the issue came from a registered app that wants one.
  * Safe to call for any issue: a staff-filed one, an app with no webhook URL, or
  * a disabled integration simply queues nothing.
@@ -94,7 +116,7 @@ export async function queueWebhook(
       status: true,
       source: true,
       externalReporterId: true,
-      externalReporter: { select: { externalUserId: true } },
+      externalReporter: { select: { externalUserId: true, applicationId: true } },
       application: {
         select: {
           id: true,
@@ -105,10 +127,19 @@ export async function queueWebhook(
     },
   });
 
-  if (!issue || issue.source !== 'embed' || !issue.externalReporter) return false;
-  if (params.actorExternalReporterId && params.actorExternalReporterId === issue.externalReporterId) {
+  if (!issue) return false;
+  if (
+    !webhookAllowed({
+      source: issue.source,
+      issueApplicationId: issue.application.id,
+      reporterApplicationId: issue.externalReporter?.applicationId ?? null,
+      externalReporterId: issue.externalReporterId,
+      actorExternalReporterId: params.actorExternalReporterId ?? null,
+    })
+  ) {
     return false;
   }
+  if (!issue.externalReporter) return false;
 
   const integration = issue.application.integration;
   if (!integration?.enabled || !integration.webhookUrl) return false;

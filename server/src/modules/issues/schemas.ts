@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { booleanParam } from '../../lib/params.js';
+import { dateOnly } from '../reports/filters.js';
 
 /** FR-1.1 - the required intake fields. All of these are required at intake (G2). */
 export const createIssueSchema = z.object({
@@ -15,9 +16,21 @@ export const createIssueSchema = z.object({
   categoryId: z.coerce.number().int().positive().optional().nullable(),
 });
 
+/** A multipart form sends line breaks as CRLF; they are stored as plain newlines. */
+const edited = (schema: z.ZodString) =>
+  z.preprocess((v) => (typeof v === 'string' ? v.replace(/\r\n/g, '\n') : v), schema).optional();
+
 /** FR-1.5 - the fields a reporter may edit on their own issue while Open or In Progress. */
-export const updateIssueSchema = createIssueSchema.partial().omit({ categoryId: true }).extend({
-  removeAttachmentIds: z.array(z.string().uuid()).optional(),
+export const updateIssueSchema = z.object({
+  applicationId: createIssueSchema.shape.applicationId.optional(),
+  issue: edited(createIssueSchema.shape.issue),
+  description: edited(createIssueSchema.shape.description),
+  stepsToReproduce: edited(createIssueSchema.shape.stepsToReproduce),
+  expectedActual: edited(createIssueSchema.shape.expectedActual),
+  // A multipart form with one file to remove sends a single string.
+  removeAttachmentIds: z
+    .preprocess((v) => (typeof v === 'string' ? [v] : v), z.array(z.string().uuid()))
+    .optional(),
 });
 
 /** FR-2.1 - triage fields, for developers and admins. */
@@ -74,8 +87,12 @@ export const listIssuesSchema = z.object({
   applicationId: z.coerce.number().int().positive().optional(),
   categoryId: z.coerce.number().int().positive().optional(),
   priority: z.enum(['not_set', 'low', 'medium', 'high']).optional(),
-  status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
+  /** `done` is Resolved or Closed, as the dashboard counts it (FR-6.1). */
+  status: z.enum(['open', 'in_progress', 'resolved', 'closed', 'done']).optional(),
   assignedTo: z.string().uuid().optional(),
+  /** Filed on or between these UTC days, both included (FR-6.1). */
+  createdFrom: dateOnly.optional(),
+  createdTo: dateOnly.optional(),
   /** FR-4.3 - quick toggles. */
   mine: booleanParam().optional(),
   assignedToMe: booleanParam().optional(),

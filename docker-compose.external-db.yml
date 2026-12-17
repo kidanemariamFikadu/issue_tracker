@@ -1,0 +1,39 @@
+# Add-on for docker-compose.prod.yml: use an EXTERNAL PostgreSQL (another server or a
+# managed service) instead of the bundled `db` container. Use it as a second -f file:
+#
+#   docker compose --env-file .env.production \
+#     -f docker-compose.prod.yml -f docker-compose.external-db.yml up -d --build
+#
+# What it does: parks `db` under a profile nobody enables (no container, no volume use),
+# removes every depends_on on it, and mounts an optional CA certificate. The connection
+# itself is DATABASE_URL from .env.production, which the base file already prefers over
+# the POSTGRES_* values; POSTGRES_PASSWORD is not needed in this mode.
+# Needs Docker Compose 2.24 or newer (the !reset and !override tags). See
+# docs/DEPLOYMENT.md, "External PostgreSQL".
+
+x-db-ca: &db-ca
+  # DB_CA_FILE: absolute host path of the PEM certificate of the CA that signed the
+  # database server's certificate, mounted read-only at /certs/db-ca.crt. Then add
+  # sslaccept=strict&sslcert=/certs/db-ca.crt to DATABASE_URL. Unset, an empty
+  # placeholder file is mounted and never read.
+  - ${DB_CA_FILE:-./docker/db-ca.none}:/certs/db-ca.crt:ro
+
+services:
+  db:
+    profiles: ["bundled-db-disabled"]
+
+  migrate:
+    depends_on: !reset {}
+    volumes: *db-ca
+
+  app:
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+    volumes: *db-ca
+
+  scheduler:
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+    volumes: *db-ca

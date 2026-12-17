@@ -4,6 +4,7 @@ import {
   RETRY_SCHEDULE_MINUTES,
   signWebhook,
   verifyWebhook,
+  webhookAllowed,
 } from './webhooks.js';
 
 /** FR-12.10 - the signature a receiving app checks, and the retry window. */
@@ -86,5 +87,33 @@ describe('the retry schedule', () => {
 
   it('gives up rather than retrying forever', () => {
     expect(RETRY_SCHEDULE_MINUTES.length).toBeLessThan(20);
+  });
+});
+
+describe('webhookAllowed (FR-12.10)', () => {
+  const base = {
+    source: 'embed',
+    issueApplicationId: 1,
+    reporterApplicationId: 1,
+    externalReporterId: 'r1',
+    actorExternalReporterId: null,
+  };
+
+  it('tells the app a module-filed issue came from', () => {
+    expect(webhookAllowed(base)).toBe(true);
+  });
+
+  it("never tells an application other than the reporter's own", () => {
+    expect(webhookAllowed({ ...base, issueApplicationId: 2 })).toBe(false);
+  });
+
+  it('has nobody to tell about a staff-filed issue', () => {
+    expect(webhookAllowed({ ...base, source: 'staff' })).toBe(false);
+    expect(webhookAllowed({ ...base, externalReporterId: null, reporterApplicationId: null })).toBe(false);
+  });
+
+  it('does not tell the app what its own user just did', () => {
+    expect(webhookAllowed({ ...base, actorExternalReporterId: 'r1' })).toBe(false);
+    expect(webhookAllowed({ ...base, actorExternalReporterId: 'r2' })).toBe(true);
   });
 });

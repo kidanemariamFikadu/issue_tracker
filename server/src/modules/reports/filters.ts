@@ -16,7 +16,7 @@ const MAX_RANGE_DAYS = 366 * 5;
 /** Up to this many days a custom range is drawn day by day; beyond it, month by month. */
 export const DAILY_STEP_MAX_DAYS = 92;
 
-const dateOnly = z
+export const dateOnly = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-11-30.')
   // Date.parse rolls 31 February over to March, so check the date reads back the same.
@@ -124,6 +124,54 @@ export function windowForRange(from: string, to: string): ReportWindow {
     previousSince: new Date(since.getTime() - length),
     buckets,
   };
+}
+
+export type ReportGrain = 'week' | 'month' | 'year';
+
+/** The start of the UTC day, ISO week, month or year `date` falls in, as PostgreSQL's date_trunc. */
+function truncate(date: Date, step: Granularity | ReportGrain): Date {
+  const y = date.getUTCFullYear();
+  if (step === 'year') return new Date(Date.UTC(y, 0, 1));
+  if (step === 'month') return new Date(Date.UTC(y, date.getUTCMonth(), 1));
+  const day = new Date(Date.UTC(y, date.getUTCMonth(), date.getUTCDate()));
+  if (step === 'week') day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day;
+}
+
+function shift(date: Date, step: ReportGrain, by: number): Date {
+  const moved = new Date(date);
+  if (step === 'week') moved.setUTCDate(moved.getUTCDate() + 7 * by);
+  else if (step === 'month') moved.setUTCMonth(moved.getUTCMonth() + by);
+  else moved.setUTCFullYear(moved.getUTCFullYear() + by);
+  return moved;
+}
+
+const PERIODS_SHOWN = 12;
+
+/**
+ * FR-7.1 / FR-7.2 / FR-7.8 - what the general and user reports cover: the last
+ * twelve weeks, months or years (this one included), as `granularity` says, or
+ * a custom range drawn day by day or month by month by its length. `periods`
+ * are the starts date_trunc(step, ...) yields, so empty ones can be shown.
+ */
+export function reportPeriods(
+  q: { granularity: ReportGrain; from?: string | undefined; to?: string | undefined },
+  now = new Date(),
+): { step: Granularity | ReportGrain; from: Date; to: Date; periods: Date[] } {
+  if (q.from && q.to) {
+    const w = windowForRange(q.from, q.to);
+    return {
+      step: w.granularity,
+      from: w.since,
+      to: w.until,
+      periods: w.buckets.map((b) => truncate(b.start, w.granularity)),
+    };
+  }
+  const current = truncate(now, q.granularity);
+  const periods = Array.from({ length: PERIODS_SHOWN }, (_, i) =>
+    shift(current, q.granularity, i - (PERIODS_SHOWN - 1)),
+  );
+  return { step: q.granularity, from: periods[0]!, to: now, periods };
 }
 
 /** The window a request asks for: a custom range if given, else the period (default week). */

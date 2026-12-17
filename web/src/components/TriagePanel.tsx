@@ -131,11 +131,20 @@ export function TriagePanel({
               </select>
             </Field>
 
-            <Field label="Application">
+            {/* FR-2.1 / FR-12.10 - a module-filed issue stays with the app it came from. */}
+            <Field
+              label="Application"
+              hint={
+                issue.source === 'embed'
+                  ? 'Reported from inside this app, so it stays with it.'
+                  : undefined
+              }
+            >
               <select
                 className={inputClass}
                 value={applicationId}
                 onChange={(event) => setApplicationId(event.target.value)}
+                disabled={issue.source === 'embed'}
               >
                 {(applications.data?.data ?? [])
                   .filter((a) => a.active || String(a.id) === applicationId)
@@ -210,7 +219,7 @@ export function TriagePanel({
               >
                 <Field
                   label="Duplicate of"
-                  hint="The original issue number, for example IR-00042. Its reporter will start following the original."
+                  hint="The original issue number, for example IR-00042. Its reporter will start following the original, if they can see it."
                 >
                   <input
                     type="text"

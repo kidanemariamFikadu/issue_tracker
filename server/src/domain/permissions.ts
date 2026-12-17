@@ -1,4 +1,4 @@
-import type { Role } from '@prisma/client';
+import type { IssueStatus, Role } from '@prisma/client';
 
 /**
  * Chapter 2 - the capability matrix. Every capability here is checked on the
@@ -19,6 +19,12 @@ export const PERMISSIONS = {
   'issue.triage': ['dev', 'admin'], // category, application, priority, status
   'issue.close.duplicate': ['dev', 'admin'],
   'issue.filter.assigned': ['dev', 'admin'],
+  /**
+   * FR-3.6 - send a comment on a module-filed issue to the external reporter, or
+   * change one they can already read. Only those who read the whole thread: a
+   * staff reporter's comment there stays inside the tracker.
+   */
+  'issue.comment.to_reporter': ['dev', 'admin'],
 
   // Admin
   'issue.assign': ['admin'],
@@ -58,6 +64,38 @@ export function permissionsFor(role: Role): Permission[] {
 /** NFR-2 - 2FA is required for admins and developers, optional for reporters. */
 export function twoFactorRequired(role: Role): boolean {
   return role === 'admin' || role === 'dev';
+}
+
+/** FR-1.5 - a report can be corrected only while it is still being worked on. */
+export const EDITABLE_STATUSES: IssueStatus[] = ['open', 'in_progress'];
+
+export type EditCheck = { ok: true } | { ok: false; why: 'not_yours' | 'status'; reason: string };
+
+/**
+ * FR-1.5 - who may change what a report says: its application, title,
+ * description, steps, expected and actual result, and its attachments.
+ *
+ * Only the person who filed it, whatever their role, and only while it is Open
+ * or In Progress. Developers and admins change category, application, priority
+ * and status of other people's issues through triage (FR-2.1), never the words.
+ * A module-filed issue has no staff creator, so no staff account can rewrite it;
+ * staff add files to it through a comment.
+ */
+export function checkReportEdit(
+  user: { id: string; role: Role },
+  issue: { createdById: string | null; status: IssueStatus },
+): EditCheck {
+  if (!can(user.role, 'issue.edit.own') || issue.createdById === null || issue.createdById !== user.id) {
+    return { ok: false, why: 'not_yours', reason: 'Only the person who reported an issue can edit it.' };
+  }
+  if (!EDITABLE_STATUSES.includes(issue.status)) {
+    return {
+      ok: false,
+      why: 'status',
+      reason: `A ${issue.status === 'resolved' ? 'resolved' : 'closed'} issue can no longer be edited.`,
+    };
+  }
+  return { ok: true };
 }
 
 /** FR-2.2 - issues may only be assigned to active admins or developers. */

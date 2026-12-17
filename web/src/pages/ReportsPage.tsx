@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
@@ -25,7 +25,7 @@ import { C, Page, PageHeader, Panel, card, table } from '../components/design';
 import { ReportFilters } from '../components/ReportFilters';
 import { useReportFilters, type ReportFiltersState } from '../lib/report-filters';
 import { REPORT_SECTIONS, type SectionDef } from '../lib/sections';
-import type { ReportKind } from '../lib/report-range';
+import { inclusiveRangeText, type ReportKind } from '../lib/report-range';
 import { IncidentReport } from './IncidentReport';
 import { BacklogTrendReport, ReopenRateReport, ResponseTimeReport } from './FlowReports';
 import type { IssueStatus, Priority } from '../lib/types';
@@ -43,9 +43,13 @@ const GRID = '#E3E8EB';
 
 type Granularity = 'week' | 'month' | 'year';
 
+/** How a series is stepped: the chosen grouping, or days or months for a custom range. */
+type Step = Granularity | 'day';
+type OpenByAge = { under_7: number; from_7_to_30: number; over_30: number };
+
 type GeneralReport = {
-  range: { from: string; to: string; granularity: Granularity };
-  totals: { created: number; resolved: number };
+  range: { from: string; to: string; granularity: Step };
+  totals: { created: number; resolved: number; medianResolveHours: number | null };
   series: {
     period: string;
     created: number;
@@ -58,18 +62,21 @@ type GeneralReport = {
     resolved: number;
     medianResolveHours: number | null;
   }[];
-  openByAge: { under_7: number; from_7_to_30: number; over_30: number };
+  openByAge: OpenByAge;
 };
 
 type UserReport = {
   user: { id: string; name: string; email: string; role: string; status: string };
-  asReporter: { total: number; series: { period: string; created: number }[] };
+  range: { from: string; to: string; granularity: Step };
+  asReporter: { total: number; series: { period: string; created: number }[]; openByAge: OpenByAge };
   asResolver: {
     total: number;
+    medianResolveHours: number | null;
     series: { period: string; resolved: number; medianResolveHours: number | null }[];
   };
   openAssigned: number;
-  currentlyAssigned: number;
+  openAssignedByAge: OpenByAge;
+  assignedEver: number;
 };
 
 type TriageReport = {
@@ -88,9 +95,15 @@ type TriageReport = {
   summary: {
     overdue: number;
     totalOpen: number;
-    triagedWithinOneDayPct: number;
+    /** G3 - of the new issues of the period; null when none can be judged yet. */
+    triagedWithinOneDayPct: number | null;
+    triagedWithin: number;
+    triagedLate: number;
+    triagedPending: number;
+    newIssues: number;
     target: number;
   };
+  range: { since: string; until: string };
   /** FR-7.3 - what the working-day arithmetic actually excluded. */
   workingDays: {
     excludesSundays: boolean;
@@ -138,7 +151,7 @@ function IssueReport({ section }: { section: SectionDef<ReportKind> }) {
       {/* No request goes out until a custom range is complete and valid. */}
       {filters.ready && kind === 'general' && <GeneralTab filters={filters} />}
       {filters.ready && kind === 'user' && <UserTab filters={filters} />}
-      {kind === 'triage' && <TriageTab filters={filters} />}
+      {filters.ready && kind === 'triage' && <TriageTab filters={filters} />}
       {filters.ready && kind === 'response' && <ResponseTimeReport queryString={filters.queryString} />}
       {filters.ready && kind === 'reopens' && <ReopenRateReport queryString={filters.queryString} />}
       {filters.ready && kind === 'backlog' && <BacklogTrendReport queryString={filters.queryString} />}
@@ -152,7 +165,6 @@ function IssueReport({ section }: { section: SectionDef<ReportKind> }) {
 
 function GeneralTab({ filters }: { filters: ReportFiltersState }) {
   const [showTable, setShowTable] = useState(false);
-  const granularity: Granularity = filters.values.granularity || 'month';
 
   const report = useQuery({
     queryKey: ['reports', 'general', filters.queryString],
@@ -166,18 +178,13 @@ function GeneralTab({ filters }: { filters: ReportFiltersState }) {
 
   const data = report.data;
   const chartData = data.series.map((row) => ({
-    label: periodLabel(row.period, granularity),
+    label: periodLabel(row.period, data.range.granularity),
     Created: row.created,
     Resolved: row.resolved,
     median: row.medianResolveHours,
   }));
 
-  const medians = data.series
-    .map((row) => row.medianResolveHours)
-    .filter((value): value is number => value != null);
-  const overallMedian = medians.length
-    ? medians.reduce((a, b) => a + b, 0) / medians.length
-    : null;
+  const overallMedian = data.totals.medianResolveHours;
 
   return (
     <div className="space-y-5">
@@ -322,42 +329,45 @@ function GeneralTab({ filters }: { filters: ReportFiltersState }) {
         </Panel>
 
         {/* FR-7.1 - open issues by age. */}
-        <Panel title="Open issues by age">
-          <ul className="space-y-3">
-            {(
-              [
-                ['Under 7 days', data.openByAge.under_7],
-                ['7 to 30 days', data.openByAge.from_7_to_30],
-                ['Over 30 days', data.openByAge.over_30],
-              ] as const
-            ).map(([label, count]) => {
-              const total =
-                data.openByAge.under_7 + data.openByAge.from_7_to_30 + data.openByAge.over_30 || 1;
-              return (
-                <li key={label}>
-                  <div className="flex items-baseline justify-between text-sm">
-                    <span className="text-slate-700">{label}</span>
-                    <span className="font-medium text-slate-900">{count}</span>
-                  </div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${(count / total) * 100}%`,
-                        backgroundColor: SERIES.created,
-                      }}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+        <AgePanel title="Open issues by age" ages={data.openByAge}>
           <p className="mt-3 text-xs text-slate-500">
             Anything over 30 days is worth a second look — it is either stuck or no longer real.
           </p>
-        </Panel>
+        </AgePanel>
       </div>
     </div>
+  );
+}
+
+/** FR-7.1 / FR-7.2 - open issues as of now: under 7 days, 7 to 30, over 30. */
+function AgePanel({ title, ages, children }: { title: string; ages: OpenByAge; children?: ReactNode }) {
+  const total = ages.under_7 + ages.from_7_to_30 + ages.over_30;
+  return (
+    <Panel title={title}>
+      <ul className="space-y-3">
+        {(
+          [
+            ['Under 7 days', ages.under_7],
+            ['7 to 30 days', ages.from_7_to_30],
+            ['Over 30 days', ages.over_30],
+          ] as const
+        ).map(([label, count]) => (
+          <li key={label}>
+            <div className="flex items-baseline justify-between text-sm">
+              <span className="text-slate-700">{label}</span>
+              <span className="font-medium text-slate-900">{count}</span>
+            </div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full"
+                style={{ width: `${(count / (total || 1)) * 100}%`, backgroundColor: SERIES.created }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      {children}
+    </Panel>
   );
 }
 
@@ -366,7 +376,6 @@ function GeneralTab({ filters }: { filters: ReportFiltersState }) {
  * ------------------------------------------------------------------------- */
 
 function UserTab({ filters }: { filters: ReportFiltersState }) {
-  const granularity: Granularity = filters.values.granularity || 'month';
   const userId = filters.values.userId;
   const report = useQuery({
     queryKey: ['reports', 'user', userId, filters.queryString],
@@ -391,35 +400,45 @@ function UserTab({ filters }: { filters: ReportFiltersState }) {
 
   const data = report.data;
 
-  // One row per period, both roles side by side.
-  const periods = new Map<string, { label: string; Created: number; Resolved: number }>();
-  for (const row of data.asReporter.series) {
-    const label = periodLabel(row.period, granularity);
-    periods.set(label, { label, Created: row.created, Resolved: 0 });
-  }
-  for (const row of data.asResolver.series) {
-    const label = periodLabel(row.period, granularity);
-    const existing = periods.get(label);
-    if (existing) existing.Resolved = row.resolved;
-    else periods.set(label, { label, Created: 0, Resolved: row.resolved });
-  }
-  const chartData = [...periods.values()];
+  const step = data.range.granularity;
+  // One row per period, both roles side by side. The server sends every period.
+  const resolvedIn = new Map(data.asResolver.series.map((row) => [row.period, row.resolved]));
+  const chartData = data.asReporter.series.map((row) => ({
+    label: periodLabel(row.period, step),
+    Created: row.created,
+    Resolved: resolvedIn.get(row.period) ?? 0,
+  }));
+  const anything = data.asReporter.total + data.asResolver.total > 0;
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Reported" value={data.asReporter.total} hint="issues they created" />
         <Stat label="Resolved" value={data.asResolver.total} hint="issues they resolved" />
+        <Stat
+          label="Median time to resolve"
+          value={
+            data.asResolver.medianResolveHours == null
+              ? '—'
+              : formatHours(data.asResolver.medianResolveHours)
+          }
+          hint="issues they resolved"
+        />
         <Stat label="Open assignments" value={data.openAssigned} hint="on their plate now" />
         <Stat
           label="Assigned ever"
-          value={data.currentlyAssigned}
+          value={data.assignedEver}
           hint="including resolved and closed"
         />
       </div>
 
+      <div className="grid gap-5 lg:grid-cols-2">
+        <AgePanel title="Open issues they reported, by age" ages={data.asReporter.openByAge} />
+        <AgePanel title="Open issues assigned to them, by age" ages={data.openAssignedByAge} />
+      </div>
+
       <Panel title={`${data.user.name} — created and resolved`}>
-        {chartData.length === 0 ? (
+        {!anything ? (
           <EmptyState title="Nothing in this range for this user" />
         ) : (
           <div className="h-72 w-full">
@@ -482,17 +501,17 @@ function UserTab({ filters }: { filters: ReportFiltersState }) {
               </tr>
             </thead>
             <tbody className={table.body}>
-              {data.asResolver.series.length === 0 && (
+              {data.asResolver.total === 0 && (
                 <tr>
                   <td colSpan={3} className="py-4 text-center text-slate-500">
                     Nothing resolved in this range.
                   </td>
                 </tr>
               )}
-              {data.asResolver.series.map((row) => (
+              {data.asResolver.series.filter((row) => row.resolved > 0).map((row) => (
                 <tr key={row.period} className={table.row}>
                   <td className="py-3 pr-3 text-slate-700">
-                    {periodLabel(row.period, granularity)}
+                    {periodLabel(row.period, step)}
                   </td>
                   <td className="py-3 pr-3 font-medium text-slate-900">{row.resolved}</td>
                   <td className="py-3 text-slate-700">
@@ -524,7 +543,8 @@ function TriageTab({ filters }: { filters: ReportFiltersState }) {
   if (!report.data) return null;
 
   const { data, summary } = report.data;
-  const onTarget = summary.triagedWithinOneDayPct >= summary.target;
+  const share = summary.triagedWithinOneDayPct;
+  const onTarget = share === null || share >= summary.target;
 
   return (
     <div className="space-y-5">
@@ -532,17 +552,24 @@ function TriageTab({ filters }: { filters: ReportFiltersState }) {
         <Stat label="Awaiting triage" value={summary.overdue} hint="over 1 working day old" />
         <Stat label="Open issues" value={summary.totalOpen} hint="open or in progress" />
         <Stat
-          label="Triaged in time"
-          value={`${summary.triagedWithinOneDayPct}%`}
-          hint={`target ${summary.target}%`}
-          tone={onTarget ? 'good' : 'warn'}
+          label="New issues triaged within 1 working day"
+          value={share === null ? '—' : `${share}%`}
+          hint={`${summary.triagedWithin} in time, ${summary.triagedLate} late, ${summary.triagedPending} pending · target ${summary.target}%`}
+          tone={share === null ? undefined : onTarget ? 'good' : 'warn'}
         />
       </div>
 
+      <p className="text-xs text-slate-500">
+        The share covers the {summary.newIssues} {summary.newIssues === 1 ? 'issue' : 'issues'} filed{' '}
+        {inclusiveRangeText(report.data.range.since, report.data.range.until)}, whatever their status
+        now. An issue is in time if it had both a priority and an assignee before the next working day
+        began; one still waiting inside that time is pending and not counted.
+      </p>
+
       {!onTarget && (
         <Alert tone="warning" title="Below the triage target">
-          G3 asks for a priority and an assignee on 95% of new issues within one working day. These
-          are the ones still waiting.
+          G3 asks for a priority and an assignee on 95% of new issues within one working day. The
+          open issues still waiting are listed below.
         </Alert>
       )}
 
@@ -649,8 +676,9 @@ function Stat({
   );
 }
 
-function periodLabel(iso: string, granularity: Granularity): string {
-  const date = new Date(iso);
+function periodLabel(iso: string, granularity: Step): string {
+  // Periods are UTC midnights; read the calendar day, whatever the browser's zone.
+  const date = new Date(`${iso.slice(0, 10)}T00:00:00`);
   if (granularity === 'year') return format(date, 'yyyy');
   if (granularity === 'month') return format(date, 'MMM yyyy');
   return format(date, 'd MMM');

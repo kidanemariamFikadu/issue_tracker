@@ -5,6 +5,9 @@ import { EmptyState, Spinner } from './ui';
 import type { Application, Category, IssueEvent, NamedRef } from '../lib/types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../lib/types';
 
+/** FR-1.5 - edits to the long text fields are too long to quote in a sentence. */
+const LONG_FIELDS = ['description', 'steps_to_reproduce', 'expected_actual'];
+
 /**
  * NFR-5 - every change to status, priority, assignee, category or application
  * is recorded with who and when. The stored values are ids, so they are
@@ -59,6 +62,10 @@ export function IssueHistory({ issueId }: { issueId: string }) {
     category: 'Category',
     application: 'Application',
     duplicate_of: 'Duplicate of',
+    title: 'Title',
+    description: 'Description',
+    steps_to_reproduce: 'Steps to reproduce',
+    expected_actual: 'Expected and actual result',
     deleted: 'Deletion',
     restored: 'Restoration',
   };
@@ -89,6 +96,18 @@ export function IssueHistory({ issueId }: { issueId: string }) {
                 <>deleted this issue</>
               ) : event.field === 'restored' ? (
                 <>restored this issue</>
+              ) : event.field === 'attachment_added' ? (
+                <>
+                  added the file <strong className="font-medium">{event.newValue}</strong>
+                </>
+              ) : event.field === 'attachment_removed' ? (
+                <>
+                  removed the file <strong className="font-medium">{event.oldValue}</strong>
+                </>
+              ) : LONG_FIELDS.includes(event.field) ? (
+                <>
+                  edited <span className="text-slate-500">{FIELD_NAMES[event.field]}</span>
+                </>
               ) : event.oldValue === null ? (
                 <>
                   set <span className="text-slate-500">{FIELD_NAMES[event.field] ?? event.field}</span>{' '}
@@ -103,6 +122,12 @@ export function IssueHistory({ issueId }: { issueId: string }) {
                 </>
               )}
             </p>
+            {LONG_FIELDS.includes(event.field) && (
+              <details className="my-1 text-xs text-slate-600">
+                <summary className="cursor-pointer">Show the earlier text</summary>
+                <p className="mt-1 whitespace-pre-wrap">{event.oldValue}</p>
+              </details>
+            )}
             <time
               className="text-xs text-slate-400"
               dateTime={event.createdAt}

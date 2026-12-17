@@ -1,5 +1,5 @@
 import type { IncidentClass, IncidentSeverity, IncidentStatus } from '@prisma/client';
-import { workingDaysBetween } from './holidays.js';
+import { pastWorkingDayDeadline } from './holidays.js';
 
 /**
  * FR-13 - the incident rules that are not about who may see a record
@@ -67,7 +67,7 @@ export function ackState(
   const late =
     target.unit === 'hours'
       ? at.getTime() - incident.createdAt.getTime() > target.value * HOUR
-      : workingDaysBetween(incident.createdAt, at) > target.value;
+      : pastWorkingDayDeadline(incident.createdAt, at, target.value);
   if (late) return 'missed';
   return incident.acknowledgedAt ? 'met' : 'pending';
 }

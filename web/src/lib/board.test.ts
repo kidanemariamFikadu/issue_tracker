@@ -13,6 +13,7 @@ describe('viewOf', () => {
 describe('visibleColumns', () => {
   it('shows all four without a status filter', () => expect(visibleColumns('')).toEqual(BOARD_COLUMNS));
   it('shows only the filtered status', () => expect(visibleColumns('open')).toEqual(['open']));
+  it('shows resolved and closed for done', () => expect(visibleColumns('done')).toEqual(['resolved', 'closed']));
   it('ignores an unknown status', () => expect(visibleColumns('bogus')).toEqual(BOARD_COLUMNS));
 });
 

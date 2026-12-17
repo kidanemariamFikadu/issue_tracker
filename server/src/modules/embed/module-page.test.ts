@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderModulePage } from './module-page.js';
 import { toEthiopic } from '../../domain/ethiopic.js';
+import { CONTEXT_LIMITS, clientContextSchema } from './client-context.js';
 
 /**
  * The page is one self-contained document, so its copy of the Ethiopian date
@@ -75,6 +76,69 @@ describe('the page copy of the Ethiopian conversion', () => {
       const date = new Date(`${iso}T12:00:00Z`);
       expect(convert(date), iso).toEqual(toEthiopic(date));
     }
+  });
+});
+
+describe('FR-12.6 - the app context the page sends', () => {
+  type Build = (
+    host: unknown,
+    page: { framed: boolean; language?: string; referrer?: string },
+  ) => Record<string, string>;
+
+  /** Lifts the page's `buildContext`, with the two constants it reads. */
+  function builder(): Build {
+    const html = page();
+    const constants = /var CONTEXT_LIMITS = .*;\n\s*var PLATFORMS = .*;/.exec(html)![0];
+    const start = html.indexOf('function buildContext(host, page)');
+    const end = html.indexOf('return out;', start);
+    const body = `${html.slice(start, end)}return out; }`;
+    // eslint-disable-next-line no-new-func
+    return new Function(`${constants}\n${body}\nreturn buildContext;`)() as Build;
+  }
+
+  it('sends what the host gave, and keeps its platform', () => {
+    const given = {
+      appVersion: '4.2.0',
+      platform: 'Android',
+      osVersion: 14,
+      deviceModel: 'Tecno',
+      screen: 'Orders',
+      language: 'am',
+    };
+    expect(builder()(given, { framed: false, language: 'en-GB', referrer: 'https://x.test/' })).toEqual({
+      ...given,
+      platform: 'android',
+      osVersion: '14',
+    });
+  });
+
+  it('assumes "web" only in a frame', () => {
+    expect(builder()(null, { framed: true }).platform).toBe('web');
+    expect(builder()(null, { framed: false })).toEqual({});
+  });
+
+  it('never produces something the server would refuse', () => {
+    const long = 'x'.repeat(500);
+    const out = builder()(
+      { appVersion: long, screen: { nested: true }, platform: 'windows', userEmail: 'a@b.test' },
+      { framed: false, language: long, referrer: long },
+    );
+    expect(() => clientContextSchema.parse(out)).not.toThrow();
+    expect(out.screen).toHaveLength(CONTEXT_LIMITS.screen);
+    expect(out).not.toHaveProperty('userEmail');
+    expect(out).not.toHaveProperty('platform');
+  });
+
+  it('takes the context from the host message and the WebView bridge', () => {
+    expect(page()).toContain('start(data.token, data.language, data.context)');
+  });
+});
+
+describe('the page script', () => {
+  it('parses', () => {
+    const script = /<script>([\s\S]*)<\/script>/.exec(page())![1]!;
+    // eslint-disable-next-line no-new-func
+    expect(() => new Function(script)).not.toThrow();
   });
 });
 

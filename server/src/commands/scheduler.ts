@@ -6,11 +6,21 @@ import { deliverIncidentEmails, incidentDeadlines, incidentRetention } from './i
 import { createMailer } from '../lib/mailer.js';
 import { deliverDueWebhooks } from '../domain/webhooks.js';
 import { holidayWarnings, resetHolidayCache } from '../domain/holidays.js';
+import { ensureDatabase } from '../lib/ensure-database.js';
 
 /**
  * The scheduled work the PRD calls for. Run as its own process
  * (`npm --workspace server run schedule`) so a web restart never skips a night.
  */
+
+// Say clearly (and exit nonzero, so the container restarts) when the database cannot be reached,
+// instead of letting every job fail with a driver error on its first tick.
+const databaseReady = await ensureDatabase({
+  who: 'scheduler',
+  production: env.isProduction,
+  policy: { totalMs: 30_000, intervalMs: 2_000 },
+});
+if (!databaseReady) process.exit(1);
 
 async function run(name: string, task: () => Promise<unknown>) {
   const started = Date.now();

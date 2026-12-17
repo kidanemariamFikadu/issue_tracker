@@ -54,7 +54,9 @@
         "errorGeneric": "Something went wrong. Please try again.",
         "errorSession": "Your session has ended. Please close this form and open it again from the app.",
         "errorNotFound": "We could not find that report.",
-        "errorRejected": "We could not accept that. Please check what you wrote and your files, then try again."
+        "errorRejected": "We could not accept that. Please check what you wrote and your files, then try again.",
+        "newUpdate": "New update",
+        "unreadCount": "Reports with news: {count}"
       }
     },
     "am": {
@@ -110,7 +112,9 @@
         "errorGeneric": "የሆነ ችግር ተፈጥሯል። እባክዎ እንደገና ይሞክሩ።",
         "errorSession": "ክፍለ ጊዜዎ አብቅቷል። እባክዎ ይህን ቅጽ ይዝጉ እና ከመተግበሪያው እንደገና ይክፈቱት።",
         "errorNotFound": "ያንን ሪፖርት ማግኘት አልቻልንም።",
-        "errorRejected": "ያስገቡትን መቀበል አልቻልንም። እባክዎ የጻፉትን እና ፋይሎችዎን አረጋግጠው እንደገና ይሞክሩ።"
+        "errorRejected": "ያስገቡትን መቀበል አልቻልንም። እባክዎ የጻፉትን እና ፋይሎችዎን አረጋግጠው እንደገና ይሞክሩ።",
+        "newUpdate": "አዲስ መረጃ",
+        "unreadCount": "አዲስ መረጃ ያላቸው ሪፖርቶች፦ {count}"
       },
       "ethiopicMonths": [
         "መስከረም",
@@ -182,7 +186,9 @@
         "errorGeneric": "Wanti tokko dogoggoreera. Maaloo irra deebi'ii yaali.",
         "errorSession": "Yeroon seensa keetii xumurameera. Maaloo unkaa kana cufiitii appii keessaa irra deebi'ii bani.",
         "errorNotFound": "Gabaasa sana argachuu hin dandeenye.",
-        "errorRejected": "Waan galchite fudhachuu hin dandeenye. Maaloo barreeffamaa fi faayiloota kee mirkaneeffadhuutii irra deebi'ii yaali."
+        "errorRejected": "Waan galchite fudhachuu hin dandeenye. Maaloo barreeffamaa fi faayiloota kee mirkaneeffadhuutii irra deebi'ii yaali.",
+        "newUpdate": "Odeeffannoo haaraa",
+        "unreadCount": "Gabaasota odeeffannoo haaraa qaban: {count}"
       }
     },
     "ti": {
@@ -238,7 +244,9 @@
         "errorGeneric": "ገለ ጸገም ኣጋጢሙ። በጃኹም ደጊምኩም ፈትኑ።",
         "errorSession": "ግዜ ምእታውኩም ተወዲኡ። በጃኹም ነዚ ቅጥዒ ዕጸውዎ እሞ ካብቲ ኣፕ እንደገና ክፈትዎ።",
         "errorNotFound": "ነቲ ጸብጻብ ክንረኽቦ ኣይከኣልናን።",
-        "errorRejected": "ዘእተኹምዎ ክንቅበሎ ኣይከኣልናን። በጃኹም ዝጸሓፍኩምዎን ፋይላትኩምን ኣረጋጊጽኩም ደጊምኩም ፈትኑ።"
+        "errorRejected": "ዘእተኹምዎ ክንቅበሎ ኣይከኣልናን። በጃኹም ዝጸሓፍኩምዎን ፋይላትኩምን ኣረጋጊጽኩም ደጊምኩም ፈትኑ።",
+        "newUpdate": "ሓድሽ ሓበሬታ",
+        "unreadCount": "ሓድሽ ሓበሬታ ዘለዎም ጸብጻባት፦ {count}"
       },
       "ethiopicMonths": [
         "መስከረም",
@@ -310,7 +318,9 @@
         "errorGeneric": "Wax baa khaldamay. Fadlan mar kale isku day.",
         "errorSession": "Fadhigaagu wuu dhammaaday. Fadlan xir foomkan oo mar kale ka fur barnaamijka.",
         "errorNotFound": "Warbixintaas ma aanu helin.",
-        "errorRejected": "Ma aqbali karno waxaad gelisay. Fadlan hubi qoraalkaaga iyo faylashaada, kadibna mar kale isku day."
+        "errorRejected": "Ma aqbali karno waxaad gelisay. Fadlan hubi qoraalkaaga iyo faylashaada, kadibna mar kale isku day.",
+        "newUpdate": "War cusub",
+        "unreadCount": "Warbixinnada war cusub leh: {count}"
       }
     },
     "sid": {

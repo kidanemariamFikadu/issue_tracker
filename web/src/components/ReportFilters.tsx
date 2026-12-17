@@ -48,7 +48,8 @@ export function ReportFilters({ state }: { state: ReportFiltersState }) {
   const nameOf = (list: { id: string | number; name: string }[] | undefined, id: string) =>
     list?.find((item) => String(item.id) === id)?.name ?? id;
 
-  const isFlow = kind === 'response' || kind === 'reopens' || kind === 'backlog';
+  // These default to Week, as on the dashboard; the other two to the last twelve periods.
+  const isFlow = kind !== 'general' && kind !== 'user';
   const dateMode = state.isCustom ? 'custom' : values.period || (isFlow ? 'week' : 'default');
   const dateOptions = isFlow
     ? [
@@ -190,7 +191,8 @@ export function ReportFilters({ state }: { state: ReportFiltersState }) {
                 />
               </div>
             )}
-            {controls.granularity && (
+            {/* FR-7.8 - a custom range sets its own step: days, or months beyond three. */}
+            {controls.granularity && !state.isCustom && (
               <div className="w-full sm:w-44">
                 <label>
                   <span className={fieldLabel}>Group by</span>
@@ -261,9 +263,10 @@ export function ReportFilters({ state }: { state: ReportFiltersState }) {
           </div>
         )}
 
-        {!controls.dates && (
+        {kind === 'triage' && (
           <p className="text-xs text-slate-500">
-            A live snapshot of the queue as of now, so there are no date controls.
+            The dates choose which new issues the share triaged in time is measured over. The queue
+            below is always as of now.
           </p>
         )}
 

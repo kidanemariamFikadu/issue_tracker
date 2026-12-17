@@ -23,7 +23,7 @@ import {
   isActionOverdue,
   takesFollowUps,
 } from './incident-rules.js';
-import { canSeeIncidentShape, incidentRights, offeredRights } from './incident-visibility.js';
+import { canLead, canSeeIncidentShape, incidentRights, offeredRights } from './incident-visibility.js';
 import { formatIncidentNumber } from './incident-number.js';
 
 const admin = { role: 'admin' as const, userId: 'a' };
@@ -59,11 +59,17 @@ describe('incident lifecycle (FR-13.6)', () => {
   });
 
   it('lets the lead work it and asks for a resolution summary', () => {
-    const incident = { ...base, status: 'contained' as const, leadId: 'u' };
-    expect(canIncidentTransition({ to: 'resolved', actor: user, incident })).toMatchObject({
+    const incident = { ...base, class: 'security' as const, status: 'contained' as const, leadId: 'd' };
+    expect(canIncidentTransition({ to: 'resolved', actor: dev, incident })).toMatchObject({
       ok: true,
       needsSummary: true,
     });
+  });
+
+  it('gives a lead who was demoted to reporter no lead moves (FR-13.7)', () => {
+    const incident = { ...base, class: 'security' as const, status: 'contained' as const, leadId: 'u' };
+    expect(canIncidentTransition({ to: 'resolved', actor: user, incident }).ok).toBe(false);
+    expect(availableIncidentTransitions(user, { ...incident, status: 'closed' })).toEqual([]);
   });
 
   it('refuses skipped steps', () => {
@@ -100,10 +106,19 @@ describe('incident visibility (FR-13.8)', () => {
   });
 
   it('shows it to the reporter, lead, participants and admins', () => {
-    for (const id of ['r', 'l', 'p']) {
+    for (const id of ['r', 'p']) {
       expect(canSeeIncidentShape({ id, role: 'user' }, shape, [])).toBe(true);
     }
+    expect(canSeeIncidentShape({ id: 'l', role: 'dev' }, shape, [])).toBe(true);
     expect(canSeeIncidentShape({ id: 'x', role: 'admin' }, shape, [])).toBe(true);
+  });
+
+  it('counts the lead as lead only while they can lead (FR-13.7)', () => {
+    // Demoted to reporter: being named lead no longer opens a restricted incident.
+    expect(canSeeIncidentShape({ id: 'l', role: 'user' }, shape, [])).toBe(false);
+    expect(canLead('user')).toBe(false);
+    expect(canLead('dev')).toBe(true);
+    expect(canLead('admin')).toBe(true);
   });
 
   it('shows a service incident to developers and users of an affected application', () => {
@@ -119,6 +134,18 @@ describe('incident visibility (FR-13.8)', () => {
     expect(incidentRights({ id: 'p', role: 'dev' }, incident).respond).toBe(true);
     expect(incidentRights({ id: 'l', role: 'dev' }, incident).seePeople).toBe(true);
     expect(incidentRights({ id: 'r', role: 'user' }, incident).respond).toBe(false);
+  });
+
+  it('withdraws lead rights from a lead demoted to reporter (FR-13.7, FR-13.16)', () => {
+    const incident = { leadId: 'l', participantIds: ['p'] };
+    expect(incidentRights({ id: 'l', role: 'user' }, incident)).toEqual({
+      admin: false,
+      manage: false,
+      respond: false,
+      seePeople: false,
+    });
+    // A participant keeps participant rights whatever their role: an admin named them.
+    expect(incidentRights({ id: 'p', role: 'user' }, incident).respond).toBe(true);
   });
 
   it('offers no write right on a deleted incident (FR-13.17)', () => {
@@ -277,5 +304,26 @@ describe('retention dates (FR-13.16)', () => {
     expect(activityCutoff(at('2026-08-31T12:00:00Z'))).toEqual(at('2026-02-28T12:00:00Z'));
     expect(activityCutoff(at('2028-08-31T12:00:00Z'))).toEqual(at('2028-02-29T12:00:00Z'));
     expect(activityCutoff(at('2026-12-31T12:00:00Z'))).toEqual(at('2026-06-30T12:00:00Z'));
+  });
+});
+
+describe('acknowledgement targets around days off (FR-13.18)', () => {
+  const state = (severity: 'sev3' | 'sev4', filed: string, acknowledged: string) =>
+    ackState({
+      severity,
+      status: 'acknowledged',
+      createdAt: new Date(`${filed}T09:00:00Z`),
+      acknowledgedAt: new Date(`${acknowledged}T09:00:00Z`),
+    });
+
+  it('gives a Sunday report no extra working day', () => {
+    expect(state('sev3', '2026-11-22', '2026-11-23')).toBe('met');
+    expect(state('sev3', '2026-11-22', '2026-11-24')).toBe('missed');
+    expect(state('sev4', '2026-11-22', '2026-11-25')).toBe('met');
+    expect(state('sev4', '2026-11-22', '2026-11-26')).toBe('missed');
+  });
+
+  it('misses on the Sunday after a Saturday deadline', () => {
+    expect(state('sev3', '2026-11-20', '2026-11-22')).toBe('missed');
   });
 });

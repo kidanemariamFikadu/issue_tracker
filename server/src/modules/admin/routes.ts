@@ -1,15 +1,17 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
 import { z } from 'zod';
 import { prisma, notDeleted } from '../../prisma.js';
 import { handler, paginated } from '../../lib/http.js';
 import { conflict, unprocessable } from '../../lib/errors.js';
-import { currentUser, hashToken, requirePermission } from '../../middleware/auth.js';
+import { currentUser, requirePermission } from '../../middleware/auth.js';
 import { ASSIGNABLE_ROLES } from '../../domain/permissions.js';
+import { hasSecondFactor } from '../../domain/second-factor.js';
+import { canLead } from '../../domain/incident-visibility.js';
+import { handOverLeadIncidents } from './lead-handover.js';
+import { createInviteToken, INVITE_TTL_HOURS, invitePath } from './invites.js';
 
 export const adminRouter = Router();
 
-const INVITE_TTL_HOURS = 72;
 
 /* ---------------------------------------------------------------------------
  * FR-8.1 - manage users. Admins never see or set user passwords.
@@ -26,18 +28,28 @@ const userSelect = {
   twoFactorConfirmedAt: true,
   createdAt: true,
   applications: { select: { application: { select: { id: true, name: true } } } },
-  _count: { select: { reportedIssues: true, assignedIssues: true } },
+  _count: {
+    select: {
+      reportedIssues: { where: notDeleted },
+      assignedIssues: { where: notDeleted },
+      passkeys: true,
+    },
+  },
 } as const;
 
 function shapeUser(u: {
   twoFactorConfirmedAt: Date | null;
   applications: { application: { id: number; name: string } }[];
+  _count: { reportedIssues: number; assignedIssues: number; passkeys: number };
   [k: string]: unknown;
 }) {
-  const { twoFactorConfirmedAt, applications, ...rest } = u;
+  const { twoFactorConfirmedAt, applications, _count, ...rest } = u;
+  const { passkeys, ...counts } = _count;
   return {
     ...rest,
-    twoFactorEnabled: twoFactorConfirmedAt !== null,
+    _count: counts,
+    // NFR-2 - an authenticator app or a passkey (domain/second-factor.ts).
+    twoFactorEnabled: hasSecondFactor({ twoFactorConfirmedAt, passkeyCount: passkeys }),
     applications: applications.map((a) => a.application),
     // Chapter 2: set when the invite has not been accepted yet.
     pendingInvite: u.emailVerifiedAt == null,
@@ -121,7 +133,7 @@ adminRouter.post(
     const existing = await prisma.user.findUnique({ where: { email: body.email } });
     if (existing) throw conflict('Someone already has an account with that address.');
 
-    const raw = crypto.randomBytes(32).toString('hex');
+    let raw = '';
     const user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
         data: {
@@ -137,14 +149,7 @@ adminRouter.post(
         },
         select: userSelect,
       });
-      await tx.inviteToken.create({
-        data: {
-          userId: created.id,
-          tokenHash: hashToken(raw),
-          purpose: 'invite',
-          expiresAt: new Date(Date.now() + INVITE_TTL_HOURS * 3_600_000),
-        },
-      });
+      raw = await createInviteToken(tx, created.id, 'invite');
       return created;
     });
 
@@ -153,7 +158,7 @@ adminRouter.post(
     res.status(201).json({
       user: shapeUser(user),
       inviteToken: raw,
-      invitePath: `/invite/${raw}`,
+      invitePath: invitePath(raw),
       expiresInHours: INVITE_TTL_HOURS,
     });
   }),
@@ -178,20 +183,28 @@ adminRouter.patch(
     const target = await prisma.user.findFirst({ where: { id, ...notDeleted } });
     if (!target) throw unprocessable('That user no longer exists.');
 
-    // An admin must not lock themselves out or strip the last admin.
-    if (id === admin.id && (body.status === 'inactive' || (body.role && body.role !== 'admin'))) {
+    // An admin must not lock themselves out or strip the last admin. Only a real
+    // change counts: resending the current role or state is not one.
+    const changingRole = body.role !== undefined && body.role !== target.role;
+    const deactivating = body.status === 'inactive' && target.status === 'active';
+    if (id === admin.id && (deactivating || changingRole)) {
       throw unprocessable('You cannot change your own role or deactivate your own account.');
     }
-    if (target.role === 'admin' && (body.role !== undefined || body.status === 'inactive')) {
+    if (target.role === 'admin' && (changingRole || deactivating)) {
       const otherAdmins = await prisma.user.count({
         where: { ...notDeleted, role: 'admin', status: 'active', id: { not: id } },
       });
       if (otherAdmins === 0) throw unprocessable('There must be at least one active administrator.');
     }
 
-    const becomingInactive = body.status === 'inactive' && target.status === 'active';
+    const becomingInactive = deactivating;
+    // FR-13.7 - a lead who can no longer lead hands their open incidents over.
+    const losesLead =
+      canLead(target.role) && (becomingInactive || (body.role !== undefined && !canLead(body.role)));
 
-    const user = await prisma.$transaction(async (tx) => {
+    const { user, handover } = await prisma.$transaction(async (tx) => {
+      const handover = losesLead ? await handOverLeadIncidents(tx, id, admin) : null;
+
       if (body.applicationIds) {
         await tx.applicationUser.deleteMany({ where: { userId: id } });
         await tx.applicationUser.createMany({
@@ -234,7 +247,7 @@ adminRouter.patch(
         });
       }
 
-      return tx.user.update({
+      const user = await tx.user.update({
         where: { id },
         data: {
           ...(body.name ? { name: body.name } : {}),
@@ -245,7 +258,10 @@ adminRouter.patch(
         },
         select: userSelect,
       });
+      return { user, handover };
     });
+
+    await handover?.announce();
 
     res.json({ user: shapeUser(user) });
   }),
@@ -264,24 +280,17 @@ adminRouter.post(
     if (!target) throw unprocessable('That user no longer exists.');
     if (target.status !== 'active') throw unprocessable('That account is inactive.');
 
-    const raw = crypto.randomBytes(32).toString('hex');
+    let raw = '';
     await prisma.$transaction(async (tx) => {
       // Any earlier unused link stops working.
       await tx.inviteToken.updateMany({
         where: { userId: id, usedAt: null },
         data: { usedAt: new Date() },
       });
-      await tx.inviteToken.create({
-        data: {
-          userId: id,
-          tokenHash: hashToken(raw),
-          purpose: 'password_reset',
-          expiresAt: new Date(Date.now() + INVITE_TTL_HOURS * 3_600_000),
-        },
-      });
+      raw = await createInviteToken(tx, id, 'password_reset');
     });
 
-    res.json({ resetToken: raw, resetPath: `/invite/${raw}`, expiresInHours: INVITE_TTL_HOURS });
+    res.json({ resetToken: raw, resetPath: invitePath(raw), expiresInHours: INVITE_TTL_HOURS });
   }),
 );
 
@@ -320,14 +329,32 @@ adminRouter.delete(
   requirePermission('application.manage'),
   handler(async (req, res) => {
     const id = z.coerce.number().int().positive().parse(req.params.id);
-    const inUse = await prisma.issueReport.count({ where: { applicationId: id } });
-    if (inUse > 0) {
-      // Issues must never lose their application; deactivate instead.
+    /**
+     * FR-8.2 - anything recorded against an application keeps it: issues,
+     * incidents, external reporters, the module registration and its delivery
+     * log. All but the issues would otherwise be removed along with it.
+     */
+    const where = { applicationId: id };
+    const [issues, incidents, externalReporters, integrations, deliveries] = await Promise.all([
+      prisma.issueReport.count({ where }),
+      prisma.incidentApplication.count({ where }),
+      prisma.externalReporter.count({ where }),
+      prisma.appIntegration.count({ where }),
+      prisma.webhookDelivery.count({ where }),
+    ]);
+    if (issues + incidents + externalReporters + integrations + deliveries > 0) {
       const application = await prisma.application.update({
         where: { id },
         data: { active: false },
       });
-      res.json({ ...application, deactivatedInstead: true, issues: inUse });
+      res.json({
+        ...application,
+        deactivatedInstead: true,
+        issues,
+        incidents,
+        externalReporters,
+        registeredForModule: integrations > 0,
+      });
       return;
     }
     await prisma.application.delete({ where: { id } });

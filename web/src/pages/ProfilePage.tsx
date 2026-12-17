@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNow } from 'date-fns';
 import { ApiError, api } from '../lib/api';
+import { messageOf, passkeysSupported, type PasskeyRow } from '../lib/passkeys';
+import { touchTarget, useStepUp } from '../components/TwoFactorFields';
 import { useAuth } from '../auth/AuthContext';
 import { Alert, Button, Card, Field, inputClass } from '../components/ui';
 import { Avatar } from '../components/Avatar';
@@ -39,7 +41,6 @@ export function ProfilePage() {
   const [emailPassword, setEmailPassword] = useState('');
   const [disabling, setDisabling] = useState(false);
   const [disablePassword, setDisablePassword] = useState('');
-  const [disableCode, setDisableCode] = useState('');
   const [disableError, setDisableError] = useState<string | null>(null);
   const emailChanged = email.trim() !== user.email;
 
@@ -50,7 +51,24 @@ export function ProfilePage() {
   const [passwordDone, setPasswordDone] = useState(false);
 
   const [tokenName, setTokenName] = useState('');
+  const [tokenPassword, setTokenPassword] = useState('');
+  const [tokenError, setTokenError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
+
+  // FR-10.2 - sensitive changes need a second factor as well when two-factor is on:
+  // a passkey where the account has one, or an authenticator or recovery code.
+  const methods = user.twoFactorMethods ?? [];
+  const emailStep = useStepUp(methods);
+  const passwordStep = useStepUp(methods);
+  const tokenStep = useStepUp(methods);
+  const disableStep = useStepUp(methods);
+  const removeStep = useStepUp(methods);
+  const supportsPasskeys = passkeysSupported();
+
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [removePassword, setRemovePassword] = useState('');
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
 
   const [photoError, setPhotoError] = useState<string | null>(null);
 
@@ -85,26 +103,33 @@ export function ProfilePage() {
     queryFn: () => api.get<{ data: ApiTokenRow[] }>('/auth/tokens'),
   });
 
+  const passkeys = useQuery({
+    queryKey: ['auth', 'passkeys'],
+    queryFn: () => api.get<{ data: PasskeyRow[] }>('/auth/passkeys'),
+  });
+
   const saveProfile = useMutation({
-    mutationFn: () =>
+    mutationFn: async () =>
       api.patch<unknown>('/auth/profile', {
         name: name.trim(),
         email: email.trim(),
-        ...(emailChanged ? { currentPassword: emailPassword } : {}),
+        ...(emailChanged ? { currentPassword: emailPassword, ...(await emailStep.proof()) } : {}),
       }),
     onSuccess: async () => {
       setEmailPassword('');
+      emailStep.reset();
       setProfileMessage('Saved.');
       await refresh();
     },
     onError: (caught) =>
-      setProfileMessage(caught instanceof ApiError ? caught.message : 'Could not save that.'),
+      setProfileMessage(messageOf(caught, 'Could not save that.')),
   });
 
   const changePassword = useMutation({
-    mutationFn: () =>
+    mutationFn: async () =>
       api.put<void>('/auth/password', {
         currentPassword,
+        ...(await passwordStep.proof()),
         password,
         passwordConfirmation: confirmation,
       }),
@@ -112,14 +137,13 @@ export function ProfilePage() {
       setPasswordError(null);
       setPasswordDone(true);
       setCurrentPassword('');
+      passwordStep.reset();
       setPassword('');
       setConfirmation('');
       void queryClient.invalidateQueries({ queryKey: ['auth', 'sessions'] });
     },
     onError: (caught) =>
-      setPasswordError(
-        caught instanceof ApiError ? caught.message : 'Could not change your password.',
-      ),
+      setPasswordError(messageOf(caught, 'Could not change your password.')),
   });
 
   const revokeSession = useMutation({
@@ -128,12 +152,22 @@ export function ProfilePage() {
   });
 
   const createToken = useMutation({
-    mutationFn: () => api.post<{ token: string }>('/auth/tokens', { name: tokenName.trim() }),
+    mutationFn: async () =>
+      api.post<{ token: string }>('/auth/tokens', {
+        name: tokenName.trim(),
+        currentPassword: tokenPassword,
+        ...(await tokenStep.proof()),
+      }),
     onSuccess: async (result) => {
       setNewToken(result.token);
       setTokenName('');
+      setTokenPassword('');
+      tokenStep.reset();
+      setTokenError(null);
       await queryClient.invalidateQueries({ queryKey: ['auth', 'tokens'] });
     },
+    onError: (caught) =>
+      setTokenError(messageOf(caught, 'Could not create that token.')),
   });
 
   const revokeToken = useMutation({
@@ -142,24 +176,53 @@ export function ProfilePage() {
   });
 
   const disableTwoFactor = useMutation({
-    mutationFn: () =>
+    mutationFn: async () =>
       api.post<void>('/auth/two-factor/disable', {
         currentPassword: disablePassword,
-        code: disableCode.trim(),
+        ...(await disableStep.proof()),
       }),
     onSuccess: () => {
       setDisabling(false);
       setDisablePassword('');
-      setDisableCode('');
+      disableStep.reset();
       void refresh();
     },
-    onError: (caught) =>
-      setDisableError(
-        caught instanceof ApiError ? caught.message : 'Could not turn off two-factor.',
-      ),
+    onError: (caught) => setDisableError(messageOf(caught, 'Could not remove the authenticator app.')),
+  });
+
+  const renamePasskey = useMutation({
+    mutationFn: (row: { id: string; name: string }) =>
+      api.patch<unknown>(`/auth/passkeys/${row.id}`, { name: row.name.trim() }),
+    onSuccess: async () => {
+      setRenaming(null);
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'passkeys'] });
+    },
+    onError: (caught) => setPasskeyError(messageOf(caught, 'Could not rename that passkey.')),
+  });
+
+  const removePasskey = useMutation({
+    mutationFn: async (id: string) =>
+      api.post<void>(`/auth/passkeys/${id}/remove`, {
+        currentPassword: removePassword,
+        ...(await removeStep.proof()),
+      }),
+    onSuccess: async () => {
+      setRemoving(null);
+      setRemovePassword('');
+      removeStep.reset();
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'passkeys'] });
+      await refresh();
+    },
+    onError: (caught) => setPasskeyError(messageOf(caught, 'Could not remove that passkey.')),
   });
 
   const twoFactorOptional = user.role === 'user';
+  const hasApp = methods.includes('totp');
+  const passkeyCount = methods.includes('passkey') ? (passkeys.data?.data.length ?? 1) : 0;
+  // NFR-2 - the server refuses to leave an admin or developer with no factor; the
+  // screen only avoids offering it.
+  const mayRemoveApp = twoFactorOptional || passkeyCount > 0;
+  const mayRemovePasskey = twoFactorOptional || hasApp || passkeyCount > 1;
 
   return (
     <Page>
@@ -286,11 +349,13 @@ export function ProfilePage() {
                   className={inputClass}
                   value={emailPassword}
                   onChange={(event) => setEmailPassword(event.target.value)}
+                  onFocus={emailStep.prepare}
                   autoComplete="current-password"
                   required
                 />
               </Field>
             )}
+            {emailChanged && emailStep.field}
             <Button
               type="submit"
               variant="primary"
@@ -298,7 +363,8 @@ export function ProfilePage() {
               disabled={
                 saveProfile.isPending ||
                 (name === user.name && !emailChanged) ||
-                (emailChanged && emailPassword === '')
+                (emailChanged && emailPassword === '') ||
+                (emailChanged && !emailStep.ready)
               }
             >
               Save changes
@@ -328,10 +394,12 @@ export function ProfilePage() {
                 className={inputClass}
                 value={currentPassword}
                 onChange={(event) => setCurrentPassword(event.target.value)}
+                onFocus={passwordStep.prepare}
                 autoComplete="current-password"
                 required
               />
             </Field>
+            {passwordStep.field}
             <Field
               label="New password"
               hint="At least 12 characters, with an uppercase letter, a lowercase letter and a digit."
@@ -356,7 +424,12 @@ export function ProfilePage() {
                 required
               />
             </Field>
-            <Button type="submit" variant="primary" size="sm" disabled={changePassword.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={changePassword.isPending || !passwordStep.ready}
+            >
               Change password
             </Button>
           </form>
@@ -364,103 +437,236 @@ export function ProfilePage() {
 
         {/* NFR-2 - required for admins and developers, optional for reporters. */}
         <Card title="Two-factor authentication">
-          {user.twoFactorEnabled ? (
-            <div className="space-y-3">
+          <div className="space-y-4">
+            {user.twoFactorEnabled ? (
               <Alert tone="success">Two-factor authentication is on for this account.</Alert>
-              <p className="text-sm text-slate-600">
-                Lost your recovery codes, or used some?{' '}
-                <Link to="/two-factor/setup" className="font-medium text-secondary hover:underline">
-                  Get new recovery codes
-                </Link>{' '}
-                (needs your password and a current code; it also replaces your authenticator).
-              </p>
-              {twoFactorOptional ? (
-                disabling ? (
-                  <form
-                    className="space-y-3"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      setDisableError(null);
-                      disableTwoFactor.mutate();
-                    }}
-                  >
-                    {disableError && <Alert tone="error">{disableError}</Alert>}
-                    <Field label="Confirm your password" required>
-                      <input
-                        type="password"
-                        className={inputClass}
-                        value={disablePassword}
-                        onChange={(event) => setDisablePassword(event.target.value)}
-                        autoComplete="current-password"
-                        autoFocus
-                        required
-                      />
-                    </Field>
-                    <Field
-                      label="Current authenticator code"
-                      hint="A code from your authenticator app, or one of your recovery codes."
-                      required
-                    >
-                      <input
-                        type="text"
-                        inputMode="text"
-                        autoComplete="one-time-code"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        className={inputClass}
-                        value={disableCode}
-                        onChange={(event) => setDisableCode(event.target.value)}
-                        maxLength={20}
-                        required
-                      />
-                    </Field>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant="danger"
-                        disabled={disableTwoFactor.isPending}
-                      >
-                        {disableTwoFactor.isPending ? 'Turning off…' : 'Turn off two-factor'}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => {
-                          setDisabling(false);
-                          setDisableError(null);
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                ) : (
-                  <Button size="sm" variant="danger" onClick={() => setDisabling(true)}>
-                    Turn it off
-                  </Button>
-                )
-              ) : (
-                <p className="text-sm text-slate-600">
-                  Your role requires it, so it cannot be turned off.
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
+            ) : (
               <p className="text-sm text-slate-600">
                 {twoFactorOptional
                   ? 'Optional for your role, but worth turning on.'
                   : 'Required for your role.'}
               </p>
+            )}
+
+            {passkeyError && <Alert tone="error">{passkeyError}</Alert>}
+
+            {/* FR-10.1 - passkeys: fingerprint, face or screen lock on a phone, or a security key. */}
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold text-[#171717]">Passkeys</h3>
+              {(passkeys.data?.data ?? []).length === 0 ? (
+                <p className="text-sm text-slate-600">
+                  {supportsPasskeys
+                    ? 'Sign in with your phone’s fingerprint, face or screen lock instead of typing a code.'
+                    : 'This browser does not support passkeys. You can add one from a phone or another browser.'}
+                </p>
+              ) : (
+                <ul className="-mx-5 divide-y divide-[#E3E8EB] border-y border-[#E3E8EB]">
+                  {passkeys.data!.data.map((row) => (
+                    <li key={row.id} className="space-y-2 px-5 py-3">
+                      {renaming?.id === row.id ? (
+                        <form
+                          className="flex flex-wrap items-end gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            setPasskeyError(null);
+                            renamePasskey.mutate(renaming);
+                          }}
+                        >
+                          <label className="min-w-0 flex-1">
+                            <span className="sr-only">Passkey name</span>
+                            <input
+                              className={`${inputClass} ${touchTarget}`}
+                              value={renaming.name}
+                              onChange={(event) => setRenaming({ id: row.id, name: event.target.value })}
+                              maxLength={60}
+                              autoFocus
+                              required
+                            />
+                          </label>
+                          <Button type="submit" size="sm" variant="primary" disabled={renamePasskey.isPending}>
+                            Save
+                          </Button>
+                          <Button type="button" size="sm" onClick={() => setRenaming(null)}>
+                            Cancel
+                          </Button>
+                        </form>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-slate-800">
+                              {row.name}
+                              {row.backedUp && (
+                                <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                  synced
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              added {format(new Date(row.createdAt), 'd MMM yyyy')} ·{' '}
+                              {row.lastUsedAt
+                                ? `last used ${formatDistanceToNow(new Date(row.lastUsedAt), { addSuffix: true })}`
+                                : 'not used yet'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setRenaming({ id: row.id, name: row.name })}
+                            className={`min-h-[44px] shrink-0 rounded-full px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 sm:min-h-0 ${focusRing}`}
+                          >
+                            Rename
+                          </button>
+                          {mayRemovePasskey && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPasskeyError(null);
+                                setRemoving(removing === row.id ? null : row.id);
+                              }}
+                              className={`min-h-[44px] shrink-0 rounded-full px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 sm:min-h-0 ${focusRing}`}
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {removing === row.id && (
+                        <form
+                          className="space-y-3 rounded-xl border border-[#E3E8EB] p-4"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            setPasskeyError(null);
+                            removePasskey.mutate(row.id);
+                          }}
+                        >
+                          <p className="text-sm text-slate-600">
+                            Remove “{row.name}”? It will no longer sign you in.
+                          </p>
+                          <Field label="Confirm your password" required>
+                            <input
+                              type="password"
+                              className={`${inputClass} ${touchTarget}`}
+                              value={removePassword}
+                              onChange={(event) => setRemovePassword(event.target.value)}
+                              onFocus={removeStep.prepare}
+                              autoComplete="current-password"
+                              autoFocus
+                              required
+                            />
+                          </Field>
+                          {removeStep.field}
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="submit"
+                              size="sm"
+                              variant="danger"
+                              disabled={removePasskey.isPending || !removeStep.ready}
+                            >
+                              {removePasskey.isPending ? 'Removing…' : 'Remove passkey'}
+                            </Button>
+                            <Button type="button" size="sm" onClick={() => setRemoving(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!mayRemovePasskey && passkeyCount > 0 && (
+                <p className="text-xs text-slate-500">
+                  Your role requires two-factor, so add another passkey or an authenticator app
+                  before removing this one.
+                </p>
+              )}
+              {supportsPasskeys && (
+                <Link
+                  to="/two-factor/setup?method=passkey"
+                  className={`inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-fg transition hover:bg-primary-hover sm:min-h-0 ${focusRing}`}
+                >
+                  Add a passkey
+                </Link>
+              )}
+            </section>
+
+            <section className="space-y-2 border-t border-[#E3E8EB] pt-4">
+              <h3 className="text-sm font-semibold text-[#171717]">Authenticator app</h3>
+              <p className="text-sm text-slate-600">
+                {hasApp
+                  ? 'On. A 6-digit code from your app works as your second factor.'
+                  : 'Not set up. Use one if you prefer typing a code, or as a backup to a passkey.'}
+              </p>
               <Link
-                to="/two-factor/setup"
-                className={`inline-flex items-center rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-fg transition hover:bg-primary-hover ${focusRing}`}
+                to="/two-factor/setup?method=app"
+                className={`inline-flex min-h-[44px] items-center rounded-full border border-[#E3E8EB] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 sm:min-h-0 ${focusRing}`}
               >
-                Set it up
+                {hasApp ? 'Replace the app (also gives new recovery codes)' : 'Set up an authenticator app'}
               </Link>
-            </div>
-          )}
+              {hasApp &&
+                (mayRemoveApp ? (
+                  disabling ? (
+                    <form
+                      className="space-y-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        setDisableError(null);
+                        disableTwoFactor.mutate();
+                      }}
+                    >
+                      {disableError && <Alert tone="error">{disableError}</Alert>}
+                      <Field label="Confirm your password" required>
+                        <input
+                          type="password"
+                          className={`${inputClass} ${touchTarget}`}
+                          value={disablePassword}
+                          onChange={(event) => setDisablePassword(event.target.value)}
+                          onFocus={disableStep.prepare}
+                          autoComplete="current-password"
+                          autoFocus
+                          required
+                        />
+                      </Field>
+                      {disableStep.field}
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="submit"
+                          size="sm"
+                          variant="danger"
+                          disabled={disableTwoFactor.isPending || !disableStep.ready}
+                        >
+                          {disableTwoFactor.isPending
+                            ? 'Removing…'
+                            : passkeyCount > 0
+                              ? 'Remove the authenticator app'
+                              : 'Turn off two-factor'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setDisabling(false);
+                            setDisableError(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div>
+                      <Button size="sm" variant="danger" onClick={() => setDisabling(true)}>
+                        {passkeyCount > 0 ? 'Remove the authenticator app' : 'Turn it off'}
+                      </Button>
+                    </div>
+                  )
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Your role requires two-factor, so the app stays on until you add a passkey.
+                  </p>
+                ))}
+            </section>
+          </div>
         </Card>
 
         <Card title="Browser sessions">
@@ -516,14 +722,13 @@ export function ProfilePage() {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                setTokenError(null);
                 createToken.mutate();
               }}
-              className="flex flex-wrap items-end gap-2"
+              className="space-y-3"
             >
-              <label className="min-w-[12rem] flex-1">
-                <span className="mb-1.5 block text-sm font-semibold text-[#171717]">
-                  Token name
-                </span>
+              {tokenError && <Alert tone="error">{tokenError}</Alert>}
+              <Field label="Token name" required>
                 <input
                   className={inputClass}
                   placeholder="Reporting script"
@@ -532,12 +737,33 @@ export function ProfilePage() {
                   maxLength={60}
                   required
                 />
-              </label>
+              </Field>
+              <Field
+                label="Current password"
+                hint="A token acts as you until it is revoked, so creating one needs your password."
+                required
+              >
+                <input
+                  type="password"
+                  className={inputClass}
+                  value={tokenPassword}
+                  onChange={(event) => setTokenPassword(event.target.value)}
+                  onFocus={tokenStep.prepare}
+                  autoComplete="current-password"
+                  required
+                />
+              </Field>
+              {tokenStep.field}
               <Button
                 type="submit"
                 size="sm"
                 variant="primary"
-                disabled={createToken.isPending || tokenName.trim().length === 0}
+                disabled={
+                  createToken.isPending ||
+                  tokenName.trim().length === 0 ||
+                  tokenPassword === '' ||
+                  !tokenStep.ready
+                }
               >
                 Create token
               </Button>

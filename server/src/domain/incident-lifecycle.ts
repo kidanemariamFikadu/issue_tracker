@@ -1,5 +1,6 @@
 import type { IncidentClass, IncidentSeverity, IncidentStatus, Role } from '@prisma/client';
 import { INCIDENT_STATUS_LABELS, isSevere } from './incident-rules.js';
+import { actsAsLead } from './incident-visibility.js';
 
 /**
  * FR-13.6 - the incident lifecycle, and the only place that decides whether a
@@ -44,7 +45,8 @@ export type IncidentState = {
 function holds(who: Who, actor: IncidentActor, incident: IncidentState): boolean {
   if (who === 'admin') return actor.role === 'admin';
   if (who === 'dev_service') return actor.role === 'dev' && incident.class === 'service';
-  return incident.leadId === actor.userId;
+  // FR-13.7 - a lead demoted to reporter no longer runs the response.
+  return actsAsLead({ id: actor.userId, role: actor.role }, incident.leadId);
 }
 
 export type IncidentTransitionCheck =

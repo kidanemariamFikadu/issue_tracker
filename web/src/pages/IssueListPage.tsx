@@ -91,6 +91,8 @@ export function IssueListPage() {
     priority: get('priority'),
     status: get('status'),
     assignedTo: get('assignedTo'),
+    createdFrom: get('createdFrom'),
+    createdTo: get('createdTo'),
     source: get('source'),
     externalReporterId: get('externalReporterId'),
     mine: get('mine'),
@@ -112,6 +114,8 @@ export function IssueListPage() {
     categoryId: get('categoryId'),
     priority: get('priority'),
     assignedTo: get('assignedTo'),
+    createdFrom: get('createdFrom'),
+    createdTo: get('createdTo'),
     source: get('source'),
     externalReporterId: get('externalReporterId'),
     mine: get('mine'),
@@ -178,9 +182,19 @@ export function IssueListPage() {
     }
   };
 
-  const activeFilters = ['applicationId', 'categoryId', 'priority', 'status', 'assignedTo', 'search']
-    .filter((key) => get(key))
-    .length;
+  const activeFilters = [
+    'applicationId',
+    'categoryId',
+    'priority',
+    'status',
+    'assignedTo',
+    'search',
+    'source',
+    'createdFrom',
+    'createdTo',
+    'mine',
+    'assignedToMe',
+  ].filter((key) => get(key)).length;
 
   return (
     <Page>
@@ -348,7 +362,10 @@ export function IssueListPage() {
             label="Status"
             value={get('status')}
             onChange={(value) => update({ status: value })}
-            options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
+            options={[
+              ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+              { value: 'done', label: 'Done (resolved or closed)' },
+            ]}
           />
           <Select
             label="Assignee"
@@ -366,6 +383,18 @@ export function IssueListPage() {
               { value: 'embed', label: 'From an app' },
             ]}
           />
+          {/* FR-6.1 - the filing dates, both included, in UTC days. */}
+          {(['createdFrom', 'createdTo'] as const).map((key) => (
+            <label key={key}>
+              <span className={fieldLabel}>{key === 'createdFrom' ? 'Created from' : 'Created to'}</span>
+              <input
+                type="date"
+                className={inputClass}
+                value={get(key)}
+                onChange={(event) => update({ [key]: event.target.value })}
+              />
+            </label>
+          ))}
         </div>
       </Panel>
 

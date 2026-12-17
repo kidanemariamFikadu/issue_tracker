@@ -68,3 +68,17 @@ describe('first-response targets (FR-7.4a)', () => {
     });
   });
 });
+
+describe('day targets around days off (FR-7.4a)', () => {
+  it('gives a Sunday filing no extra working day', () => {
+    const sunday = eat('2026-11-22T10:00');
+    expect(pastResponseTarget('medium', sunday, eat('2026-11-23T20:00'))).toBe(false);
+    expect(pastResponseTarget('medium', sunday, eat('2026-11-24T09:00'))).toBe(true);
+    expect(pastResponseTarget('low', sunday, eat('2026-11-25T20:00'))).toBe(false);
+    expect(pastResponseTarget('low', sunday, eat('2026-11-26T09:00'))).toBe(true);
+  });
+
+  it('counts an answer on the Sunday after a Saturday deadline as late', () => {
+    expect(pastResponseTarget('medium', eat('2026-11-20T10:00'), eat('2026-11-22T10:00'))).toBe(true);
+  });
+});

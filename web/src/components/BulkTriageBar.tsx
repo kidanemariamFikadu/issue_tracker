@@ -164,7 +164,6 @@ export function BulkTriageBar({
               onChange={(event) => setCloseReason(event.target.value)}
             >
               <option value="not_a_bug">Not a bug</option>
-              <option value="duplicate">Duplicate</option>
               <option value="other">Other</option>
             </select>
           </label>
@@ -201,6 +200,12 @@ export function BulkTriageBar({
           {apply.isPending ? 'Applying…' : `Apply to ${selected.length}`}
         </Button>
       </div>
+
+      {status === 'closed' && (
+        <p className="mt-2 text-xs text-slate-500">
+          Duplicates are closed one at a time, from the issue page, so each names its original.
+        </p>
+      )}
 
       {error && (
         <div className="mt-3">

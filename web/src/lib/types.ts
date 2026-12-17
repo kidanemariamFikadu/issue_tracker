@@ -19,6 +19,7 @@ export type Permission =
   | 'issue.triage'
   | 'issue.close.duplicate'
   | 'issue.filter.assigned'
+  | 'issue.comment.to_reporter'
   | 'issue.assign'
   | 'issue.export'
   | 'issue.delete'
@@ -42,9 +43,14 @@ export type CurrentUser = {
   role: Role;
   status: 'active' | 'inactive';
   profilePhoto: string | null;
+  /** NFR-2 - an authenticator app or at least one passkey. */
   twoFactorEnabled: boolean;
+  /** Which second factors the account has, passkey first. */
+  twoFactorMethods: SecondFactorMethod[];
   applicationIds?: number[];
 };
+
+export type SecondFactorMethod = 'totp' | 'passkey';
 
 export type Session = {
   user: CurrentUser;
@@ -133,11 +139,20 @@ export type Issue = IssueListItem & {
   agent: Agent | null;
   /** FR-12.6 - present on module-filed issues. */
   clientContext: ClientContext | null;
-  original: { id: string; issueNumber: string; issue: string; status: IssueStatus } | null;
-  duplicates: { id: string; issueNumber: string; issue: string }[];
+  /** `isDeleted` only ever reaches someone who may see deleted issues (FR-8.5). */
+  original: {
+    id: string;
+    issueNumber: string;
+    issue: string;
+    status: IssueStatus;
+    isDeleted?: boolean;
+  } | null;
+  duplicates: { id: string; issueNumber: string; issue: string; isDeleted?: boolean }[];
   attachments: Attachment[];
   isFollowing: boolean;
   isCreator: boolean;
+  /** FR-1.5 - whether this viewer may rewrite the report now. */
+  canEdit: boolean;
   reopenWindowDays: number;
   /** FR-8.5 - set when an admin is looking at a deleted issue. */
   isDeleted?: boolean;
@@ -229,6 +244,18 @@ export type AdminUser = {
   createdAt: string;
   applications: { id: number; name: string }[];
   _count: { reportedIssues: number; assignedIssues: number };
+};
+
+/** FR-12.10 - one row of an app's webhook delivery log. */
+export type WebhookDelivery = {
+  id: string;
+  event: string;
+  payload: { issueNumber?: string };
+  attempts: number;
+  lastStatus: string | null;
+  nextAttemptAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
 };
 
 export type UserManual = { id: number; title: string; url: string; sequence: number };

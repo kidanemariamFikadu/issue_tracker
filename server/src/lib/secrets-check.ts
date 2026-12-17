@@ -1,3 +1,5 @@
+import { databaseUrlWarnings } from './database-url.js';
+
 const PLACEHOLDER = /change[-_ ]?me|example|placeholder|password|secret123|^(.)\1*$/i;
 
 /**
@@ -46,4 +48,80 @@ export function productionSecretProblems(values: {
     }
   }
   return problems;
+}
+
+/**
+ * FR-10.1 - passkeys (WebAuthn). The relying party is the site the passkey is
+ * bound to: its id (a host name) and the exact origin the browser reports. Both
+ * default to WEB_ORIGIN, which is where the sign-in screen is served.
+ */
+export type WebauthnConfig = { rpID: string; origin: string; rpName: string };
+
+/** Strips a trailing slash, so `https://x.org/` and `https://x.org` are the same origin. */
+const trimOrigin = (value: string) => value.trim().replace(/\/+$/, '');
+
+export function resolveWebauthnConfig(values: {
+  WEB_ORIGIN: string;
+  WEBAUTHN_ORIGIN?: string | undefined;
+  WEBAUTHN_RP_ID?: string | undefined;
+  WEBAUTHN_RP_NAME?: string | undefined;
+}): WebauthnConfig {
+  const origin = trimOrigin(values.WEBAUTHN_ORIGIN ?? values.WEB_ORIGIN);
+  let host = '';
+  try {
+    host = new URL(origin).hostname;
+  } catch {
+    host = '';
+  }
+  return {
+    origin,
+    rpID: (values.WEBAUTHN_RP_ID ?? host).trim().toLowerCase(),
+    rpName: values.WEBAUTHN_RP_NAME?.trim() || 'Issue Tracker',
+  };
+}
+
+/**
+ * What is wrong with a WebAuthn configuration. In production the origin must be
+ * HTTPS (browsers only allow WebAuthn on a secure origin, and a passkey bound to
+ * plain HTTP could be phished by anyone on the path) and the rpID must be the
+ * origin's host name or a parent domain of it, which is the WebAuthn rule; a
+ * mismatch would make every passkey fail. `localhost` is accepted only outside
+ * production, where browsers treat http://localhost as secure.
+ */
+export function webauthnConfigProblems(config: WebauthnConfig, isProduction: boolean): string[] {
+  const problems: string[] = [];
+  let url: URL | null = null;
+  try {
+    url = new URL(config.origin);
+  } catch {
+    problems.push('WEBAUTHN_ORIGIN (or WEB_ORIGIN) is not a valid URL.');
+    return problems;
+  }
+  if (url.origin !== config.origin) {
+    problems.push('WEBAUTHN_ORIGIN must be an origin only (scheme, host and port), without a path.');
+  }
+  const host = url.hostname.toLowerCase();
+  const rpID = config.rpID;
+  const matches = rpID !== '' && (host === rpID || host.endsWith(`.${rpID}`));
+  if (!matches) {
+    problems.push(`WEBAUTHN_RP_ID must be the host name of WEBAUTHN_ORIGIN (${host}) or a parent domain of it.`);
+  }
+  if (isProduction) {
+    if (url.protocol !== 'https:') {
+      problems.push('WEBAUTHN_ORIGIN (or WEB_ORIGIN) must use https in production.');
+    }
+    if (host === 'localhost' || rpID === 'localhost') {
+      problems.push('WEBAUTHN_RP_ID cannot be localhost in production. Use the real domain.');
+    }
+  }
+  return problems;
+}
+
+/**
+ * Production settings that are allowed but worth a line in the log. These never
+ * stop the server: the operator may have a private network or a tunnel that the
+ * check cannot see. Messages name the host and port, never the password.
+ */
+export function productionConfigWarnings(values: { DATABASE_URL?: string | undefined }): string[] {
+  return databaseUrlWarnings(values.DATABASE_URL);
 }

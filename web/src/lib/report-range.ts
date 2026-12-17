@@ -120,7 +120,8 @@ export const REPORT_CONTROLS: Record<
 > = {
   general: { dates: true, granularity: true, user: false, resolvedBy: false },
   user: { dates: true, granularity: true, user: true, resolvedBy: false },
-  triage: { dates: false, granularity: false, user: false, resolvedBy: false },
+  // FR-7.3 - the dates choose the new issues of the G3 share; the queue ignores them.
+  triage: { dates: true, granularity: false, user: false, resolvedBy: false },
   response: { dates: true, granularity: false, user: false, resolvedBy: false },
   reopens: { dates: true, granularity: false, user: false, resolvedBy: true },
   backlog: { dates: true, granularity: false, user: false, resolvedBy: false },

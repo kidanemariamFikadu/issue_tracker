@@ -18,6 +18,8 @@ import {
   embedIpLimiter,
   embedContext,
   embedCreateLimiter,
+  embedPreflight,
+  type EmbedContext,
 } from './context.js';
 import { renderModulePage } from './module-page.js';
 import { selectLanguage, stringTable } from '../../domain/languages.js';
@@ -31,6 +33,9 @@ import { ensureFreshLanguages } from '../admin/language-store.js';
  * API never confirms that another user's issue exists.
  */
 export const embedRouter = Router();
+
+// FR-12.4 - preflights are answered here, before anything asks who is calling.
+embedRouter.options('*', embedIpLimiter, embedPreflight);
 
 /**
  * GET /api/embed/module?key=pk_… - FR-12.4, the hosted module page.
@@ -183,8 +188,10 @@ embedRouter.get(
 );
 
 /**
- * GET /api/embed/unread - FR-12.10, the badge. Counts issues with activity the
- * reporter has not opened since: a visible staff comment, or a status change.
+ * GET /api/embed/unread - FR-12.10, what the badge is drawn from: the reporter's
+ * issues with news for them, and when the latest of it happened. The tracker
+ * keeps no record of what a reporter has opened; the module page remembers that
+ * on the device and compares it with `activityAt`.
  */
 embedRouter.get(
   '/unread',
@@ -193,31 +200,22 @@ embedRouter.get(
     const { since } = z.object({ since: z.coerce.date().optional() }).parse(req.query);
     const cutoff = since ?? new Date(0);
 
-    const [commented, moved] = await Promise.all([
-      prisma.issueReport.count({
-        where: {
-          ...notDeleted,
-          externalReporterId: ctx.reporter.id,
-          comments: {
-            some: {
-              ...notDeleted,
-              visibleToReporter: true,
-              externalReporterId: null,
-              createdAt: { gt: cutoff },
-            },
-          },
-        },
-      }),
-      prisma.issueReport.count({
-        where: {
-          ...notDeleted,
-          externalReporterId: ctx.reporter.id,
-          events: { some: { field: 'status', createdAt: { gt: cutoff } } },
-        },
-      }),
-    ]);
+    const news = await reporterActivity(ctx, { since: cutoff });
+    const issues = news.latest.size
+      ? await prisma.issueReport.findMany({
+          where: { id: { in: [...news.latest.keys()] } },
+          select: issueView,
+        })
+      : [];
 
-    res.json({ since: cutoff, issuesWithNewComments: commented, issuesWithStatusChanges: moved });
+    res.json({
+      since: cutoff,
+      issuesWithNewComments: news.commented,
+      issuesWithStatusChanges: news.moved,
+      activity: issues
+        .map(({ id, ...issue }) => ({ ...issue, activityAt: news.latest.get(id)! }))
+        .sort((a, b) => b.activityAt.getTime() - a.activityAt.getTime()),
+    });
   }),
 );
 
@@ -305,6 +303,9 @@ embedRouter.get(
     const issue = await findOwnIssue(ctx.reporter.id, req.params.number!);
 
     // FR-12.8 - only comments marked visible, plus the reporter's own replies.
+    // Read before the thread, so anything arriving meanwhile still counts as unseen.
+    const news = await reporterActivity(ctx, { issueId: issue.id });
+
     const comments = await prisma.issueComment.findMany({
       where: {
         issueReportId: issue.id,
@@ -334,6 +335,8 @@ embedRouter.get(
 
     res.json({
       ...issue,
+      /** FR-12.10 - the latest news on this issue; the page stores it as seen. */
+      activityAt: news.latest.get(issue.id) ?? null,
       attachments,
       comments: comments.map((c) => ({
         id: c.id,
@@ -509,6 +512,62 @@ embedRouter.get(
 );
 
 /* ------------------------------------------------------------------------- */
+
+/**
+ * FR-12.10 - what counts as news to a reporter on their own issues: a staff
+ * comment they may read (by when it was last written, so a note made visible
+ * later counts), or a status change that was not theirs. Filing the report is
+ * not news, and neither is their own reply or reopen.
+ */
+async function reporterActivity(
+  ctx: EmbedContext,
+  options: { since?: Date; issueId?: string },
+) {
+  const since = options.since ?? new Date(0);
+  const issue = {
+    ...notDeleted,
+    externalReporterId: ctx.reporter.id,
+    applicationId: ctx.integration.applicationId,
+    ...(options.issueId ? { id: options.issueId } : {}),
+  };
+
+  const [comments, moves] = await Promise.all([
+    prisma.issueComment.groupBy({
+      by: ['issueReportId'],
+      where: {
+        ...notDeleted,
+        visibleToReporter: true,
+        externalReporterId: null,
+        updatedAt: { gt: since },
+        issue,
+      },
+      _max: { updatedAt: true },
+    }),
+    prisma.issueEvent.groupBy({
+      by: ['issueReportId'],
+      where: {
+        field: 'status',
+        // The creation event has no previous status.
+        oldValue: { not: null },
+        // The module's own reopen is the only move to Open that records no actor.
+        OR: [{ actorId: { not: null } }, { newValue: { not: 'open' } }],
+        createdAt: { gt: since },
+        issue,
+      },
+      _max: { createdAt: true },
+    }),
+  ]);
+
+  const latest = new Map<string, Date>();
+  const note = (id: string, at: Date) => {
+    const known = latest.get(id);
+    if (!known || at > known) latest.set(id, at);
+  };
+  comments.forEach((c) => note(c.issueReportId, c._max.updatedAt!));
+  moves.forEach((m) => note(m.issueReportId, m._max.createdAt!));
+
+  return { latest, commented: comments.length, moved: moves.length };
+}
 
 /**
  * NFR-9 - anything that is not this reporter's own issue is a 404, so the API
