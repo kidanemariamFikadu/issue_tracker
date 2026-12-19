@@ -98,6 +98,7 @@ services:
       ADMIN_NAME: ${ADMIN_NAME:-}
     # The backups volume, so the operator commands backup.js and restore-test.js can run from here.
     volumes:
+      - attachments:/data/attachments
       - ${BACKUP_HOST_DIR:-backups}:/backups
     command:
       - sh

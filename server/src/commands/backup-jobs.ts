@@ -116,6 +116,8 @@ export async function runBackup(): Promise<BackupResult> {
     // Private files: nothing here is readable by other accounts on the machine.
     process.umask(0o077);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    // mkdir leaves an existing directory alone (a fresh named volume starts at 0755), so tighten it.
+    await fs.chmod(dir, 0o700).catch(() => undefined);
     await fs.access(dir, 2 /* W_OK */);
 
     // 1. The database, custom format. Written under a temporary name, checked, then renamed.

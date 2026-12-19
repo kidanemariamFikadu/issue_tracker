@@ -720,10 +720,17 @@ terminal). It has **not** been run inside the container (`dc run --rm migrate ..
 check, atomic rename, attachments archive, retention, `backup_runs` row), a failed run (recorded, administrators notified), a
 restore test into `<db>_restore_check` (restored, counts compared, throwaway database dropped) and one with a truncated dump
 (failed, recorded, nothing left behind). The rules are unit-tested and the record, the notice and the administrators-only status
-endpoint are integration-tested. **Not run:** the Docker image build with the PostgreSQL apt repository and `postgresql-client-16`
-(its size and that `pg_dump` works inside the container), the compose volumes with a real `docker compose up`, a dump against
-an external or managed server, a server of another major version, the Linux file modes (0600/0700; a Windows host ignores them),
-and the restore commands of 9.5 as written.
+endpoint are integration-tested.
+
+**Backups inside the image (17 December 2026).** Run in Docker on a development machine with a throwaway project: the image
+builds (743 MB, `pg_dump` and `pg_restore` 16.16); the stack comes up healthy with the scheduler listing the backup, freshness and
+restore-test jobs; a backup run through `migrate` writes the dump and the attachments archive (mode 600, directory 700, names as
+documented, password in no log); a restore test passes and drops its scratch database; a failed backup is recorded and notifies the
+administrator; `recover-account` refuses without a terminal or `--yes` and works with `--yes`. This found two faults, now fixed: the
+`migrate` service did not mount the attachments volume, so a manual backup archived nothing, and the backups directory was not
+created with mode 700. **Not run:** the nightly 01:30 and 05:00 runs by the scheduler itself, `BACKUP_HOST_DIR`, the Settings >
+Backups panel and the 36-hour warning, a dump against an external or managed server, a server of another major version, an
+upload through the API (a file was placed in the volume by hand), and the restore commands of 9.5 as written.
 
 **Not tested:** a real browser; real certificate issuance (needs public DNS); a real phone (authenticator
 app, passkeys); SMTP delivery; the nginx example; a managed database service of any provider (only a PostgreSQL
