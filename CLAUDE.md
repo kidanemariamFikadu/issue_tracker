@@ -5,8 +5,10 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.14.docx` is the specification (v1.1 to v1.13 are kept as previous
-versions). v1.14 records the scheduled backup and quarterly restore test (NFR-6; `domain/backup.ts`,
+`docs/PRD-v1.15.docx` is the specification (v1.1 to v1.14 are kept as previous
+versions). v1.15 records the Docker verification of 17 December 2026 (image, backup, restore test,
+recover-account run in Docker; two faults fixed: the migrate service mounts the attachments volume,
+the backups directory is mode 0700). v1.14 records the scheduled backup and quarterly restore test (NFR-6; `domain/backup.ts`,
 `commands/backup-jobs.ts`, `backup_runs`, `backup.failed`; the database password reaches pg tools only
 as PGPASSWORD; the restore test never touches the live database). The image build, a backup and a
 restore test were run in Docker (two compose/permission faults found and fixed); the scheduler's own nightly runs were not observed. v1.13 records the operator `recover-account` command (FR-10.4; no HTTP route, never add one;
