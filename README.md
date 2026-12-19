@@ -2,7 +2,7 @@
 
 Internal web application for collecting, triaging and resolving issues reported
 against the organization's software products. Built to the requirements in
-[`docs/PRD-v1.15.docx`](docs/PRD-v1.15.docx) (v1.1 to v1.14 are kept beside it). The
+[`docs/PRD-v1.16.docx`](docs/PRD-v1.16.docx) (v1.1 to v1.15 are kept beside it). The
 incident reporting module of v1.7 (3.13) is built; see [Incidents](#incidents).
 
 End users of Lersha's own apps report problems from inside those apps, through

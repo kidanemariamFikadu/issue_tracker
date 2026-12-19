@@ -5,8 +5,10 @@ holds the conventions that are easy to break.
 
 ## The source of truth is the PRD
 
-`docs/PRD-v1.15.docx` is the specification (v1.1 to v1.14 are kept as previous
-versions). v1.15 records the Docker verification of 17 December 2026 (image, backup, restore test,
+`docs/PRD-v1.16.docx` is the specification (v1.1 to v1.15 are kept as previous
+versions). v1.16 closes the last open questions: Q13 (the first adopter is the Lersha Agent App;
+Kidanemariam Fikadu owns token signing and the webhook receiver) and Q16 (no review date committed;
+languages stay English in production until reviewed). No question is open. v1.15 records the Docker verification of 17 December 2026 (image, backup, restore test,
 recover-account run in Docker; two faults fixed: the migrate service mounts the attachments volume,
 the backups directory is mode 0700). v1.14 records the scheduled backup and quarterly restore test (NFR-6; `domain/backup.ts`,
 `commands/backup-jobs.ts`, `backup_runs`, `backup.failed`; the database password reaches pg tools only
@@ -55,7 +57,7 @@ marked `reviewed: false`, and Sidamo is empty. A language stays English in
 production until a native speaker checks it and sets `reviewed: true`; append
 `?lang=<code>&preview=1` to the module URL to review one on a phone. Never fill
 Sidamo with machine output. Q17 is answered: Amharic and Tigrinya show Ethiopian dates, behind a second
-review of the month names (`ethiopicMonthsReviewed`). Still open: Q13 (the agent-facing app, not yet named), Q16 (no review date yet).
+review of the month names (`ethiopicMonthsReviewed`). No PRD question is open; translation review, holiday verification and real-device checks are operator tasks.
 
 Requirement ids (FR-1.1, NFR-2, G3, GAP-9, Q2) are referenced in comments
 throughout the code. When you change behaviour that a requirement covers, update
